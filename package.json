@@ -1,0 +1,63 @@
+{
+  "name": "yt-watchlater",
+  "version": "1.4.0",
+  "description": "Browser extension that replaces the YouTube homepage feed with your Watch Later playlist in-place.",
+  "author": "Xolera",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Xolera/yt-watchlater.git"
+  },
+  "homepage": "https://github.com/Xolera/yt-watchlater#readme",
+  "bugs": {
+    "url": "https://github.com/Xolera/yt-watchlater/issues"
+  },
+  "keywords": [
+    "youtube",
+    "watch-later",
+    "webextension",
+    "chrome-extension",
+    "firefox-addon",
+    "productivity"
+  ],
+  "scripts": {
+    "build": "vite build --config vite.config.chrome.ts",
+    "build:chrome": "vite build --config vite.config.chrome.ts",
+    "build:firefox": "vite build --config vite.config.firefox.ts",
+    "build:all": "yarn build:chrome && yarn build:firefox",
+    "dev": "nodemon --config nodemon.chrome.json",
+    "dev:chrome": "nodemon --config nodemon.chrome.json",
+    "dev:firefox": "nodemon --config nodemon.firefox.json",
+    "prepare": "husky",
+    "knip": "knip",
+    "lint": "eslint src/",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "verify": "yarn typecheck && yarn knip && yarn test"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "valibot": "^1.4.2",
+    "youtubei.js": "17.2.0"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.0.3",
+    "@types/chrome": "^0.1.11",
+    "@types/node": "^24.9.1",
+    "esbuild": "^0.28.1",
+    "eslint": "^9.32.0",
+    "globals": "^17.8.0",
+    "husky": "^9.1.7",
+    "knip": "^6.31.0",
+    "lint-staged": "^17.0.8",
+    "nodemon": "^3.1.10",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.65.0",
+    "vite": "^8.1.3",
+    "vitest": "^4.1.10"
+  }
+}

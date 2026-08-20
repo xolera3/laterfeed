@@ -1,0 +1,280 @@
+/**
+ * MAIN world content script — intercepts YouTube's feed data to inject Watch Later videos.
+ *
+ * Three-tier interception strategy (all operate via in-place mutation):
+ *   1. ytInitialData getter/setter  — safety net for cold loads (race condition guard)
+ *   2. onYtPageDataFetched hook     — primary hook for cold loads + SPA navigations
+ *   3. onYtActionBoundListener_ hook — infinite scroll continuations
+ *
+ * Page-aware: injection only runs on pages listed in pageRouter (currently homepage only).
+ */
+
+import { LOG_EVENT, EXPERIMENTS_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
+
+import { resolvePageType, isActivePage } from '../../shared/pageRouter';
+import type { BridgePayload, YtWindow, YtdAppElement, PageDataDetail, YtActionEvent, YtPageType } from '../../shared/types';
+import { toast, closeToast } from '../../adapters/youtube/notifier';
+import type { ToastOptions } from '../../adapters/youtube/notifier';
+import { logger } from '../../shared/logger';
+import { initSessionTracking } from './dispatchSessionInfo';
+import { initYtEventDebugger } from './eventDebugger';
+import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation } from './feedModifier';
+import { FeedSessionManager } from './FeedSessionManager';
+import { observeMissedFirstRender } from './recoveryObserver';
+
+// Override logger to bridge logs to isolated context
+const originalError = logger.error;
+logger.error = (...args: unknown[]) => {
+  originalError(...args);
+  emit(LOG_EVENT, { timestamp: new Date().toISOString(), level: 'error', context: 'MainWorld', message: args.map(a => String(a)).join(' ') });
+};
+const originalWarn = logger.warn;
+logger.warn = (...args: unknown[]) => {
+  originalWarn(...args);
+  emit(LOG_EVENT, { timestamp: new Date().toISOString(), level: 'warn', context: 'MainWorld', message: args.map(a => String(a)).join(' ') });
+};
+
+// ---------------------------------------------------------------------------
+// Module State
+// ---------------------------------------------------------------------------
+
+const win = window as unknown as YtWindow;
+
+let currentPage: YtPageType = resolvePageType(window.location.pathname);
+let bridgeData: BridgePayload | null = null;
+let rawInitialData: unknown = null;
+let patchedInitialData: unknown = null;
+let initialDataReadBeforeBridge = false;
+
+const sessionManager = new FeedSessionManager();
+const getModifyContext = () => ({ bridgeData, currentPage, feedSession: sessionManager });
+
+// ---------------------------------------------------------------------------
+// EXPERIMENT_FLAGS capturing
+// ---------------------------------------------------------------------------
+
+function captureExperimentFlags() {
+  try {
+    const flags = win?.ytcfg?.get?.('EXPERIMENT_FLAGS');
+    if (flags && typeof flags === 'object' && !Array.isArray(flags)) {
+      emit(EXPERIMENTS_EVENT, flags);
+      logger.log('Dispatched EXPERIMENT_FLAGS to isolated world');
+    }
+  } catch (error) {
+    logger.warn('Failed to capture EXPERIMENT_FLAGS', error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Initialization
+// ---------------------------------------------------------------------------
+
+initSessionTracking();
+
+captureExperimentFlags();
+
+initYtEventDebugger({ enabled: Boolean(typeof __DEV__ !== 'undefined' ? __DEV__ : false) });
+
+document.addEventListener('yt-navigate-finish', () => {
+  currentPage = resolvePageType(window.location.pathname);
+});
+
+// ---------------------------------------------------------------------------
+// Tier 1: ytInitialData Property Interception (safety net for cold loads)
+// ---------------------------------------------------------------------------
+
+function getOrPatchInitialData(): unknown {
+  if (patchedInitialData) return patchedInitialData;
+  if (!rawInitialData) return null;
+
+  if (bridgeData) {
+    patchInitialDataIfReady('ytInitialData (Getter)');
+    return patchedInitialData;
+  }
+
+  return rawInitialData;
+}
+
+function patchInitialDataIfReady(label: string): boolean {
+  if (!rawInitialData || !bridgeData || patchedInitialData) return false;
+
+  const result = modifyResponseData(rawInitialData, label, getModifyContext());
+  patchedInitialData = result.data;
+  return result.modified;
+}
+
+function setupInitialDataInterception(): void {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(win, 'ytInitialData');
+
+    if (descriptor) {
+      if (descriptor.configurable === false) {
+        logger.warn('window.ytInitialData is not configurable; skipping property interception.', descriptor);
+        return;
+      }
+
+      let existingValue: unknown;
+      if (descriptor.get) {
+        existingValue = descriptor.get.call(win);
+      } else if ('value' in descriptor) {
+        existingValue = descriptor.value;
+      } else {
+        existingValue = win.ytInitialData;
+      }
+
+      if (existingValue !== undefined) {
+        rawInitialData = existingValue;
+        delete win.ytInitialData;
+      }
+    }
+
+    Object.defineProperty(win, 'ytInitialData', {
+      get() {
+        if (!bridgeData) {
+          initialDataReadBeforeBridge = true;
+          document.documentElement.dataset.ytwlRaceCondition = 'true';
+        }
+        return getOrPatchInitialData();
+      },
+      set(newValue: unknown) {
+        rawInitialData = newValue;
+        patchedInitialData = null;
+        patchInitialDataIfReady('ytInitialData (Setter)');
+      },
+      configurable: true,
+      enumerable: true,
+    });
+  } catch (err) {
+    logger.error('Failed to intercept window.ytInitialData:', err);
+  }
+}
+
+setupInitialDataInterception();
+
+// ---------------------------------------------------------------------------
+// Tier 2 & 3: ytd-app Hooks (onYtPageDataFetched + onYtActionBoundListener_)
+// ---------------------------------------------------------------------------
+
+const SYM_HOOKED = Symbol('ytdAppHooked');
+
+function setupYtdAppHooks(ytdApp: YtdAppElement): void {
+  if (ytdApp[SYM_HOOKED]) return;
+  if (!ytdApp.onYtPageDataFetched) return;
+
+  hookPageDataFetched(ytdApp);
+  hookContinuationActions(ytdApp);
+
+  ytdApp[SYM_HOOKED] = true;
+  logger.log('ytd-app hooks installed');
+}
+
+/** Tier 2: Intercepts full-page data arrivals (cold load + SPA navigation). */
+function hookPageDataFetched(ytdApp: YtdAppElement): void {
+  const original = ytdApp.onYtPageDataFetched!;
+  ytdApp.onYtPageDataFetched = function (evt: unknown, detail: PageDataDetail) {
+    currentPage = resolvePageType(window.location.pathname);
+
+    if (isActivePage(currentPage)) {
+      const isCacheHit = !!detail?.pageData?.response?.cacheMetadata?.isCacheHit;
+      
+      // Cache hit on Back navigation restores previous chip state; fresh load / "All" tab resets to default feed.
+      if (!isCacheHit) {
+        sessionManager.setNativeChipActive(false);
+      }
+
+      if (detail?.pageData?.response) {
+        modifyResponseData(detail.pageData.response, 'onYtPageDataFetched', getModifyContext());
+      }
+    }
+
+    return original.call(this, evt, detail);
+  };
+}
+
+/** Tier 3: Intercepts continuation items loaded via infinite scroll and topic chip selection. */
+function hookContinuationActions(ytdApp: YtdAppElement): void {
+  const original = ytdApp.onYtActionBoundListener_;
+  if (!original) return; // todo
+
+  const hooked = function (this: YtdAppElement, evt: YtActionEvent) {
+    const actionName = evt?.detail?.actionName;
+    // We intercept both 'append' (standard scroll) and 'reload' (e.g., filter chips) continuations.
+    const isContinuationAction = actionName === 'yt-append-continuation-items-action' || actionName === 'yt-reload-continuation-items-command';
+    if (isContinuationAction && isActivePage(currentPage)) {
+      // Any reload continuation on Home is a topic chip selection (clicking "All" triggers onYtPageDataFetched instead).
+      if (actionName === 'yt-reload-continuation-items-command') {
+        sessionManager.setNativeChipActive(true);
+      }
+
+      logger.debug('hookContinuationActions event:', evt);
+      const action = evt.detail?.args?.[0];
+      if (populateSyntheticFullFeedContinuation(action, getModifyContext())) {
+        return original.call(this, evt);
+      }
+
+      const continuationItems =
+        action?.appendContinuationItemsAction?.continuationItems ??
+        action?.reloadContinuationItemsCommand?.continuationItems;
+      if (continuationItems && Array.isArray(continuationItems)) {
+        modifyFeedItemsFromContinuation(action, getModifyContext());
+      }
+    }
+
+    return original.call(this, evt);
+  };
+
+  ytdApp.onYtActionBoundListener_ = hooked.bind(ytdApp);
+}
+
+document.addEventListener('attached', () => {
+  const ytdApp = document.getElementsByTagName('ytd-app')[0] as YtdAppElement | undefined;
+  if (ytdApp) {
+    setupYtdAppHooks(ytdApp);
+  }
+});
+
+const existingYtdApp = document.getElementsByTagName('ytd-app')[0] as YtdAppElement | undefined;
+if (existingYtdApp) {
+  setupYtdAppHooks(existingYtdApp);
+}
+
+// ---------------------------------------------------------------------------
+// Bridge Data Receiver
+// ---------------------------------------------------------------------------
+
+listenForDataViaPostMessage((parsed) => {
+  const isFirstDispatch = bridgeData === null;
+  bridgeData = parsed;
+  logger.log(`Bridge data received: ${parsed.videos.length} videos, cacheStatus=${parsed.cacheStatus}`);
+
+  if (isFirstDispatch) {
+    // Cold-load path: patch ytInitialData and arm the recovery observer.
+    const modified = patchInitialDataIfReady('ytInitialData (Bridge Event)');
+    if (initialDataReadBeforeBridge && modified) {
+      // Explicit recovery step: If YouTube read ytInitialData before we had data,
+      // we must retroactively patch the feed UI/state.
+      observeMissedFirstRender(bridgeData);
+    }
+  }
+});
+
+// Signal to content.ts that we are ready to receive data via postMessage
+document.documentElement.dataset.ytwlMainReady = "true";
+document.dispatchEvent(new CustomEvent(MAIN_WORLD_READY_EVENT));
+
+// ---------------------------------------------------------------------------
+// Toast relay — isolated world → MAIN world
+// ---------------------------------------------------------------------------
+
+/**
+ * The isolated content script cannot call toast() directly (no MAIN world access).
+ * Instead it emits TOAST_EVENT; this listener catches it and dispatches the toast
+ * via ytd-app.resolveCommand which is only reachable from the MAIN world.
+ */
+on<{ text: string; options?: ToastOptions }>(TOAST_EVENT, ({ text, options }) => {
+  toast(text, options);
+});
+
+on<{ id?: string }>(CLOSE_TOAST_EVENT, ({ id }) => {
+  closeToast(id);
+});

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schemas/knip.json",
+  "entry": [
+    "src/pages/background/background.ts",
+    "src/pages/content/content.ts",
+    "src/pages/content/mainWorld.iife.ts",
+    "src/pages/options/options.ts",
+    "src/pages/options/index.html",
+    "custom-vite-plugins.ts"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "vite.config.*.ts"
+  ],
+  "vitest": {
+    "entry": ["src/**/*.test.ts"]
+  },
+  "eslint": {
+    "config": ["eslint.config.mjs"]
+  }
+}

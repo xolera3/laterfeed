@@ -1,0 +1,14 @@
+{
+  "permissions": [
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "youtube_origin_fix",
+        "enabled": true,
+        "path": "rules/youtube-origin-fix.json"
+      }
+    ]
+  }
+}

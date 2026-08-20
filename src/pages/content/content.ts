@@ -1,0 +1,224 @@
+import {
+  loadCachedVideos,
+  loadSessionInfo,
+  loadSettings,
+  loadSyncMeta,
+  saveExperimentFlags,
+} from '../../shared/storage';
+import {
+  SESSION_INFO_EVENT,
+  LOG_EVENT,
+  EXPERIMENTS_EVENT,
+  TOAST_EVENT,
+  CLOSE_TOAST_EVENT,
+  MAIN_WORLD_READY_EVENT,
+  dispatchDataViaPostMessage,
+  emit,
+  on,
+} from '../../shared/bridge';
+import type { BridgePayload, CacheStatus, LogEntry, SessionReportResult, SyncMeta } from '../../shared/types';
+import { logger } from '../../shared/logger';
+import { resolvePageType } from '../../shared/pageRouter';
+
+// ---------------------------------------------------------------------------
+// Toast helper for isolated world callers
+// ---------------------------------------------------------------------------
+
+/**
+ * Triggers a YouTube-native Toast from the isolated content script context.
+ *
+ * Because ytd-app.resolveCommand is only accessible in the MAIN world,
+ * this emits a TOAST_EVENT that mainWorld.iife.ts listens for and relays.
+ *
+ * @example
+ * emitToast('Watch Later is syncing your playlist…', { duration: 8000 });
+ */
+export function emitToast(text: string, options?: { duration?: number; replace?: boolean; id?: string; showOnce?: boolean }): void {
+  emit(TOAST_EVENT, { text, options });
+}
+
+/**
+ * Closes a toast by its unique ID from the isolated content script context.
+ *
+ * @example
+ * emitCloseToast('my-long-running-sync');
+ */
+export function emitCloseToast(id?: string): void {
+  emit(CLOSE_TOAST_EVENT, { id });
+}
+
+// ---------------------------------------------------------------------------
+// CacheStatus derivation
+// ---------------------------------------------------------------------------
+
+/**
+ * Derives the current cache readiness state from authoritative storage data.
+ * This value is recomputed on every page load — it is never stored directly.
+ *
+ * Rules (evaluated in order):
+ * 1. No session → awaiting first YouTube visit to extract credentials.
+ * 2. Session exists but no sync timestamp → sync is pending (fresh install or post-switch).
+ * 3. Sync has run, but cache is empty → WL playlist is genuinely empty.
+ * 4. Cache has videos → ready to inject.
+ */
+function deriveCacheStatus(
+  sessionIndex: number | undefined,
+  syncMeta: SyncMeta,
+  videoCount: number,
+): CacheStatus {
+  if (sessionIndex === undefined) return 'awaiting-session';
+  const everSynced = !!(syncMeta.lastQuickSyncTime ?? syncMeta.lastFullSyncTime);
+  if (!everSynced) return 'pending-sync';
+  return videoCount > 0 ? 'ready' : 'synced-empty';
+}
+
+// ---------------------------------------------------------------------------
+// Bridge dispatch
+// ---------------------------------------------------------------------------
+
+async function dispatchBridgeData(): Promise<void> {
+  try {
+    const [videos, settings, sessionInfo, syncMeta] = await Promise.all([
+      loadCachedVideos(),
+      loadSettings(),
+      loadSessionInfo(),
+      loadSyncMeta(),
+    ]);
+
+    const cacheStatus = deriveCacheStatus(sessionInfo.sessionIndex, syncMeta, videos.length);
+    const payload: BridgePayload = { 
+      videos, 
+      settings, 
+      cacheStatus,
+      cacheOwnerSessionIndex: sessionInfo.sessionIndex,
+      cacheOwnerDelegatedSessionId: sessionInfo.delegatedSessionId,
+    };
+    if (document.documentElement.dataset.ytwlMainReady === "true") {
+      dispatchDataViaPostMessage(payload);
+    } else {
+      document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
+        dispatchDataViaPostMessage(payload);
+      }, { once: true });
+    }
+
+    logger.log(`Bridge dispatched: ${videos.length} videos, cacheStatus=${cacheStatus}`);
+  } catch (err) {
+    logger.error('Failed to load cache or dispatch bridge data:', err);
+    const msg = err instanceof Error ? err.message : String(err);
+    chrome.runtime.sendMessage({
+      type: 'APPEND_LOG',
+      payload: { timestamp: new Date().toISOString(), level: 'error', context: 'ContentScript', message: `Bridge dispatch failed: ${msg}` }
+    }).catch(() => { });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Session info — passive sensor reporting to background coordinator
+// ---------------------------------------------------------------------------
+
+function listenForSessionInfo(): void {
+  on<{ sessionIndex?: string | number; delegatedSessionId?: string }>(
+    SESSION_INFO_EVENT,
+    async (data) => {
+      if (typeof chrome !== 'undefined' && chrome.extension?.inIncognitoContext) {
+        return;
+      }
+
+      const sessionIndex = data.sessionIndex !== undefined && data.sessionIndex !== ''
+        ? Number(data.sessionIndex)
+        : undefined;
+      const delegatedSessionId = data.delegatedSessionId;
+
+      const response = (await chrome.runtime.sendMessage({
+        type: 'REPORT_SESSION',
+        payload: { sessionIndex, delegatedSessionId },
+      }).catch((err) => {
+        logger.warn('Failed to report session to background:', err);
+        return null;
+      })) as SessionReportResult | null;
+
+      if (response?.status === 'transitioned') {
+        emitToast('Syncing Watch Later…', { duration: 15000, id: 'ytwl-sync' });
+      }
+    },
+    { once: true },
+  );
+}
+
+function listenForLogs(): void {
+  on<LogEntry>(LOG_EVENT, (payload) => {
+    chrome.runtime.sendMessage({ type: 'APPEND_LOG', payload });
+  });
+}
+
+function listenForExperiments(): void {
+  on<Record<string, unknown>>(EXPERIMENTS_EVENT, async (flags) => {
+    await saveExperimentFlags(flags);
+    logger.log('Saved EXPERIMENT_FLAGS to session storage');
+  }, { once: true });
+}
+
+// Opportunistic Sync: Signals the background script when the user actually looks at the tab.
+// This compensates for missed background periodic syncs (e.g. if the tab was suspended).
+function checkOpportunisticSync(): void {
+  if (document.visibilityState === 'visible') {
+    chrome.runtime.sendMessage({ type: 'OPPORTUNISTIC_SYNC' }).catch((err) => {
+      logger.debug('Opportunistic sync message failed (likely background suspended or disconnected)', err);
+    });
+  }
+}
+
+function initOpportunisticSync(): void {
+  checkOpportunisticSync();
+  document.addEventListener('visibilitychange', checkOpportunisticSync);
+}
+
+function initStorageBridgeSync(): void {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local') return;
+
+    if (changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
+      dispatchBridgeData().catch((err) =>
+        logger.error('Failed to sync bridge after storage change:', err),
+      );
+
+      if (
+        changes.cachedVideos?.newValue &&
+        Array.isArray(changes.cachedVideos.newValue) &&
+        changes.cachedVideos.newValue.length > 0
+      ) {
+        emitCloseToast('ytwl-sync');
+        emitToast('Watch Later synced. Refresh to view.', {
+          duration: 6000,
+          id: 'ytwl-sync-done',
+          showOnce: true,
+        });
+      }
+    }
+  });
+}
+
+function listenForDiagnosticsRequest(): void {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === 'GET_TAB_DIAGNOSTICS') {
+      const payload = {
+        url: window.location.pathname,
+        pageType: resolvePageType(window.location.pathname),
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+        mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
+        // Indicates if YouTube read ytInitialData before we received cache from background
+        raceConditionMarker: document.documentElement.dataset.ytwlRaceCondition === 'true',
+        hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
+      };
+      sendResponse(payload);
+    }
+  });
+}
+
+listenForSessionInfo();
+listenForLogs();
+listenForExperiments();
+initStorageBridgeSync();
+initOpportunisticSync();
+listenForDiagnosticsRequest();
+dispatchBridgeData();

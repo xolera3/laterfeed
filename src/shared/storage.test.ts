@@ -1,0 +1,315 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import {
+  loadSettings,
+  saveSettings,
+  loadCachedVideos,
+  saveCachedVideos,
+  clearAccountData,
+  loadSyncLogs,
+  appendSyncLog,
+  clearSyncLogs,
+  saveSessionInfo,
+  loadSessionInfo,
+  loadSyncMeta,
+  saveSyncMeta,
+  saveSyncProgress,
+  clearSyncProgress,
+  loadSyncProgress,
+  resetAccountSession,
+} from './storage';
+import { isSameSession } from './schemas';
+import { DEFAULT_SETTINGS } from './types';
+import type { AppSettings, CachedVideo, LogEntry, SyncMeta, SyncProgress } from './types';
+
+let store: Record<string, unknown>;
+let sessionStore: Record<string, unknown>;
+
+beforeEach(() => {
+  store = {};
+  sessionStore = {};
+
+  const localMock = {
+    get: vi.fn((keys: string[]) => {
+      const result: Record<string, unknown> = {};
+      for (const key of keys) {
+        if (key in store) result[key] = store[key];
+      }
+      return Promise.resolve(result);
+    }),
+    set: vi.fn((data: Record<string, unknown>) => {
+      Object.assign(store, data);
+      return Promise.resolve();
+    }),
+    remove: vi.fn((keys: string | string[]) => {
+      const keysToRemove = Array.isArray(keys) ? keys : [keys];
+      for (const key of keysToRemove) {
+        delete store[key];
+      }
+      return Promise.resolve();
+    }),
+  };
+
+  const sessionMock = {
+    get: vi.fn((key: string) => {
+      const result: Record<string, unknown> = {};
+      if (key in sessionStore) result[key] = sessionStore[key];
+      return Promise.resolve(result);
+    }),
+    set: vi.fn((data: Record<string, unknown>) => {
+      Object.assign(sessionStore, data);
+      return Promise.resolve();
+    }),
+    remove: vi.fn((key: string) => {
+      delete sessionStore[key];
+      return Promise.resolve();
+    }),
+  };
+
+  vi.stubGlobal('chrome', { storage: { local: localMock, session: sessionMock } });
+});
+
+describe('loadSettings / saveSettings', () => {
+  it('returns defaults when storage is empty', async () => {
+    const settings = await loadSettings();
+    expect(settings).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('persists and loads custom settings', async () => {
+    const custom: AppSettings = {
+      enabled: false,
+      syncInterval: '60',
+      fullSyncInterval: '720',
+      maxVideos: 500,
+      displayMode: 'full-feed',
+      videoOrder: 'shuffle',
+      filterAds: true,
+      filterWatched: true,
+      filterWatchedThreshold: 80,
+      playlistId: 'WL',
+    };
+    await saveSettings(custom);
+    const loaded = await loadSettings();
+    expect(loaded).toEqual(custom);
+  });
+
+  it('applies defaults for missing new fields in stored settings', async () => {
+    // Simulate upgrading from an old version without new fields
+    store.settings = { enabled: true, syncInterval: '15', displayMode: 'first-row', filterAds: false };
+    const loaded = await loadSettings();
+    expect(loaded.maxVideos).toBe(500);
+    expect(loaded.fullSyncInterval).toBe('1440');
+    expect(loaded.filterAds).toBe(false);
+  });
+});
+
+describe('loadCachedVideos / saveCachedVideos', () => {
+  it('returns empty array when storage is empty', async () => {
+    expect(await loadCachedVideos()).toEqual([]);
+  });
+
+  it('persists videos and sets lastSyncTime', async () => {
+    const videos: CachedVideo[] = [
+      {
+        id: 'abc123',
+        title: 'Test Video',
+        thumbnailUrl: 'https://i.ytimg.com/vi/abc123/hqdefault.jpg',
+        thumbnailWidth: 360,
+        thumbnailHeight: 202,
+        durationText: '12:34',
+        authorName: 'Test Channel',
+        authorUrl: '/channel/UC123',
+        viewCountText: '1.2M views',
+        publishedTimeText: '2 days ago',
+      },
+    ];
+
+    await saveCachedVideos(videos);
+    expect(await loadCachedVideos()).toEqual(videos);
+    expect(store.lastSyncTime).toBeTypeOf('number');
+  });
+});
+
+describe('loadSyncLogs / appendSyncLog', () => {
+  const createLog = (message: string): LogEntry => ({
+    timestamp: '2026-01-01T00:00:00.000Z',
+    level: 'info',
+    context: 'Test',
+    message,
+  });
+
+  it('returns empty array when storage is empty', async () => {
+    expect(await loadSyncLogs()).toEqual([]);
+  });
+
+  it('appends log entries', async () => {
+    const entry1 = createLog('first');
+    const entry2 = createLog('second');
+    await appendSyncLog(entry1);
+    await appendSyncLog(entry2);
+    expect(await loadSyncLogs()).toEqual([entry1, entry2]);
+  });
+
+  it('caps logs at 50 entries', async () => {
+    for (let i = 0; i < 60; i++) {
+      await appendSyncLog(createLog(`entry-${i}`));
+    }
+    const logs = await loadSyncLogs();
+    expect(logs).toHaveLength(50);
+    expect(logs[0].message).toBe('entry-10');
+    expect(logs[49].message).toBe('entry-59');
+  });
+
+  it('clears all log entries', async () => {
+    await appendSyncLog(createLog('first'));
+    await appendSyncLog(createLog('second'));
+    expect(await loadSyncLogs()).toHaveLength(2);
+
+    await clearSyncLogs();
+    expect(await loadSyncLogs()).toEqual([]);
+  });
+});
+
+describe('loadSessionInfo / saveSessionInfo', () => {
+  it('returns undefined values when storage is empty', async () => {
+    const info = await loadSessionInfo();
+    expect(info.sessionIndex).toBeUndefined();
+    expect(info.delegatedSessionId).toBeUndefined();
+  });
+
+  it('persists and loads session config values', async () => {
+    await saveSessionInfo(2, 'brand_123_abc');
+    const info = await loadSessionInfo();
+    expect(info.sessionIndex).toBe(2);
+    expect(info.delegatedSessionId).toBe('brand_123_abc');
+  });
+
+  it('handles optional/undefined parameters', async () => {
+    await saveSessionInfo(undefined, undefined);
+    const info = await loadSessionInfo();
+    expect(info.sessionIndex).toBeUndefined();
+    expect(info.delegatedSessionId).toBeUndefined();
+  });
+});
+
+describe('loadSyncMeta / saveSyncMeta', () => {
+  it('returns default meta when storage is empty', async () => {
+    const meta = await loadSyncMeta();
+    expect(meta).toEqual({ cachedVideoCount: 0 });
+  });
+
+  it('persists and loads sync metadata', async () => {
+    const meta: SyncMeta = {
+      lastQuickSyncTime: 1000,
+      lastFullSyncTime: 2000,
+      cachedVideoCount: 200,
+    };
+    await saveSyncMeta(meta);
+    expect(await loadSyncMeta()).toEqual(meta);
+  });
+});
+
+describe('sync progress (session storage)', () => {
+  it('returns null when no progress', async () => {
+    expect(await loadSyncProgress()).toBeNull();
+  });
+
+  it('saves and loads progress', async () => {
+    const progress: SyncProgress = {
+      type: 'full',
+      phase: 'fetching',
+      fetched: 60,
+      total: 200,
+      page: 3,
+      startedAt: Date.now(),
+    };
+    await saveSyncProgress(progress);
+    expect(await loadSyncProgress()).toEqual(progress);
+  });
+
+  it('clears progress', async () => {
+    await saveSyncProgress({ type: 'quick', phase: 'fetching', fetched: 20, total: 20, page: 1, startedAt: Date.now() });
+    await clearSyncProgress();
+    expect(await loadSyncProgress()).toBeNull();
+  });
+});
+
+describe('clearAccountData', () => {
+  it('clears cachedVideos and resets syncMeta in a single operation', async () => {
+    const video: CachedVideo = {
+      id: 'v1',
+      title: 'Test',
+      thumbnailUrl: 'https://img.jpg',
+      thumbnailWidth: 360,
+      thumbnailHeight: 202,
+      durationText: '5:00',
+      authorName: 'Chan',
+      authorUrl: '/c/chan',
+      viewCountText: '1K',
+      publishedTimeText: '1h ago',
+    };
+    const meta: SyncMeta = {
+      cachedVideoCount: 1,
+      lastQuickSyncTime: Date.now(),
+      lastFullSyncTime: Date.now(),
+    };
+
+    await saveCachedVideos([video]);
+    await saveSyncMeta(meta);
+
+    await clearAccountData();
+
+    expect(await loadCachedVideos()).toEqual([]);
+
+    const clearedMeta = await loadSyncMeta();
+    expect(clearedMeta.cachedVideoCount).toBe(0);
+    expect(clearedMeta.lastQuickSyncTime).toBeUndefined();
+    expect(clearedMeta.lastFullSyncTime).toBeUndefined();
+  });
+
+  it('resetAccountSession clears cache and updates session atomically', async () => {
+    const video: CachedVideo = {
+      id: 'v1',
+      title: 'Test',
+      thumbnailUrl: 'https://img.jpg',
+      thumbnailWidth: 360,
+      thumbnailHeight: 202,
+      durationText: '5:00',
+      authorName: 'Chan',
+      authorUrl: '/c/chan',
+      viewCountText: '1K',
+      publishedTimeText: '1h ago',
+    };
+    await saveCachedVideos([video]);
+    await saveSessionInfo(0, 'brand1');
+
+    await resetAccountSession({ sessionIndex: 1, delegatedSessionId: 'brand2' });
+
+    expect(await loadCachedVideos()).toEqual([]);
+    const session = await loadSessionInfo();
+    expect(session.sessionIndex).toBe(1);
+    expect(session.delegatedSessionId).toBe('brand2');
+
+    // Test logout reset
+    await resetAccountSession({ sessionIndex: undefined });
+    const loggedOutSession = await loadSessionInfo();
+    expect(loggedOutSession.sessionIndex).toBeUndefined();
+    expect(loggedOutSession.delegatedSessionId).toBeUndefined();
+  });
+});
+
+describe('isSameSession', () => {
+  it('identifies identical sessions correctly', () => {
+    expect(isSameSession({ sessionIndex: 0 }, { sessionIndex: 0 })).toBe(true);
+    expect(isSameSession({ sessionIndex: '0' as unknown as number }, { sessionIndex: 0 })).toBe(true);
+    expect(isSameSession({ sessionIndex: 1, delegatedSessionId: 'abc' }, { sessionIndex: 1, delegatedSessionId: 'abc' })).toBe(true);
+    expect(isSameSession(undefined, undefined)).toBe(true);
+    expect(isSameSession({}, {})).toBe(true);
+  });
+
+  it('identifies different sessions correctly', () => {
+    expect(isSameSession({ sessionIndex: 0 }, { sessionIndex: 1 })).toBe(false);
+    expect(isSameSession({ sessionIndex: 0 }, undefined)).toBe(false);
+    expect(isSameSession({ sessionIndex: 0, delegatedSessionId: 'a' }, { sessionIndex: 0, delegatedSessionId: 'b' })).toBe(false);
+    expect(isSameSession({ sessionIndex: 0, delegatedSessionId: 'a' }, { sessionIndex: 0 })).toBe(false);
+  });
+});

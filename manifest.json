@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "Watch Later Feed for YouTube™",
+  "short_name": "Watch Later Feed",
+  "description": "Replaces the algorithmic YouTube homepage with your saved Watch Later videos.",
+  "options_ui": {
+    "page": "src/pages/options/index.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_popup": "src/pages/options/index.html"
+  },
+  "icons": {
+    "32": "icon-32.png",
+    "128": "icon-128.png"
+  },
+  "background": {
+    "service_worker": "src/pages/background/background.ts",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "cookies"
+  ],
+  "host_permissions": [
+    "https://*.youtube.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "src/pages/content/content.ts"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "public/mainWorld.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icon-128.png",
+        "icon-32.png"
+      ],
+      "matches": [
+        "https://www.youtube.com/*"
+      ]
+    }
+  ]
+}

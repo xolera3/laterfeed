@@ -1,0 +1,125 @@
+/** Background service worker: quick/full sync scheduling and manual triggers. */
+
+import { FULL_ALARM_NAME, QUICK_ALARM_NAME, setupAlarms } from './alarms';
+import { runSingleSync } from './syncRunner';
+import { appendSyncLog, loadSettings, loadSyncMeta } from '../../shared/storage';
+import type { LogEntry, SyncResult, SyncType } from '../../shared/types';
+import { ExtensionMessageSchema, isSchemaValid } from '../../shared/schemas';
+import { bgLogger } from './backgroundLogger';
+import { handleSessionReport, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
+import { clearInnertubeContextCache } from './innertubeCache';
+
+async function handleInstalled(details: chrome.runtime.InstalledDetails): Promise<void> {
+  if (details.reason === 'update') {
+    await clearInnertubeContextCache();
+  }
+  await setupAlarms();
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === QUICK_ALARM_NAME) {
+    runSingleSync('quick', 'alarm-quick').catch((err) => {
+      bgLogger.error('Alarms', 'Quick alarm sync failed unexpectedly', err);
+    });
+    return;
+  }
+
+  if (alarm.name === FULL_ALARM_NAME || alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME) {
+    const trigger = alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME ? 'session-change' : 'alarm-full';
+    runSingleSync('full', trigger).catch((err) => {
+      bgLogger.error('Alarms', 'Full alarm sync failed unexpectedly', err);
+    });
+  }
+});
+
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if (!isSchemaValid(ExtensionMessageSchema, message, (errors) => bgLogger.error('Alarms', 'Invalid extension message', errors))) {
+    return false;
+  }
+
+  if (message.type === 'REPORT_SESSION') {
+    handleSessionReport(message.payload)
+      .then((result) => sendResponse(result))
+      .catch((error) => {
+        bgLogger.error('Session', 'Failed to handle session report', error);
+        sendResponse({ status: 'unchanged' });
+      });
+    return true;
+  }
+
+  if (message.type === 'MANUAL_SYNC' || message.type === 'FULL_SYNC') {
+    const syncType: SyncType = message.type === 'FULL_SYNC' ? 'full' : 'quick';
+    runSingleSync(syncType, 'manual')
+      .then((result) => sendResponse(result))
+      .catch((error) => {
+        bgLogger.error('Sync', 'Manual sync failed unexpectedly', error);
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, syncType, error: errorMessage } satisfies SyncResult);
+      });
+    return true;
+  }
+
+  // Opportunistic Sync: Triggered by content script when a tab becomes visible.
+  // We strictly gate this by the user's configured syncInterval to prevent spamming the API
+  // during frequent tab-switching (alt-tabbing).
+  if (message.type === 'OPPORTUNISTIC_SYNC') {
+    (async () => {
+      const settings = await loadSettings();
+      const meta = await loadSyncMeta();
+      const staleThresholdMs = parseInt(settings.syncInterval, 10) * 60_000;
+      const staleFor = Date.now() - (meta.lastQuickSyncTime ?? 0);
+
+      if (staleFor >= staleThresholdMs) {
+        bgLogger.info('Sync', `Opportunistic sync triggered (stale for ${Math.round(staleFor / 1000)}s >= ${staleThresholdMs / 1000}s)`);
+        runSingleSync('quick', 'tab-activation')
+          .then((result) => {
+            if (!result.ok) {
+              bgLogger.info('Sync', `Opportunistic sync skipped: ${result.error}`);
+            }
+          })
+          .catch((err) => {
+            bgLogger.error('Sync', 'Opportunistic sync failed', err);
+          });
+      }
+    })().catch((err) => {
+      bgLogger.error('Sync', 'Opportunistic sync check failed', err);
+    });
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message.type === 'APPEND_LOG') {
+    // Passthrough for remote logs from mainWorld — internal contract, no external validation needed.
+    const entry = message.payload as LogEntry;
+    if (entry.level === 'warn' || entry.level === 'error') {
+      appendSyncLog(entry).catch((err) =>
+        bgLogger.error('Sync', 'Failed to append remote sync log', err),
+      );
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  return false;
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local') {
+    return;
+  }
+
+  if (changes.settings) {
+    bgLogger.info('Alarms', 'Settings updated, rescheduling alarms.');
+    setupAlarms({ immediateQuick: true });
+  }
+});
+
+chrome.runtime.onInstalled.addListener((details) => {
+  handleInstalled(details).catch((error) => {
+    bgLogger.error('Install', 'Install handler failed', error);
+  });
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  setupAlarms({ immediateQuick: true });
+});

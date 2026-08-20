@@ -1,0 +1,208 @@
+/** Typed wrappers over chrome.storage.local for all storage operations. */
+
+import type { AppSettings, CachedVideo, SessionInfo, StorageSchema, LogEntry, SyncMeta, SyncProgress } from './types';
+import * as v from 'valibot';
+import { AppSettingsSchema, SessionInfoSchema } from './schemas';
+import { logger } from './logger';
+
+type StorageResult = Partial<StorageSchema>;
+
+function get(keys: (keyof StorageSchema)[]): Promise<StorageResult> {
+  return chrome.storage.local.get(keys) as Promise<StorageResult>;
+}
+
+function set(data: Partial<StorageSchema>): Promise<void> {
+  return chrome.storage.local.set(data);
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export async function loadSettings(): Promise<AppSettings> {
+  const result = await get(['settings']);
+  return v.parse(AppSettingsSchema, result.settings ?? {});
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  await set({ settings: v.parse(AppSettingsSchema, settings) });
+}
+
+// ---------------------------------------------------------------------------
+// Cached Videos
+// ---------------------------------------------------------------------------
+
+export async function loadCachedVideos(): Promise<CachedVideo[]> {
+  const result = await get(['cachedVideos']);
+  return result.cachedVideos ?? [];
+}
+
+export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
+  try {
+    await set({ cachedVideos: videos, lastSyncTime: Date.now() });
+  } catch (err) {
+    // WHY explicit quota handling: chrome.storage.local has a 10 MB default limit.
+    // but we guard against edge cases (large titles, long URLs) and other data in storage.
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('QUOTA_BYTES') || message.includes('quota')) {
+      logger.error(`Storage quota exceeded while saving ${videos.length} videos. Consider reducing "Videos to cache" in settings.`);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Atomically clears the video cache and resets sync metadata.
+ *
+ * WHY single set(): two separate set() calls could leave storage in an
+ * inconsistent state if the service worker is killed between them
+ * (e.g. syncMeta reset but cachedVideos still holding stale data).
+ * Used on account switch to prevent cross-account cache contamination.
+ */
+export async function clearAccountData(): Promise<void> {
+  await set({ cachedVideos: [], syncMeta: DEFAULT_SYNC_META });
+}
+
+/**
+ * Atomically clears video cache, resets sync metadata, and updates session identifiers.
+ * Guarantees a consistent atomic state transition on account switch or logout.
+ */
+export async function resetAccountSession(session: SessionInfo): Promise<void> {
+  const parsed = v.parse(SessionInfoSchema, session);
+  const toRemove: (keyof StorageSchema)[] = [];
+  if (parsed.sessionIndex === undefined) toRemove.push('sessionIndex');
+  if (parsed.delegatedSessionId === undefined) toRemove.push('delegatedSessionId');
+
+  if (toRemove.length > 0) {
+    await chrome.storage.local.remove(toRemove);
+  }
+
+  await set({
+    cachedVideos: [],
+    syncMeta: DEFAULT_SYNC_META,
+    ...(parsed.sessionIndex !== undefined ? { sessionIndex: parsed.sessionIndex } : {}),
+    ...(parsed.delegatedSessionId !== undefined ? { delegatedSessionId: parsed.delegatedSessionId } : {}),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sync Logs
+// ---------------------------------------------------------------------------
+
+export async function loadSyncLogs(): Promise<LogEntry[]> {
+  const result = await get(['syncLogs']);
+  const rawLogs = result.syncLogs ?? [];
+  return (rawLogs as unknown[]).filter(
+    (log): log is LogEntry => typeof log === 'object' && log !== null && 'message' in log,
+  );
+}
+
+const MAX_SYNC_LOGS = 50;
+let appendLogQueue: Promise<void> = Promise.resolve();
+
+export function appendSyncLog(entry: LogEntry): Promise<void> {
+  const next = async () => {
+    try {
+      const logs = await loadSyncLogs();
+      const lastLog = logs.length > 0 ? logs[logs.length - 1] : null;
+
+      if (lastLog && lastLog.message === entry.message && lastLog.context === entry.context && lastLog.level === entry.level) {
+        lastLog.count = (lastLog.count || 1) + 1;
+        lastLog.timestamp = entry.timestamp;
+      } else {
+        logs.push(entry);
+        if (logs.length > MAX_SYNC_LOGS) {
+          logs.splice(0, logs.length - MAX_SYNC_LOGS);
+        }
+      }
+
+      await set({ syncLogs: logs });
+    } catch (error) {
+      logger.error('Failed to append sync log to storage:', error);
+    }
+  };
+
+  appendLogQueue = appendLogQueue.then(next);
+  return appendLogQueue;
+}
+
+
+export async function clearSyncLogs(): Promise<void> {
+  await set({ syncLogs: [] });
+}
+
+// ---------------------------------------------------------------------------
+// Session Info
+// ---------------------------------------------------------------------------
+
+export async function saveSessionInfo(
+  sessionIndex?: number | string,
+  delegatedSessionId?: string,
+): Promise<void> {
+  const parsed = v.parse(SessionInfoSchema, { sessionIndex, delegatedSessionId });
+
+  const toRemove: string[] = [];
+  if (parsed.sessionIndex === undefined) toRemove.push('sessionIndex');
+  if (parsed.delegatedSessionId === undefined) toRemove.push('delegatedSessionId');
+
+  if (toRemove.length > 0) {
+    await chrome.storage.local.remove(toRemove);
+  }
+
+  await set(parsed);
+}
+
+export async function loadSessionInfo(): Promise<SessionInfo> {
+  const result = await get(['sessionIndex', 'delegatedSessionId']);
+  return v.parse(SessionInfoSchema, {
+    sessionIndex: result.sessionIndex,
+    delegatedSessionId: result.delegatedSessionId,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Experiment Flags
+// ---------------------------------------------------------------------------
+
+export async function saveExperimentFlags(flags: Record<string, unknown>): Promise<void> {
+  await chrome.storage.session.set({ experimentFlags: flags });
+}
+
+export async function loadExperimentFlags(): Promise<Record<string, unknown> | null> {
+  const result = await chrome.storage.session.get('experimentFlags');
+  return (result.experimentFlags as Record<string, unknown>) || null;
+}
+
+// ---------------------------------------------------------------------------
+// Sync Metadata (persistent — survives browser restart)
+// ---------------------------------------------------------------------------
+
+const DEFAULT_SYNC_META: SyncMeta = { cachedVideoCount: 0 };
+
+export async function loadSyncMeta(): Promise<SyncMeta> {
+  const result = await get(['syncMeta']);
+  return result.syncMeta ?? DEFAULT_SYNC_META;
+}
+
+export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
+  await set({ syncMeta: meta });
+}
+
+// ---------------------------------------------------------------------------
+// Sync Progress (volatile — chrome.storage.session, cleared on browser close)
+// WHY session storage: progress is ephemeral UI state. Using session avoids
+// polluting local storage and auto-clears when the browser closes.
+// ---------------------------------------------------------------------------
+
+export async function saveSyncProgress(progress: SyncProgress): Promise<void> {
+  await chrome.storage.session.set({ syncProgress: progress });
+}
+
+export async function clearSyncProgress(): Promise<void> {
+  await chrome.storage.session.remove('syncProgress');
+}
+
+export async function loadSyncProgress(): Promise<SyncProgress | null> {
+  const result = await chrome.storage.session.get('syncProgress');
+  return (result.syncProgress as SyncProgress) ?? null;
+}
