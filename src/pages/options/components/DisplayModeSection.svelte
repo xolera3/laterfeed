@@ -14,13 +14,6 @@
     store.save();
   }
 
-  function handleKeydown(e: KeyboardEvent, mode: DisplayMode) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleModeSelect(mode);
-    }
-  }
-
   function handleShuffleChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
     store.updateSetting('videoOrder', checked ? 'shuffle' : 'default');
@@ -36,16 +29,19 @@
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
     {#each DISPLAY_MODE_CARDS as card (card.mode)}
-      <div 
+      <label 
         class="mode-card" 
         class:selected={selectedMode === card.mode}
-        data-mode={card.mode} 
-        tabindex="0" 
-        role="radio" 
-        aria-checked={selectedMode === card.mode}
-        onclick={() => handleModeSelect(card.mode)}
-        onkeydown={(e) => handleKeydown(e, card.mode)}
+        data-mode={card.mode}
       >
+        <input 
+          type="radio" 
+          name="displayMode" 
+          class="visually-hidden" 
+          value={card.mode} 
+          checked={selectedMode === card.mode}
+          onchange={() => handleModeSelect(card.mode)}
+        />
         <div class="mode-card-header">
           <h3>{card.label}</h3>
           <div class="card-select-indicator" aria-hidden="true">
@@ -56,7 +52,7 @@
           <DisplayModeDiagram mode={card.mode} />
         </div>
         <p class="mode-card-desc">{card.desc}</p>
-      </div>
+      </label>
     {/each}
   </div>
 

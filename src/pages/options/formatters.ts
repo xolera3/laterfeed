@@ -30,7 +30,7 @@ export function formatRelativeTime(timestamp?: number, now: number = Date.now())
   const diffDays = Math.floor(diffHours / 24);
 
   if (diffSec < 45) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return `${Math.max(1, diffMin)}m ago`;
   if (diffHours < 24) return `${diffHours}h ago`;
   return `${diffDays}d ago`;
 }

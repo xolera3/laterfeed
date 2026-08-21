@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { createContext } from 'svelte';
+
 import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
 import type { AppSettings } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
@@ -176,4 +176,14 @@ export function createSettingsStore(): SettingsStore {
   return new SettingsStore();
 }
 
-export const [getSettingsContext, setSettingsContext] = createContext<SettingsStore>();
+import { setContext, getContext } from 'svelte';
+
+const SETTINGS_KEY = Symbol('settings');
+
+export function setSettingsContext(store: SettingsStore): void {
+  setContext(SETTINGS_KEY, store);
+}
+
+export function getSettingsContext(): SettingsStore {
+  return getContext<SettingsStore>(SETTINGS_KEY);
+}

@@ -8,8 +8,13 @@
   const store = getSettingsContext();
 
   function handlePlaylistIdChange(e: Event) {
-    const val = (e.target as HTMLInputElement).value;
-    store.updateSetting('playlistId', val.trim() || 'WL');
+    const target = e.target as HTMLInputElement;
+    const finalVal = target.value.trim() || 'WL';
+    
+    // Prevent stale UI state if the normalized value equals the current store value
+    target.value = finalVal === 'WL' ? '' : finalVal;
+    
+    store.updateSetting('playlistId', finalVal);
     store.save();
   }
 

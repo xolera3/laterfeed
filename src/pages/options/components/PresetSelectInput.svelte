@@ -63,13 +63,16 @@
   }
 
   function handleCustomChange(e: Event) {
-    const raw = (e.target as HTMLInputElement).value.trim();
+    const target = e.target as HTMLInputElement;
+    const raw = target.value.trim();
     if (!raw) {
       customInputEntered = '';
+      target.value = ''; // Prevent stale UI if store doesn't update
       return;
     }
     const clamped = clampCustom ? clampCustom(raw) : (typeof value === 'number' ? Number(raw) : raw);
     customInputEntered = String(clamped);
+    target.value = String(clamped); // Prevent stale UI
     onchange(clamped as T);
   }
 </script>
