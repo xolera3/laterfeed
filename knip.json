@@ -4,20 +4,21 @@
     "src/pages/background/background.ts",
     "src/pages/content/content.ts",
     "src/pages/content/mainWorld.iife.ts",
-    "src/pages/options/options.ts",
-    "src/pages/options/index.html",
+    "src/pages/options/main.ts",
+    "src/pages/options/App.svelte",
     "custom-vite-plugins.ts"
   ],
   "project": [
     "src/**/*.ts",
     "vite.config.*.ts"
   ],
+  "ignore": [
+    "src/pages/options/optionsUi.ts",
+    "src/pages/options/stores/settings.svelte.ts"
+  ],
   "ignoreDependencies": [
     "@testing-library/svelte",
     "@testing-library/jest-dom"
-  ],
-  "ignoreFiles": [
-    "src/pages/options/stores/**"
   ],
   "vitest": {
     "entry": ["src/**/*.test.ts"]
