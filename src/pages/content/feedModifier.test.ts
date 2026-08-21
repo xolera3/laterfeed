@@ -124,6 +124,14 @@ beforeEach(() => {
       documentElement: { clientWidth: 1280 },
     },
   });
+  if (typeof window !== 'undefined') {
+    (window as any).ytcfg = {
+      get: (key: string) => {
+        if (key === 'SESSION_INDEX') return '0';
+        return undefined;
+      }
+    };
+  }
   sessionManager = new FeedSessionManager();
   sessionManager.resetFullFeed([]);
 });
@@ -316,6 +324,7 @@ describe('Privacy by Design (Error Logging)', () => {
       get bridgeData() {
         return {
           videos: [makeVideo('1')],
+          cacheOwnerSessionIndex: 0,
           get settings() {
             throw new TypeError('Cannot read properties of null');
           }

@@ -12,12 +12,7 @@
     "src/**/*.ts",
     "vite.config.*.ts"
   ],
-  "ignore": [
-    "src/pages/options/optionsUi.ts",
-    "src/pages/options/stores/settings.svelte.ts"
-  ],
   "ignoreDependencies": [
-    "@testing-library/svelte",
     "@testing-library/jest-dom"
   ],
   "vitest": {
