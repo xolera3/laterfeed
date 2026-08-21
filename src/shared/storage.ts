@@ -2,7 +2,7 @@
 
 import type { AppSettings, CachedVideo, SessionInfo, StorageSchema, LogEntry, SyncMeta, SyncProgress } from './types';
 import * as v from 'valibot';
-import { AppSettingsSchema, SessionInfoSchema } from './schemas';
+import { AppSettingsSchema, SessionInfoSchema, DEFAULT_SETTINGS } from './schemas';
 import { logger } from './logger';
 
 type StorageResult = Partial<StorageSchema>;
@@ -21,11 +21,11 @@ function set(data: Partial<StorageSchema>): Promise<void> {
 
 export async function loadSettings(): Promise<AppSettings> {
   const result = await get(['settings']);
-  return v.parse(AppSettingsSchema, result.settings ?? {});
+  return { ...DEFAULT_SETTINGS, ...(result.settings || {}) } as AppSettings;
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  await set({ settings: v.parse(AppSettingsSchema, settings) });
+  await set({ settings });
 }
 
 // ---------------------------------------------------------------------------
@@ -154,10 +154,11 @@ export async function saveSessionInfo(
 
 export async function loadSessionInfo(): Promise<SessionInfo> {
   const result = await get(['sessionIndex', 'delegatedSessionId']);
-  return v.parse(SessionInfoSchema, {
+  
+  return {
     sessionIndex: result.sessionIndex,
     delegatedSessionId: result.delegatedSessionId,
-  });
+  };
 }
 
 // ---------------------------------------------------------------------------
