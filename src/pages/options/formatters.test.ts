@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   formatRelativeTime,
   clampSyncInterval,
+  clampFullSyncInterval,
   clampMaxVideos,
   clampWatchedThreshold,
 } from './formatters';
@@ -55,6 +56,26 @@ describe('formatters', () => {
     it('preserves valid numbers within range', () => {
       expect(clampSyncInterval('45')).toBe('45');
       expect(clampSyncInterval(60)).toBe('60');
+    });
+  });
+
+  describe('clampFullSyncInterval', () => {
+    it('clamps below minimum to 15', () => {
+      expect(clampFullSyncInterval('0')).toBe('15');
+      expect(clampFullSyncInterval('10')).toBe('15');
+    });
+
+    it('clamps above maximum to 10080', () => {
+      expect(clampFullSyncInterval('20000')).toBe('10080');
+    });
+
+    it('handles non-numeric inputs by returning default 1440', () => {
+      expect(clampFullSyncInterval('xyz')).toBe('1440');
+    });
+
+    it('preserves valid numbers within range', () => {
+      expect(clampFullSyncInterval('720')).toBe('720');
+      expect(clampFullSyncInterval(2880)).toBe('2880');
     });
   });
 

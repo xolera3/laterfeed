@@ -1,11 +1,12 @@
 <script lang="ts">
-  interface Props {
+  import type { SVGAttributes } from 'svelte/elements';
+
+  interface Props extends SVGAttributes<SVGSVGElement> {
     class?: string;
     size?: number | string;
-    'aria-hidden'?: boolean | 'true' | 'false';
   }
 
-  const { class: className = '', size, 'aria-hidden': ariaHidden = 'true' }: Props = $props();
+  const { class: className = '', size, ...restProps }: Props = $props();
 </script>
 
 <svg
@@ -13,7 +14,8 @@
   class={className}
   width={size}
   height={size}
-  aria-hidden={ariaHidden}
+  aria-hidden="true"
+  {...restProps}
 >
   <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
   <line x1="12" y1="11" x2="12" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />

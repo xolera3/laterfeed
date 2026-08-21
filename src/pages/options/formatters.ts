@@ -15,6 +15,11 @@ const DEFAULT_WATCHED_THRESHOLD = 80;
 const MIN_WATCHED_THRESHOLD = 1;
 const MAX_WATCHED_THRESHOLD = 100;
 
+// Used internally by clampFullSyncInterval
+const DEFAULT_FULL_SYNC_INTERVAL = '1440';
+const MIN_FULL_SYNC_INTERVAL = 15;
+const MAX_FULL_SYNC_INTERVAL = 10080;
+
 /** Formats a timestamp into a human-readable relative time string. */
 export function formatRelativeTime(timestamp?: number, now: number = Date.now()): string {
   if (!timestamp || timestamp <= 0) return 'Never';
@@ -35,6 +40,13 @@ export function clampSyncInterval(value: string | number): string {
   const parsed = typeof value === 'number' ? value : parseInt(value, 10);
   const safe = Number.isFinite(parsed) ? parsed : parseInt(DEFAULT_SYNC_INTERVAL, 10);
   return String(Math.max(MIN_SYNC_INTERVAL, Math.min(MAX_SYNC_INTERVAL, safe)));
+}
+
+/** Parses and clamps full sync interval within [15, 10080] minutes. */
+export function clampFullSyncInterval(value: string | number): string {
+  const parsed = typeof value === 'number' ? value : parseInt(value, 10);
+  const safe = Number.isFinite(parsed) ? parsed : parseInt(DEFAULT_FULL_SYNC_INTERVAL, 10);
+  return String(Math.max(MIN_FULL_SYNC_INTERVAL, Math.min(MAX_FULL_SYNC_INTERVAL, safe)));
 }
 
 /** Parses and clamps max cached videos within [20, 5000]. */

@@ -1,11 +1,12 @@
 <script lang="ts">
-  interface Props {
+  import type { SVGAttributes } from 'svelte/elements';
+
+  interface Props extends SVGAttributes<SVGSVGElement> {
     class?: string;
     size?: number | string;
-    'aria-hidden'?: boolean | 'true' | 'false';
   }
 
-  const { class: className = '', size, 'aria-hidden': ariaHidden = 'true' }: Props = $props();
+  const { class: className = '', size, ...restProps }: Props = $props();
 </script>
 
 <svg
@@ -18,7 +19,8 @@
   stroke-width="2"
   stroke-linecap="round"
   stroke-linejoin="round"
-  aria-hidden={ariaHidden}
+  aria-hidden="true"
+  {...restProps}
 >
   <polyline points="16 3 21 3 21 8" />
   <line x1="4" y1="20" x2="21" y2="3" />
