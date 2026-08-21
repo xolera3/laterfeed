@@ -68,7 +68,9 @@ Rules are split into two tiers with different enforcement weight:
 
 2. **Strict Typing — No `any` Bypass.** All data boundaries (messages, API responses, storage schemas, Chrome actions) must have strict TypeScript types. Never use `any` to bypass an existing type. Use type guards (`'field' in x`) or fix the upstream type.
 
-3. **Boundary Normalization — Parsed Once, Typed Forever.** Parse and normalize untrusted external data (such as YouTube API payloads) once at the adapter boundary using **valibot schemas** (`v.object(...)`, `v.safeParse()`, `isSchemaValid()`) — not hand-written `asRecord()` chains. Once parsed into a strict TypeScript type, do not propagate raw untrusted types (`unknown` / `any`) to internal layers. Each JSON shape at a boundary gets a single source-of-truth valibot schema — shared across all callers.
+3. **Boundary Normalization — Parsed Once, Typed Forever.** 
+   - **External Trust Boundaries:** Parse and normalize untrusted external data (such as YouTube API payloads, HTTP responses, or `onMessageExternal`) once at the boundary using **valibot schemas** (`v.object(...)`, `isSchemaValid()`). Once parsed into a strict TypeScript type, do not propagate raw untrusted types (`unknown` / `any`) to internal layers.
+   - **Internal IPC & Storage Boundaries:** Do NOT use Valibot for high-frequency internal IPC (`sendMessage`) or standard `chrome.storage` reads. Since the extension is deployed as an atomic package, trust TypeScript (`as Type`) to avoid performance overhead. Use runtime validation internally ONLY for `onInstalled` migrations or long-lived configs like `AppSettings`.
 
 4. **Reuse Existing Project Types & Schemas.** Before defining any new type, interface, or schema, inspect [`src/shared/types.ts`](./src/shared/types.ts) and [`src/shared/schemas.ts`](./src/shared/schemas.ts). Do not introduce duplicate, parallel, or ad-hoc types for domain concepts that already have canonical definitions (e.g., `CachedVideo`, `AppSettings`, `SyncMeta`, `SessionInfo`, `ExtensionMessage`).
 

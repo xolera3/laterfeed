@@ -43,12 +43,28 @@ export type SessionReportResult =
   | { status: 'transitioned'; session: SessionInfo }
   | { status: 'logged_out' };
 
-import type { SyncProgressSchema, SyncMetaSchema, SyncResultSchema } from './schemas';
-import * as v from 'valibot';
+export type SyncResult =
+  | { ok: true; syncType: 'quick'; freshCount: number; totalCached: number }
+  | { ok: true; syncType: 'full'; videoCount: number }
+  | { ok: false; syncType: SyncType; error: string };
 
-export type SyncResult = v.InferOutput<typeof SyncResultSchema>;
-export type SyncProgress = v.InferOutput<typeof SyncProgressSchema>;
-export type SyncMeta = v.InferOutput<typeof SyncMetaSchema>;
+/** Volatile sync progress — stored in chrome.storage.session for live UI updates. */
+export interface SyncProgress {
+  type: SyncType;
+  phase: 'fetching' | 'saving';
+  fetched: number;
+  total: number;
+  page: number;
+  startedAt: number;
+}
+
+/** Persistent metadata about last sync operations. */
+export interface SyncMeta {
+  lastQuickSyncTime?: number;
+  lastFullSyncTime?: number;
+  cachedVideoCount: number;
+  fullSyncFailureCount?: number;
+}
 
 export interface StorageSchema {
   settings: AppSettings;

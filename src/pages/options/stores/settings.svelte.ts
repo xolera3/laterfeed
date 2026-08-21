@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { AppSettingsSchema, DEFAULT_SETTINGS, SyncProgressSchema, SyncMetaSchema, SyncResultSchema, isSchemaValid } from '../../../shared/schemas';
+import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
 import type { AppSettings } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
 import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProgress } from '../../../shared/storage';
@@ -96,12 +96,7 @@ export class SettingsStore {
 
     chrome.runtime?.sendMessage({ type }, (rawResult: unknown) => {
       const lastError = chrome.runtime?.lastError;
-      
-      let result: SyncResult | undefined;
-      if (rawResult && isSchemaValid(SyncResultSchema, rawResult)) {
-        result = rawResult;
-      }
-      
+      const result = rawResult as SyncResult | undefined;
       const failed = lastError || !result || result.ok === false;
 
       if (failed) {
@@ -133,12 +128,7 @@ export class SettingsStore {
   setupStorageListeners(): () => void {
     const onSessionChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if ('syncProgress' in changes) {
-        const raw = changes.syncProgress.newValue;
-        let progress: SyncProgress | null = null;
-        if (raw && isSchemaValid(SyncProgressSchema, raw)) {
-          progress = raw;
-        }
-        
+        const progress = (changes.syncProgress.newValue as SyncProgress) ?? null;
         this.syncProgress = progress;
         if (progress) {
           this.isSyncing = true;
@@ -152,10 +142,7 @@ export class SettingsStore {
 
     const onLocalChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if (changes.syncMeta?.newValue) {
-        const raw = changes.syncMeta.newValue;
-        if (raw && isSchemaValid(SyncMetaSchema, raw)) {
-          this.syncMeta = raw;
-        }
+        this.syncMeta = changes.syncMeta.newValue as SyncMeta;
       }
       if (changes.sessionIndex || changes.delegatedSessionId) {
         this.isLoggedOut = changes.sessionIndex?.newValue === undefined;

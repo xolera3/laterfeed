@@ -84,6 +84,18 @@ body {
     display: none !important;
 }
 
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 /* ==========================================================================
    3. Header & Master Switch Badge
    ========================================================================== */
@@ -593,7 +605,8 @@ input:focus-visible + .slider {
     background-color: rgba(43, 137, 245, 0.06);
 }
 
-.mode-card:focus-visible {
+.mode-card:focus-visible,
+.mode-card:has(input:focus-visible) {
     border-color: var(--accent-blue);
     outline: 2px solid var(--accent-blue);
     outline-offset: 2px;
