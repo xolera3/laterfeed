@@ -4,9 +4,10 @@
 
   const { store }: { store: SettingsStore } = $props();
 
+  // eslint-disable-next-line svelte/prefer-writable-derived
   let tempThreshold = $state(store.settings.filterWatchedThreshold);
 
-  // Sync back if store changes externally
+  // Sync back if store changes externally (e.g. onMount loadAll)
   $effect(() => {
     tempThreshold = store.settings.filterWatchedThreshold;
   });

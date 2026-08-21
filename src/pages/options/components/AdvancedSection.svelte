@@ -4,6 +4,14 @@
 
   const { store }: { store: SettingsStore } = $props();
 
+  // eslint-disable-next-line svelte/prefer-writable-derived
+  let isCustomMaxVideos = $state(![50, 100, 200, 500, 1000, 2000, 5000].includes(store.settings.maxVideos));
+
+  // Sync back if store changes externally
+  $effect(() => {
+    isCustomMaxVideos = ![50, 100, 200, 500, 1000, 2000, 5000].includes(store.settings.maxVideos);
+  });
+
   function handlePlaylistIdChange(e: Event) {
     const val = (e.target as HTMLInputElement).value;
     store.updateSetting('playlistId', val.trim() || 'WL');
@@ -12,8 +20,11 @@
 
   function handleMaxVideosChange(e: Event) {
     const val = (e.target as HTMLSelectElement).value;
-    store.updateSetting('maxVideos', val === 'custom' ? 'custom' : parseInt(val, 10));
-    if (val !== 'custom') {
+    if (val === 'custom') {
+      isCustomMaxVideos = true;
+    } else {
+      isCustomMaxVideos = false;
+      store.updateSetting('maxVideos', parseInt(val, 10));
       store.save();
     }
   }
@@ -25,7 +36,7 @@
   }
 
   function handleFullSyncIntervalChange(e: Event) {
-    const val = parseInt((e.target as HTMLSelectElement).value, 10);
+    const val = (e.target as HTMLSelectElement).value;
     store.updateSetting('fullSyncInterval', val);
     store.save();
   }
@@ -63,7 +74,7 @@
           <span class="description">Maximum videos saved during Full Sync. Shorts and unplayable items are excluded.</span>
         </div>
         <div class="setting-control max-videos-control">
-          <select id="max-videos-preset" class="custom-select" aria-label="Videos to cache" value={store.settings.maxVideos === 'custom' || typeof store.settings.maxVideos === 'number' && ![50, 100, 200, 500, 1000, 2000, 5000].includes(store.settings.maxVideos) ? 'custom' : store.settings.maxVideos} onchange={handleMaxVideosChange}>
+          <select id="max-videos-preset" class="custom-select" aria-label="Videos to cache" value={isCustomMaxVideos ? 'custom' : String(store.settings.maxVideos)} onchange={handleMaxVideosChange}>
             <option value="50">50 videos</option>
             <option value="100">100 videos</option>
             <option value="200">200 videos</option>
@@ -73,8 +84,8 @@
             <option value="5000">5000 videos</option>
             <option value="custom">Custom…</option>
           </select>
-          <div id="custom-max-videos-wrapper" class="custom-interval-wrapper" class:hidden={store.settings.maxVideos !== 'custom' && (typeof store.settings.maxVideos === 'number' && [50, 100, 200, 500, 1000, 2000, 5000].includes(store.settings.maxVideos))}>
-            <input type="number" id="max-videos" min="20" max="5000" placeholder="500" class="custom-input" inputmode="numeric" autocomplete="off" aria-label="Custom Maximum Videos to cache" value={typeof store.settings.maxVideos === 'number' && ![50, 100, 200, 500, 1000, 2000, 5000].includes(store.settings.maxVideos) ? store.settings.maxVideos : ''} onchange={handleCustomMaxVideosChange}>
+          <div id="custom-max-videos-wrapper" class="custom-interval-wrapper" class:hidden={!isCustomMaxVideos}>
+            <input type="number" id="max-videos" min="20" max="5000" placeholder="500" class="custom-input" inputmode="numeric" autocomplete="off" aria-label="Custom Maximum Videos to cache" value={isCustomMaxVideos ? store.settings.maxVideos : ''} onchange={handleCustomMaxVideosChange}>
             <span class="input-unit">videos</span>
           </div>
         </div>

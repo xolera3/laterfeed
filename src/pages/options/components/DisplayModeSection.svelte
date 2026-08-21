@@ -39,7 +39,7 @@
   <p class="section-intro">Select where your videos appear in the feed.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
-    {#each MODE_CARDS as card}
+    {#each MODE_CARDS as card (card.mode)}
       <div 
         class="mode-card" 
         class:selected={selectedMode === card.mode}

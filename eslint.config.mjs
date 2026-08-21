@@ -1,5 +1,6 @@
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
+import svelte from 'eslint-plugin-svelte';
 
 export default tseslint.config(
   {
@@ -12,6 +13,7 @@ export default tseslint.config(
     ],
   },
   ...tseslint.configs.recommended,
+  ...svelte.configs.recommended,
   {
     languageOptions: {
       globals: {
@@ -24,6 +26,17 @@ export default tseslint.config(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+  },
+  {
+    files: ['**/*.svelte', '**/*.svelte.ts'],
+    languageOptions: {
+      parserOptions: {
+        parser: tseslint.parser,
+        extraFileExtensions: ['.svelte'],
+      },
+    },
+  },
+  {
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'warn',

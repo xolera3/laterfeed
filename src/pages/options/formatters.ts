@@ -1,8 +1,5 @@
 /** Formatting and numeric normalization utilities for options page. */
 
-const PRESET_INTERVALS = ['5', '10', '15', '30', '45', '60', '120', '180', '360', '720', '1440'] as const;
-const PRESET_MAX_VIDEOS = ['50', '100', '200', '500', '1000', '2000', '5000'] as const;
-
 // Used internally by clampSyncInterval
 const DEFAULT_SYNC_INTERVAL = '30';
 const MIN_SYNC_INTERVAL = 1;
