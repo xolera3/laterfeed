@@ -37,3 +37,17 @@ export const FULL_SYNC_INTERVAL_PRESETS: readonly PresetOption<string>[] = [
   { value: '2880', label: 'Every 2 days' },
   { value: '10080', label: 'Every 7 days' },
 ] as const;
+
+export interface DisplayModeCard {
+  mode: 'first-row' | 'mixed' | 'first-row-and-mixed' | 'full-feed';
+  label: string;
+  desc: string;
+}
+
+export const DISPLAY_MODE_CARDS: readonly DisplayModeCard[] = [
+  { mode: 'first-row', label: 'Top Row', desc: 'Replace 1st row with your videos' },
+  { mode: 'mixed', label: 'Mixed Feed', desc: 'Insert videos periodically as you scroll' },
+  { mode: 'first-row-and-mixed', label: 'Top Row & Mixed', desc: 'Replace 1st row and insert as you scroll' },
+  { mode: 'full-feed', label: 'Full Feed', desc: 'Replace the entire feed with your videos' },
+] as const;
+

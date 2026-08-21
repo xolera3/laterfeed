@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SettingsStore } from '../stores/settings.svelte';
   import type { DisplayMode } from '../../../shared/types';
+  import { DISPLAY_MODE_CARDS } from '../constants';
   import CheckIcon from '../icons/CheckIcon.svelte';
   import ShuffleIcon from '../icons/ShuffleIcon.svelte';
   import DisplayModeDiagram from './DisplayModeDiagram.svelte';
@@ -8,13 +9,6 @@
   const { store }: { store: SettingsStore } = $props();
 
   const selectedMode = $derived(store.settings.displayMode);
-
-  const MODE_CARDS: { mode: DisplayMode; label: string; desc: string }[] = [
-    { mode: 'first-row', label: 'Top Row', desc: 'Replace 1st row with your videos' },
-    { mode: 'mixed', label: 'Mixed Feed', desc: 'Insert videos periodically as you scroll' },
-    { mode: 'first-row-and-mixed', label: 'Top Row & Mixed', desc: 'Replace 1st row and insert as you scroll' },
-    { mode: 'full-feed', label: 'Full Feed', desc: 'Replace the entire feed with your videos' },
-  ];
 
   function handleModeSelect(mode: DisplayMode) {
     store.updateSetting('displayMode', mode);
@@ -42,7 +36,7 @@
   <p class="section-intro">Select where your videos appear in the feed.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
-    {#each MODE_CARDS as card (card.mode)}
+    {#each DISPLAY_MODE_CARDS as card (card.mode)}
       <div 
         class="mode-card" 
         class:selected={selectedMode === card.mode}
@@ -77,10 +71,15 @@
     </div>
     <div class="setting-control">
       <label class="switch">
-        <input type="checkbox" id="shuffle-mode" aria-label="Toggle Shuffle Video Order" checked={store.settings.videoOrder === 'shuffle'} onchange={handleShuffleChange}>
+        <input
+          type="checkbox"
+          id="shuffle-mode"
+          aria-label="Toggle Shuffle Video Order"
+          checked={store.settings.videoOrder === 'shuffle'}
+          onchange={handleShuffleChange}
+        />
         <span class="slider"></span>
       </label>
     </div>
   </div>
 </section>
-
