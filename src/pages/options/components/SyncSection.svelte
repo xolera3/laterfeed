@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import { clampSyncInterval } from '../formatters';
   import { SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
@@ -7,7 +7,7 @@
   import QuickSyncIcon from '../icons/QuickSyncIcon.svelte';
   import FullSyncIcon from '../icons/FullSyncIcon.svelte';
 
-  const { store }: { store: SettingsStore } = $props();
+  const store = getSettingsContext();
 
   function handleSyncIntervalChange(val: string) {
     store.updateSetting('syncInterval', val);
@@ -53,5 +53,5 @@
     </div>
   </div>
 
-  <SyncStatusBar {store} />
+  <SyncStatusBar />
 </section>

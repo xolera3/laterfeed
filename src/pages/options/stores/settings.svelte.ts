@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { createContext } from 'svelte';
 import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
 import type { AppSettings } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
@@ -8,162 +9,171 @@ import { logger } from '../../../shared/logger';
 const SYNC_SUCCESS_RESET_DELAY_MS = 3500;
 const TOAST_DISPLAY_DURATION_MS = 2200;
 
-export function createSettingsStore() {
-  // --- reactive state ---
-  let settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
-  let syncMeta = $state<SyncMeta>({ cachedVideoCount: 0 });
-  let syncProgress = $state<SyncProgress | null>(null);
-  let syncStatus = $state<'idle' | 'syncing' | 'success' | 'error'>('idle');
-  let syncStatusPrimary = $state('');
-  let syncStatusSecondary = $state('');
-  let isLoggedOut = $state(false);
-  let toastMessage = $state<string | null>(null);
-  let toastIsError = $state(false);
-  let isSyncing = $state(false);
-  let syncingType = $state<'quick' | 'full' | null>(null);
+export class SettingsStore {
+  settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
+  syncMeta = $state<SyncMeta>({ cachedVideoCount: 0 });
+  syncProgress = $state<SyncProgress | null>(null);
+  syncStatus = $state<'idle' | 'syncing' | 'success' | 'error'>('idle');
+  syncStatusPrimary = $state('');
+  syncStatusSecondary = $state('');
+  isLoggedOut = $state(false);
+  toastMessage = $state<string | null>(null);
+  toastIsError = $state(false);
+  isSyncing = $state(false);
+  syncingType = $state<'quick' | 'full' | null>(null);
 
-  // --- internal timers (not reactive) ---
-  let syncStatusResetTimeout: ReturnType<typeof setTimeout> | undefined;
-  let toastTimeout: ReturnType<typeof setTimeout> | undefined;
+  private syncStatusResetTimeout: ReturnType<typeof setTimeout> | undefined;
+  private toastTimeout: ReturnType<typeof setTimeout> | undefined;
+  private storageCleanup: (() => void) | undefined;
 
-  async function loadAll(): Promise<void> {
-    const [loadedSettings, loadedSyncMeta, sessionInfo, activeProgress] = await Promise.all([
-      loadSettings(),
-      loadSyncMeta(),
-      loadSessionInfo(),
-      loadSyncProgress(),
-    ]);
-
-    settings = loadedSettings;
-    syncMeta = loadedSyncMeta;
-    isLoggedOut = sessionInfo.sessionIndex === undefined;
-    syncProgress = activeProgress;
-    if (activeProgress) {
-      isSyncing = true;
-      syncingType = activeProgress.type;
-    } else {
-      isSyncing = false;
-      syncingType = null;
-    }
-  }
-
-  async function resetSyncStatus(): Promise<void> {
-    syncStatus = 'idle';
-    syncStatusPrimary = '';
-    syncStatusSecondary = '';
-    await loadAll();
-  }
-
-  function showToast(message: string, isError = false): void {
-    toastMessage = message;
-    toastIsError = isError;
-    if (toastTimeout) {
-      clearTimeout(toastTimeout);
-    }
-    toastTimeout = setTimeout(() => {
-      toastMessage = null;
-    }, TOAST_DISPLAY_DURATION_MS);
-  }
-
-  async function save(): Promise<void> {
+  async loadAll(): Promise<void> {
     try {
-      const validatedSettings = v.parse(AppSettingsSchema, settings);
+      const [loadedSettings, loadedSyncMeta, sessionInfo, activeProgress] = await Promise.all([
+        loadSettings(),
+        loadSyncMeta(),
+        loadSessionInfo(),
+        loadSyncProgress(),
+      ]);
+
+      this.settings = loadedSettings;
+      this.syncMeta = loadedSyncMeta;
+      this.isLoggedOut = sessionInfo.sessionIndex === undefined;
+      this.syncProgress = activeProgress;
+      if (activeProgress) {
+        this.isSyncing = true;
+        this.syncingType = activeProgress.type;
+      } else {
+        this.isSyncing = false;
+        this.syncingType = null;
+      }
+    } catch (error) {
+      logger.error('Failed to load settings:', error);
+    }
+  }
+
+  async resetSyncStatus(): Promise<void> {
+    this.syncStatus = 'idle';
+    this.syncStatusPrimary = '';
+    this.syncStatusSecondary = '';
+    await this.loadAll();
+  }
+
+  showToast = (message: string, isError = false): void => {
+    this.toastMessage = message;
+    this.toastIsError = isError;
+    if (this.toastTimeout) {
+      clearTimeout(this.toastTimeout);
+    }
+    this.toastTimeout = setTimeout(() => {
+      this.toastMessage = null;
+    }, TOAST_DISPLAY_DURATION_MS);
+  };
+
+  async save(): Promise<void> {
+    try {
+      const validatedSettings = v.parse(AppSettingsSchema, this.settings);
       await saveSettings(validatedSettings);
-      showToast('Settings saved');
+      this.showToast('Settings saved');
     } catch (error) {
       logger.error('Failed to save settings:', error);
-      showToast('Error saving settings', true);
+      this.showToast('Error saving settings', true);
     }
   }
 
-  function triggerSync(type: 'MANUAL_SYNC' | 'FULL_SYNC'): void {
-    isSyncing = true;
-    syncingType = type === 'FULL_SYNC' ? 'full' : 'quick';
-    syncStatus = 'syncing';
-    syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
-    syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
+  updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
+    this.settings[key] = value;
+  }
 
-    chrome.runtime.sendMessage({ type }, (result?: SyncResult) => {
-      const failed = chrome.runtime.lastError || !result || result.ok === false;
+  triggerSync(type: 'MANUAL_SYNC' | 'FULL_SYNC'): void {
+    this.isSyncing = true;
+    this.syncingType = type === 'FULL_SYNC' ? 'full' : 'quick';
+    this.syncStatus = 'syncing';
+    this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
+    this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
+
+    chrome.runtime?.sendMessage({ type }, (result?: SyncResult) => {
+      const lastError = chrome.runtime?.lastError;
+      const failed = lastError || !result || result.ok === false;
 
       if (failed) {
-        syncStatus = 'error';
-        syncStatusPrimary = 'Sync failed';
-        syncStatusSecondary = result && result.ok === false ? result.error : 'Sync failed';
+        this.syncStatus = 'error';
+        this.syncStatusPrimary = 'Sync failed';
+        this.syncStatusSecondary = (result && result.ok === false && result.error) || lastError?.message || 'Sync failed';
       } else if (result.syncType === 'quick') {
-        syncStatus = 'success';
-        syncStatusPrimary = 'Quick sync complete';
-        syncStatusSecondary = `Refreshed first ${result.freshCount} videos (${result.totalCached} total in cache)`;
+        this.syncStatus = 'success';
+        this.syncStatusPrimary = 'Quick sync complete';
+        this.syncStatusSecondary = `Refreshed first ${result.freshCount} videos (${result.totalCached} total in cache)`;
       } else {
-        syncStatus = 'success';
-        syncStatusPrimary = 'Full sync complete';
-        syncStatusSecondary = `${result.videoCount} videos cached`;
+        this.syncStatus = 'success';
+        this.syncStatusPrimary = 'Full sync complete';
+        this.syncStatusSecondary = `${result.videoCount} videos cached`;
       }
 
-      isSyncing = false;
-      syncingType = null;
+      this.isSyncing = false;
+      this.syncingType = null;
 
-      if (syncStatusResetTimeout) {
-        clearTimeout(syncStatusResetTimeout);
+      if (this.syncStatusResetTimeout) {
+        clearTimeout(this.syncStatusResetTimeout);
       }
-      syncStatusResetTimeout = setTimeout(() => {
-        resetSyncStatus();
+      this.syncStatusResetTimeout = setTimeout(() => {
+        this.resetSyncStatus();
       }, SYNC_SUCCESS_RESET_DELAY_MS);
     });
   }
 
-  function setupStorageListeners(): () => void {
+  setupStorageListeners(): () => void {
     const onSessionChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if ('syncProgress' in changes) {
         const progress = (changes.syncProgress.newValue as SyncProgress) ?? null;
-        syncProgress = progress;
+        this.syncProgress = progress;
         if (progress) {
-          isSyncing = true;
-          syncingType = progress.type;
+          this.isSyncing = true;
+          this.syncingType = progress.type;
         } else {
-          isSyncing = false;
-          syncingType = null;
+          this.isSyncing = false;
+          this.syncingType = null;
         }
       }
     };
 
     const onLocalChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if (changes.syncMeta?.newValue) {
-        syncMeta = changes.syncMeta.newValue;
+        this.syncMeta = changes.syncMeta.newValue;
       }
       if (changes.sessionIndex || changes.delegatedSessionId) {
-        isLoggedOut = changes.sessionIndex?.newValue === undefined;
+        this.isLoggedOut = changes.sessionIndex?.newValue === undefined;
       }
     };
 
-    chrome.storage.session?.onChanged.addListener(onSessionChange);
-    chrome.storage.local?.onChanged.addListener(onLocalChange);
+    chrome.storage?.session?.onChanged?.addListener(onSessionChange);
+    chrome.storage?.local?.onChanged?.addListener(onLocalChange);
 
-    return () => {
-      chrome.storage.session?.onChanged.removeListener(onSessionChange);
-      chrome.storage.local?.onChanged.removeListener(onLocalChange);
+    this.storageCleanup = () => {
+      chrome.storage?.session?.onChanged?.removeListener(onSessionChange);
+      chrome.storage?.local?.onChanged?.removeListener(onLocalChange);
     };
+
+    return this.storageCleanup;
   }
 
-  return {
-    get settings() { return settings; },
-    get syncMeta() { return syncMeta; },
-    get syncProgress() { return syncProgress; },
-    get syncStatus() { return syncStatus; },
-    get syncStatusPrimary() { return syncStatusPrimary; },
-    get syncStatusSecondary() { return syncStatusSecondary; },
-    get isLoggedOut() { return isLoggedOut; },
-    get toastMessage() { return toastMessage; },
-    get toastIsError() { return toastIsError; },
-    get isSyncing() { return isSyncing; },
-    get syncingType() { return syncingType; },
-    loadAll,
-    save,
-    triggerSync,
-    showToast,
-    setupStorageListeners,
-    updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]) { settings[key] = value; },
-  };
+  destroy(): void {
+    if (this.syncStatusResetTimeout) {
+      clearTimeout(this.syncStatusResetTimeout);
+      this.syncStatusResetTimeout = undefined;
+    }
+    if (this.toastTimeout) {
+      clearTimeout(this.toastTimeout);
+      this.toastTimeout = undefined;
+    }
+    if (this.storageCleanup) {
+      this.storageCleanup();
+      this.storageCleanup = undefined;
+    }
+  }
 }
 
-export type SettingsStore = ReturnType<typeof createSettingsStore>;
+export function createSettingsStore(): SettingsStore {
+  return new SettingsStore();
+}
+
+export const [getSettingsContext, setSettingsContext] = createContext<SettingsStore>();

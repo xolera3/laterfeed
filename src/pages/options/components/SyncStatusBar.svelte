@@ -1,8 +1,13 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext, type SettingsStore } from '../stores/settings.svelte';
   import { formatRelativeTime } from '../formatters';
 
-  const { store }: { store: SettingsStore } = $props();
+  interface Props {
+    store?: SettingsStore;
+  }
+
+  const { store: propStore }: Props = $props();
+  const store = $derived(propStore ?? getSettingsContext());
 
   const dotClass = $derived(
     store.syncStatus === 'syncing' ? 'status-dot warning spinning' :

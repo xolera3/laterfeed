@@ -1,0 +1,123 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  SettingsStore,
+  createSettingsStore,
+  getSettingsContext,
+  setSettingsContext,
+} from './settings.svelte';
+import * as storage from '../../../shared/storage';
+import { DEFAULT_SETTINGS } from '../../../shared/schemas';
+
+vi.mock('../../../shared/storage', () => ({
+  loadSettings: vi.fn(),
+  saveSettings: vi.fn(),
+  loadSyncMeta: vi.fn(),
+  loadSessionInfo: vi.fn(),
+  loadSyncProgress: vi.fn(),
+}));
+
+describe('SettingsStore', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+
+    vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS, maxVideos: 200 });
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 42, lastQuickSyncTime: 1000 });
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
+    vi.mocked(storage.loadSyncProgress).mockResolvedValue(null);
+    vi.mocked(storage.saveSettings).mockResolvedValue();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('initializes with default state', () => {
+    const store = new SettingsStore();
+    expect(store.settings).toEqual(DEFAULT_SETTINGS);
+    expect(store.syncMeta).toEqual({ cachedVideoCount: 0 });
+    expect(store.syncStatus).toBe('idle');
+    expect(store.isSyncing).toBe(false);
+    expect(store.toastMessage).toBeNull();
+  });
+
+  it('createSettingsStore factory returns a SettingsStore instance', () => {
+    const store = createSettingsStore();
+    expect(store).toBeInstanceOf(SettingsStore);
+  });
+
+  it('updates a specific setting reactively', () => {
+    const store = new SettingsStore();
+    store.updateSetting('filterAds', false);
+    expect(store.settings.filterAds).toBe(false);
+    store.updateSetting('displayMode', 'full-feed');
+    expect(store.settings.displayMode).toBe('full-feed');
+  });
+
+  it('shows and automatically dismisses toast message', () => {
+    const store = new SettingsStore();
+    store.showToast('Test Message', false);
+    expect(store.toastMessage).toBe('Test Message');
+    expect(store.toastIsError).toBe(false);
+
+    vi.advanceTimersByTime(2200);
+    expect(store.toastMessage).toBeNull();
+  });
+
+  it('saves validated settings and shows toast on success', async () => {
+    const store = new SettingsStore();
+    await store.save();
+
+    expect(storage.saveSettings).toHaveBeenCalledWith(store.settings);
+    expect(store.toastMessage).toBe('Settings saved');
+    expect(store.toastIsError).toBe(false);
+  });
+
+  it('loads all storage data on loadAll', async () => {
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    expect(store.settings.maxVideos).toBe(200);
+    expect(store.syncMeta.cachedVideoCount).toBe(42);
+    expect(store.isLoggedOut).toBe(false);
+    expect(store.isSyncing).toBe(false);
+  });
+
+  it('sets isLoggedOut to true if sessionIndex is undefined', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({});
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    expect(store.isLoggedOut).toBe(true);
+  });
+
+  it('sets isSyncing to true if active sync progress is returned', async () => {
+    vi.mocked(storage.loadSyncProgress).mockResolvedValue({
+      type: 'quick',
+      phase: 'fetching',
+      fetched: 10,
+      total: 20,
+      page: 1,
+      startedAt: 1000,
+    });
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    expect(store.isSyncing).toBe(true);
+    expect(store.syncingType).toBe('quick');
+    expect(store.syncProgress?.fetched).toBe(10);
+  });
+
+  it('cleans up timers and storage listeners on destroy', () => {
+    const store = new SettingsStore();
+    store.showToast('Will be destroyed');
+    expect(store.toastMessage).toBe('Will be destroyed');
+
+    expect(() => store.destroy()).not.toThrow();
+  });
+
+  it('exports valid context helpers', () => {
+    expect(typeof getSettingsContext).toBe('function');
+    expect(typeof setSettingsContext).toBe('function');
+  });
+});

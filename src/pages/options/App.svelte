@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { createSettingsStore } from './stores/settings.svelte';
+  import { SettingsStore, setSettingsContext } from './stores/settings.svelte';
   import AppHeader from './components/AppHeader.svelte';
   import DisplayModeSection from './components/DisplayModeSection.svelte';
   import SyncSection from './components/SyncSection.svelte';
@@ -12,26 +12,24 @@
   import VideoCardIcon from './icons/VideoCardIcon.svelte';
   import ListIcon from './icons/ListIcon.svelte';
 
-  const store = createSettingsStore();
+  const store = new SettingsStore();
+  setSettingsContext(store);
 
-  // footer version
-  let footerVersion = $state('');
+  const manifestVersion = chrome.runtime?.getManifest?.()?.version;
+  const footerVersion = manifestVersion ? `v${manifestVersion}` : '';
 
   onMount(() => {
     store.loadAll();
+    store.setupStorageListeners();
 
-    const manifest = chrome.runtime?.getManifest?.();
-    if (manifest?.version) {
-      footerVersion = `v${manifest.version}`;
-    }
-
-    const cleanup = store.setupStorageListeners();
-    return cleanup; // Svelte calls this on component destroy
+    return () => {
+      store.destroy();
+    };
   });
 </script>
 
 <div class="settings-container">
-  <AppHeader {store} />
+  <AppHeader />
 
   <main class="settings-card">
     <!-- Logged Out Warning -->
@@ -45,8 +43,8 @@
       </div>
     {/if}
 
-    <DisplayModeSection {store} />
-    <SyncSection {store} />
+    <DisplayModeSection />
+    <SyncSection />
 
     <!-- Section 4: Operating Notes (static, no store needed) -->
     <section class="settings-group info-group">
@@ -69,12 +67,12 @@
       </div>
     </section>
 
-    <FiltersSection {store} />
-    <AdvancedSection {store} />
-    <DiagnosticsSection {store} />
+    <FiltersSection />
+    <AdvancedSection />
+    <DiagnosticsSection />
   </main>
 
-  <Toast {store} />
+  <Toast />
 
   <footer>
     <p>Watch Later Feed for YouTube™ <span id="footer-version" class="footer-version">{footerVersion}</span></p>

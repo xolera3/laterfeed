@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import { clampMaxVideos, clampFullSyncInterval } from '../formatters';
   import { MAX_VIDEOS_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
   import InfoCircleIcon from '../icons/InfoCircleIcon.svelte';
 
-  const { store }: { store: SettingsStore } = $props();
+  const store = getSettingsContext();
 
   function handlePlaylistIdChange(e: Event) {
     const val = (e.target as HTMLInputElement).value;

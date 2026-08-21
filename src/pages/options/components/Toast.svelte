@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import ToastSuccessIcon from '../icons/ToastSuccessIcon.svelte';
 
-  const { store }: { store: SettingsStore } = $props();
+  const store = getSettingsContext();
 </script>
 
 {#if store.toastMessage !== null}

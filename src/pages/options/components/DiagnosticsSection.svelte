@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import { exportDiagnostics, copyDiagnostics } from '../diagnostics';
   import DownloadIcon from '../icons/DownloadIcon.svelte';
   import CopyIcon from '../icons/CopyIcon.svelte';
 
-  const { store }: { store: SettingsStore } = $props();
+  const store = getSettingsContext();
 </script>
 
 <section class="settings-group">

@@ -1,13 +1,12 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import type { DisplayMode } from '../../../shared/types';
   import { DISPLAY_MODE_CARDS } from '../constants';
   import CheckIcon from '../icons/CheckIcon.svelte';
   import ShuffleIcon from '../icons/ShuffleIcon.svelte';
   import DisplayModeDiagram from './DisplayModeDiagram.svelte';
 
-  const { store }: { store: SettingsStore } = $props();
-
+  const store = getSettingsContext();
   const selectedMode = $derived(store.settings.displayMode);
 
   function handleModeSelect(mode: DisplayMode) {

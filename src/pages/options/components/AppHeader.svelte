@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
 
-  const { store }: { store: SettingsStore } = $props();
+  const store = getSettingsContext();
 
   function handleMasterSwitchChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;

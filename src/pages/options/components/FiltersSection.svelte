@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { SettingsStore } from '../stores/settings.svelte';
+  import { getSettingsContext } from '../stores/settings.svelte';
   import { clampWatchedThreshold } from '../formatters';
 
-  const { store }: { store: SettingsStore } = $props();
+  const store = getSettingsContext();
 
   let draggingThreshold = $state<number | null>(null);
   const threshold = $derived(draggingThreshold ?? store.settings.filterWatchedThreshold);
