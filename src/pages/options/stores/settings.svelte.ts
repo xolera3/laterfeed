@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
+import { AppSettingsSchema, DEFAULT_SETTINGS, SyncProgressSchema, SyncMetaSchema, SyncResultSchema, isSchemaValid } from '../../../shared/schemas';
 import type { AppSettings } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
 import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProgress } from '../../../shared/storage';
@@ -71,7 +71,8 @@ export class SettingsStore {
 
   async save(): Promise<void> {
     try {
-      const validatedSettings = v.parse(AppSettingsSchema, this.settings);
+      const snap = $state.snapshot(this.settings);
+      const validatedSettings = v.parse(AppSettingsSchema, snap);
       await saveSettings(validatedSettings);
       this.showToast('Settings saved');
     } catch (error) {
@@ -85,25 +86,33 @@ export class SettingsStore {
   }
 
   triggerSync(type: 'MANUAL_SYNC' | 'FULL_SYNC'): void {
+    if (this.isSyncing) return;
+
     this.isSyncing = true;
     this.syncingType = type === 'FULL_SYNC' ? 'full' : 'quick';
     this.syncStatus = 'syncing';
     this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
     this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
 
-    chrome.runtime?.sendMessage({ type }, (result?: SyncResult) => {
+    chrome.runtime?.sendMessage({ type }, (rawResult: unknown) => {
       const lastError = chrome.runtime?.lastError;
+      
+      let result: SyncResult | undefined;
+      if (rawResult && isSchemaValid(SyncResultSchema, rawResult)) {
+        result = rawResult;
+      }
+      
       const failed = lastError || !result || result.ok === false;
 
       if (failed) {
         this.syncStatus = 'error';
         this.syncStatusPrimary = 'Sync failed';
         this.syncStatusSecondary = (result && result.ok === false && result.error) || lastError?.message || 'Sync failed';
-      } else if (result.syncType === 'quick') {
+      } else if (result?.ok && result.syncType === 'quick') {
         this.syncStatus = 'success';
         this.syncStatusPrimary = 'Quick sync complete';
         this.syncStatusSecondary = `Refreshed first ${result.freshCount} videos (${result.totalCached} total in cache)`;
-      } else {
+      } else if (result?.ok && result.syncType === 'full') {
         this.syncStatus = 'success';
         this.syncStatusPrimary = 'Full sync complete';
         this.syncStatusSecondary = `${result.videoCount} videos cached`;
@@ -124,7 +133,12 @@ export class SettingsStore {
   setupStorageListeners(): () => void {
     const onSessionChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if ('syncProgress' in changes) {
-        const progress = (changes.syncProgress.newValue as SyncProgress) ?? null;
+        const raw = changes.syncProgress.newValue;
+        let progress: SyncProgress | null = null;
+        if (raw && isSchemaValid(SyncProgressSchema, raw)) {
+          progress = raw;
+        }
+        
         this.syncProgress = progress;
         if (progress) {
           this.isSyncing = true;
@@ -138,7 +152,10 @@ export class SettingsStore {
 
     const onLocalChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if (changes.syncMeta?.newValue) {
-        this.syncMeta = changes.syncMeta.newValue;
+        const raw = changes.syncMeta.newValue;
+        if (raw && isSchemaValid(SyncMetaSchema, raw)) {
+          this.syncMeta = raw;
+        }
       }
       if (changes.sessionIndex || changes.delegatedSessionId) {
         this.isLoggedOut = changes.sessionIndex?.newValue === undefined;

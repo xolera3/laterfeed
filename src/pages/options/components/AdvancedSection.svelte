@@ -7,12 +7,19 @@
 
   const store = getSettingsContext();
 
-  function handlePlaylistIdChange(e: Event) {
-    const target = e.target as HTMLInputElement;
-    const finalVal = target.value.trim() || 'WL';
-    
-    // Prevent stale UI state if the normalized value equals the current store value
-    target.value = finalVal === 'WL' ? '' : finalVal;
+  let localPlaylistId = $state(store.settings.playlistId === 'WL' ? '' : store.settings.playlistId);
+
+  $effect(() => {
+    // Keep local input in sync if store changes from storage (e.g. sync between tabs)
+    const normalized = store.settings.playlistId === 'WL' ? '' : store.settings.playlistId;
+    if (localPlaylistId !== normalized && document.activeElement?.id !== 'playlist-id') {
+      localPlaylistId = normalized;
+    }
+  });
+
+  function handlePlaylistIdChange() {
+    const finalVal = localPlaylistId.trim() || 'WL';
+    localPlaylistId = finalVal === 'WL' ? '' : finalVal;
     
     store.updateSetting('playlistId', finalVal);
     store.save();
@@ -55,7 +62,7 @@
             autocomplete="off"
             spellcheck="false"
             aria-label="Target Playlist ID"
-            value={store.settings.playlistId === 'WL' ? '' : store.settings.playlistId}
+            bind:value={localPlaylistId}
             onchange={handlePlaylistIdChange}
           />
         </div>

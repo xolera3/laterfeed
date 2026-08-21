@@ -176,7 +176,7 @@ h1 {
     display: flex;
     align-items: center;
     gap: 8px;
-    background-color: #181818;
+    background-color: var(--card-hover-bg);
     border: 1px solid var(--border-color);
     border-radius: 18px;
     padding: 3px 4px 3px 10px;
@@ -192,7 +192,7 @@ h1 {
 
 .header-switch-badge:hover {
     border-color: var(--border-hover);
-    background-color: #1f1f1f;
+    background-color: var(--border-color);
 }
 
 .header-switch-badge.active-master,
@@ -357,7 +357,7 @@ h1 {
 }
 
 .custom-select:hover {
-    background-color: #242424;
+    background-color: var(--card-hover-bg);
     border-color: #3d3d3d;
 }
 
@@ -566,7 +566,7 @@ input:focus-visible + .slider {
 }
 
 .mode-card {
-    background-color: #0f0f0f;
+    background-color: var(--bg-color);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     padding: 16px;
@@ -729,7 +729,7 @@ input:focus-visible + .slider {
 }
 
 .btn-secondary:hover {
-    background-color: #242424;
+    background-color: var(--card-hover-bg);
     border-color: #3d3d3d;
 }
 
@@ -755,7 +755,7 @@ input:focus-visible + .slider {
     align-items: flex-start;
     gap: 12px;
     padding: 11px 14px;
-    background-color: #0f0f0f;
+    background-color: var(--bg-color);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     font-size: 13px;
@@ -804,10 +804,12 @@ input:focus-visible + .slider {
     align-items: center;
     gap: 4px 8px;
     line-height: 1.35;
+    word-wrap: break-word;
+    word-break: break-word;
 }
 
 .sync-secondary-row strong {
-    color: #dedede;
+    color: var(--text-main);
     font-weight: 500;
 }
 
@@ -963,7 +965,7 @@ input:focus-visible + .slider {
     position: absolute;
     bottom: calc(100% + 8px);
     left: 0;
-    background-color: #222222;
+    background-color: var(--card-bg);
     color: var(--text-main);
     border: 1px solid var(--border-hover);
     border-radius: var(--radius-sm);
@@ -997,7 +999,7 @@ input:focus-visible + .slider {
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%) translateY(10px);
-    background-color: #242424;
+    background-color: var(--card-hover-bg);
     border: 1px solid var(--border-color);
     border-radius: 20px;
     padding: 8px 16px;

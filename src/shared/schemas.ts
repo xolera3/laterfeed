@@ -35,6 +35,28 @@ export const SessionInfoSchema = v.object({
 
 export type SessionInfo = v.InferOutput<typeof SessionInfoSchema>;
 
+export const SyncProgressSchema = v.object({
+  type: v.picklist(['quick', 'full']),
+  phase: v.picklist(['fetching', 'saving']),
+  fetched: v.number(),
+  total: v.number(),
+  page: v.number(),
+  startedAt: v.number(),
+});
+
+export const SyncMetaSchema = v.object({
+  lastQuickSyncTime: v.optional(v.number()),
+  lastFullSyncTime: v.optional(v.number()),
+  cachedVideoCount: v.number(),
+  fullSyncFailureCount: v.optional(v.number()),
+});
+
+export const SyncResultSchema = v.union([
+  v.object({ ok: v.literal(true), syncType: v.literal('quick'), freshCount: v.number(), totalCached: v.number() }),
+  v.object({ ok: v.literal(true), syncType: v.literal('full'), videoCount: v.number() }),
+  v.object({ ok: v.literal(false), syncType: v.picklist(['quick', 'full']), error: v.string() })
+]);
+
 const _LogEntrySchema = v.object({
   timestamp: v.string(),
   level: v.picklist(['debug', 'info', 'warn', 'error']),
