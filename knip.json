@@ -16,6 +16,9 @@
     "@testing-library/svelte",
     "@testing-library/jest-dom"
   ],
+  "ignoreFiles": [
+    "src/pages/options/stores/**"
+  ],
   "vitest": {
     "entry": ["src/**/*.test.ts"]
   },
