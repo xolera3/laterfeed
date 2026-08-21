@@ -46,3 +46,171 @@
     </div>
   </div>
 </header>
+
+<style>
+.app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 0 14px 0;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.logo-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.logo-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-md);
+    object-fit: contain;
+}
+
+.brand-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+h1 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.25px;
+    color: var(--text-main);
+}
+
+.subtitle {
+    font-size: 13.5px;
+    color: var(--text-muted);
+}
+
+.open-tab-inline-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    width: 20px;
+    opacity: 0.7;
+    transition: color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.open-tab-inline-btn:hover {
+    color: var(--text-main);
+    opacity: 1;
+}
+
+.open-tab-inline-btn:active {
+    transform: scale(0.9);
+}
+
+.open-tab-inline-btn :global(svg) {
+    width: 16px;
+    height: 16px;
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.header-switch-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background-color: var(--card-hover-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 18px;
+    padding: 3px 4px 3px 10px;
+    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.master-switch-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    user-select: none;
+}
+
+.header-switch-badge:hover {
+    border-color: var(--border-hover);
+    background-color: var(--border-color);
+}
+
+.header-switch-badge.active-master,
+.header-switch-badge:has(input:checked) {
+    border-color: rgba(var(--accent-blue-rgb), 0.35);
+    background-color: rgba(var(--accent-blue-rgb), 0.08);
+}
+
+.header-switch-badge.active-master .master-switch-label,
+.header-switch-badge:has(input:checked) .master-switch-label {
+    color: var(--text-main);
+}
+
+@media (max-width: 600px) {
+    .app-header {
+        padding: 4px 0 12px 0;
+        border-bottom: 1px solid var(--border-color);
+        gap: 10px;
+    }
+
+    .brand {
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .logo-icon {
+        width: 40px;
+        height: 40px;
+    }
+
+    .brand-text {
+        min-width: 0;
+    }
+
+    .title-row {
+        gap: 5px;
+    }
+
+    h1 {
+        font-size: 17.5px;
+        white-space: nowrap;
+    }
+
+    .subtitle {
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .header-switch-badge {
+        padding: 3px 5px 3px 10px;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .master-switch-label {
+        font-size: 11.5px;
+        font-weight: 600;
+    }
+}
+</style>

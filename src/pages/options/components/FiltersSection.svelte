@@ -47,7 +47,6 @@
         <input
           type="checkbox"
           id="filter-ads"
-          aria-label="Toggle Filter Ads and Promotions"
           checked={store.settings.filterAds}
           onchange={handleFilterAdsChange}
         />
@@ -67,7 +66,6 @@
           <input
             type="checkbox"
             id="filter-watched"
-            aria-label="Toggle Filter Watched Videos"
             checked={store.settings.filterWatched}
             onchange={handleFilterWatchedChange}
           />

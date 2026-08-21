@@ -61,7 +61,6 @@
             class="text-input playlist-id-input"
             autocomplete="off"
             spellcheck="false"
-            aria-label="Target Playlist ID"
             bind:value={localPlaylistId}
             onchange={handlePlaylistIdChange}
           />
@@ -102,3 +101,102 @@
     </div>
   </details>
 </section>
+
+<style>
+.advanced-settings summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    outline: none;
+    user-select: none;
+}
+
+.advanced-settings summary h2 {
+    display: inline-block;
+    font-size: 15px;
+    font-weight: 500;
+    margin: 0;
+    color: var(--text-main);
+}
+
+.advanced-settings[open] summary {
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+}
+
+.advanced-settings-content {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.label-with-tooltip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.info-tooltip-trigger {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: help;
+    color: var(--text-muted);
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+    outline: none;
+    transition: color var(--transition-fast);
+}
+
+.info-tooltip-trigger:hover,
+.info-tooltip-trigger:focus-visible {
+    color: var(--accent-blue);
+}
+
+.info-tooltip-trigger:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
+
+.info-tooltip-trigger :global(.tooltip-icon) {
+    width: 14px;
+    height: 14px;
+}
+
+.tooltip-bubble {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    background-color: var(--card-bg);
+    color: var(--text-main);
+    border: 1px solid var(--border-hover);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.35;
+    width: 230px;
+    text-align: left;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+    z-index: var(--z-tooltip);
+}
+
+.info-tooltip-trigger:hover .tooltip-bubble,
+.info-tooltip-trigger:focus-visible .tooltip-bubble {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.playlist-id-input {
+    width: 170px;
+}
+</style>

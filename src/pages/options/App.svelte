@@ -78,3 +78,89 @@
     <p>Watch Later Feed for YouTube™ <span id="footer-version" class="footer-version">{footerVersion}</span></p>
   </footer>
 </div>
+
+<style>
+.error-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background-color: rgba(var(--error-color-rgb), 0.08);
+    border: 1px solid rgba(var(--error-color-rgb), 0.25);
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+}
+
+.error-banner :global(.error-banner-icon) {
+    width: 16px;
+    height: 16px;
+    color: var(--error-color);
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.error-banner-content {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.error-banner-title {
+    color: var(--error-color);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.error-banner-desc {
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.35;
+    margin: 0;
+}
+
+.info-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.info-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.info-item :global(.info-item-icon) {
+    width: 16px;
+    height: 16px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.info-item strong {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-main);
+    display: block;
+    margin-bottom: 2px;
+}
+
+.info-item p {
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+footer {
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 16px 0;
+}
+
+.footer-version {
+    font-weight: 500;
+    opacity: 0.8;
+}
+</style>

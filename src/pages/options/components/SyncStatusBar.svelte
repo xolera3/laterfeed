@@ -75,3 +75,115 @@
     {/if}
   </span>
 </div>
+
+<style>
+.sync-info-compact {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 14px;
+    background-color: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 4px;
+    min-height: 52px;
+}
+
+.sync-info-compact .status-dot {
+    margin-top: 5px;
+}
+
+.sync-info-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+}
+
+.sync-primary-row {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.35;
+}
+
+.sync-primary-row strong {
+    font-weight: 500;
+    color: var(--text-main);
+}
+
+.sync-secondary-row {
+    font-size: 12px;
+    color: var(--text-muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    line-height: 1.35;
+    word-wrap: break-word;
+    word-break: break-word;
+}
+
+.sync-secondary-row strong {
+    color: var(--text-main);
+    font-weight: 500;
+}
+
+.sync-stat-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.sync-stat-divider {
+    color: var(--border-hover);
+    font-size: 10px;
+    user-select: none;
+}
+
+.status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.status-dot.idle {
+    background-color: var(--accent-blue);
+}
+
+.status-dot.success {
+    background-color: var(--success-color);
+}
+
+.status-dot.warning {
+    background-color: var(--warning-color);
+}
+
+.status-dot.error {
+    background-color: var(--error-color);
+}
+
+.status-dot.spinning {
+    animation: pulse-dot 1.2s ease-in-out infinite;
+    background-color: var(--warning-color);
+}
+
+@keyframes pulse-dot {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.4); opacity: 0.6; }
+}
+
+.sync-error-text {
+    color: var(--error-color);
+    font-weight: 500;
+}
+</style>

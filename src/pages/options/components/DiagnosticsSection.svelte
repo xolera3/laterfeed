@@ -17,7 +17,7 @@
       <span class="setting-title">Support Diagnostics</span>
       <span class="description">Download or copy a JSON file with logs, settings, and active experiments to help debug issues</span>
     </div>
-    <div class="setting-control diagnostics-actions">
+    <div class="setting-control setting-actions">
       <button id="export-diagnostics-btn" class="btn btn-secondary" title="Download diagnostics as JSON" onclick={() => exportDiagnostics(store.showToast)}>
         <DownloadIcon class="btn-icon" />
         Download JSON

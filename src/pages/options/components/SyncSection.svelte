@@ -41,7 +41,7 @@
       <span class="setting-title">Manual Sync</span>
       <span class="description">Fetch your latest videos now</span>
     </div>
-    <div class="setting-control manual-sync-actions">
+    <div class="setting-control setting-actions">
       <button id="sync-btn" class="btn btn-secondary" title="Syncs the latest 20 videos" disabled={store.isSyncing} onclick={() => store.triggerSync('MANUAL_SYNC')}>
         <QuickSyncIcon class="btn-icon {store.syncingType === 'quick' && store.isSyncing ? 'spinning' : ''}" />
         Quick Sync

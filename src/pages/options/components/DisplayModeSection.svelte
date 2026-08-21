@@ -78,3 +78,201 @@
     </div>
   </div>
 </section>
+
+<style>
+.display-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+}
+
+.display-mode-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.mode-card {
+    background-color: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+    outline: none;
+    position: relative;
+}
+
+.mode-card:hover {
+    border-color: var(--border-hover);
+    background-color: var(--card-bg);
+}
+
+.mode-card:active {
+    transform: scale(0.98);
+}
+
+.mode-card.selected {
+    border-color: var(--accent-blue);
+    background-color: rgba(var(--accent-blue-rgb), 0.06);
+}
+
+.mode-card:focus-visible,
+.mode-card:has(input:focus-visible) {
+    border-color: var(--accent-blue);
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.mode-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.mode-card h3 {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-main);
+    margin: 0;
+    line-height: 1.2;
+}
+
+.card-select-indicator {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid var(--border-color);
+    color: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.card-select-indicator :global(svg) {
+    width: 12px;
+    height: 12px;
+}
+
+.mode-card.selected .card-select-indicator {
+    background-color: var(--accent-blue);
+    border-color: var(--accent-blue);
+    color: var(--text-main);
+}
+
+.mode-preview-svg {
+    width: 100%;
+    height: 76px;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 0;
+}
+
+.mode-preview-svg :global(svg) {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.mode-card-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.35;
+    margin: 0;
+}
+
+.shuffle-option-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+}
+
+.shuffle-option-card .setting-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.shuffle-option-card label {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-main);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.shuffle-option-card :global(.shuffle-icon) {
+    width: 15px;
+    height: 15px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.shuffle-option-card:hover :global(.shuffle-icon) {
+    color: var(--text-main);
+}
+
+@media (max-width: 600px) {
+    .display-mode-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .mode-card {
+        display: grid;
+        grid-template-columns: 1fr 90px 20px;
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: 12px;
+        row-gap: 3px;
+        padding: 12px 14px;
+    }
+
+    .mode-card-header {
+        display: contents;
+    }
+
+    .mode-card-header h3 {
+        grid-column: 1;
+        grid-row: 1;
+        font-size: 13.5px;
+        font-weight: 500;
+        margin: 0;
+    }
+
+    .mode-card-desc {
+        grid-column: 1;
+        grid-row: 2;
+        font-size: 11px;
+        color: var(--text-muted);
+        line-height: 1.35;
+        margin: 0;
+    }
+
+    .mode-preview-svg {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        width: 90px;
+        height: 50px;
+        padding: 0;
+    }
+
+    .card-select-indicator {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+        align-self: center;
+        justify-self: end;
+    }
+}
+</style>
