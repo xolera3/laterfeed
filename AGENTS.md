@@ -50,6 +50,7 @@ Detailed specifications and architectural analyses are split across dedicated do
 - **Kevlar interception strategy**: [`dev-data/research/internals/kevlar-feed-replacement.md`](./dev-data/research/internals/kevlar-feed-replacement.md)
 - **Key entry points**: [`mainWorld.iife.ts`](./src/pages/content/mainWorld.iife.ts) (MAIN world hooks), [`content.ts`](./src/pages/content/content.ts) (isolated bridge), [`background.ts`](./src/pages/background/background.ts) (service worker + sync)
 - **Adapters layer**: [`src/adapters/youtube/`](./src/adapters/youtube/) — feed extraction, injection, card creation
+- **Options UI**: [`src/pages/options/`](./src/pages/options/) — Svelte 5 declarative UI layer (settings page + popup)
 - **Shared contracts**: [`src/shared/types.ts`](./src/shared/types.ts) (interfaces), [`src/shared/schemas.ts`](./src/shared/schemas.ts) (Valibot validation)
 
 ---
@@ -95,7 +96,7 @@ Rules are split into two tiers with different enforcement weight:
 
 - **Naming Conventions.** Variables describe *what*, functions describe *action* (`getPlaylistItems`, `buildFullFeedPage`).
 
-- **Vanilla TypeScript Only.** Use standard DOM APIs, TypeScript, and ES template literals. Do not introduce frontend frameworks (React, Vue, Svelte) or CSS utility libraries (Tailwind, CSS-in-JS).
+- **Vanilla TypeScript — except Options UI.** Use standard DOM APIs, TypeScript, and ES template literals for all extension layers (`background`, `content`, `mainWorld`, `adapters`, `shared`). **Exception:** `src/pages/options/` uses **Svelte 5** for declarative UI rendering (settings page + popup). This exception is scoped strictly to that directory. Do not introduce frontend frameworks (React, Vue) or CSS utility libraries (Tailwind, CSS-in-JS) anywhere in the codebase.
 
 ---
 
