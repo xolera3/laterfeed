@@ -19,13 +19,16 @@
       "@src/*": ["src/*"],
       "@assets/*": ["src/assets/*"],
       "@pages/*": ["src/pages/*"]
-    }
+    },
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true
   },
   "include": [
     "src",
     "utils",
     "vite.config.base.ts",
     "vite.config.chrome.ts",
-    "vite.config.firefox.ts"
+    "vite.config.firefox.ts",
+    "svelte.config.js"
   ],
 }

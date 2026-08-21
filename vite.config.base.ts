@@ -1,7 +1,8 @@
 import { resolve } from 'path';
-import { ManifestV3Export } from '@crxjs/vite-plugin';
-import { defineConfig, BuildOptions } from 'vite';
+import type { ManifestV3Export } from '@crxjs/vite-plugin';
+import { defineConfig, type BuildOptions } from 'vite';
 import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import manifest from './manifest.json';
 import devManifest from './manifest.dev.json';
 import pkg from './package.json';
@@ -29,6 +30,7 @@ export default defineConfig({
     __DEV__: JSON.stringify(isDev),
   },
   plugins: [
+    svelte(),
     compileMainWorldPlugin({ isDev }),
     fixSourcemapNewlinesPlugin(),
   ],
