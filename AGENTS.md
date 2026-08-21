@@ -96,7 +96,7 @@ Rules are split into two tiers with different enforcement weight:
 
 - **Naming Conventions.** Variables describe *what*, functions describe *action* (`getPlaylistItems`, `buildFullFeedPage`).
 
-- **Vanilla TypeScript — except Options UI.** Use standard DOM APIs, TypeScript, and ES template literals for all extension layers (`background`, `content`, `mainWorld`, `adapters`, `shared`). **Exception:** `src/pages/options/` uses **Svelte 5** for declarative UI rendering (settings page + popup). This exception is scoped strictly to that directory. Do not introduce frontend frameworks (React, Vue) or CSS utility libraries (Tailwind, CSS-in-JS) anywhere in the codebase.
+- **UI Framework: Svelte 5.** The options page (`src/pages/options/`) uses **Svelte 5** for declarative UI rendering (settings page + popup).
 
 ---
 
