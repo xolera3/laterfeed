@@ -4,13 +4,8 @@
 
   const { store }: { store: SettingsStore } = $props();
 
-  // eslint-disable-next-line svelte/prefer-writable-derived
-  let tempThreshold = $state(store.settings.filterWatchedThreshold);
-
-  // Sync back if store changes externally (e.g. onMount loadAll)
-  $effect(() => {
-    tempThreshold = store.settings.filterWatchedThreshold;
-  });
+  let draggingThreshold = $state<number | null>(null);
+  const threshold = $derived(draggingThreshold ?? store.settings.filterWatchedThreshold);
 
   function handleFilterAdsChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
@@ -25,14 +20,14 @@
   }
 
   function handleThresholdInput(e: Event) {
-    tempThreshold = parseInt((e.target as HTMLInputElement).value, 10);
+    draggingThreshold = parseInt((e.target as HTMLInputElement).value, 10);
   }
 
   function handleThresholdChange(e: Event) {
     const val = (e.target as HTMLInputElement).value;
     const clamped = clampWatchedThreshold(val);
     store.updateSetting('filterWatchedThreshold', clamped);
-    tempThreshold = clamped;
+    draggingThreshold = null;
     store.save();
   }
 </script>
@@ -49,7 +44,13 @@
     </div>
     <div class="setting-control">
       <label class="switch">
-        <input type="checkbox" id="filter-ads" aria-label="Toggle Filter Ads and Promotions" checked={store.settings.filterAds} onchange={handleFilterAdsChange}>
+        <input
+          type="checkbox"
+          id="filter-ads"
+          aria-label="Toggle Filter Ads and Promotions"
+          checked={store.settings.filterAds}
+          onchange={handleFilterAdsChange}
+        />
         <span class="slider"></span>
       </label>
     </div>
@@ -63,15 +64,36 @@
       </div>
       <div class="setting-control">
         <label class="switch">
-          <input type="checkbox" id="filter-watched" aria-label="Toggle Filter Watched Videos" checked={store.settings.filterWatched} onchange={handleFilterWatchedChange}>
+          <input
+            type="checkbox"
+            id="filter-watched"
+            aria-label="Toggle Filter Watched Videos"
+            checked={store.settings.filterWatched}
+            onchange={handleFilterWatchedChange}
+          />
           <span class="slider"></span>
         </label>
       </div>
     </div>
-    <div id="filter-watched-slider-container" class="slider-container" class:disabled-container={!store.settings.filterWatched}>
+    <div
+      id="filter-watched-slider-container"
+      class="slider-container"
+      class:disabled-container={!store.settings.filterWatched}
+    >
       <label for="filter-watched-threshold" class="slider-label">Threshold</label>
-      <input type="range" id="filter-watched-threshold" class="custom-range slider-input" min="1" max="100" aria-label="Filter watched threshold" value={tempThreshold} disabled={!store.settings.filterWatched} oninput={handleThresholdInput} onchange={handleThresholdChange}>
-      <span id="watched-threshold-value" class="range-value-label">{tempThreshold}%</span>
+      <input
+        type="range"
+        id="filter-watched-threshold"
+        class="custom-range slider-input"
+        min="1"
+        max="100"
+        aria-label="Filter watched threshold"
+        value={threshold}
+        disabled={!store.settings.filterWatched}
+        oninput={handleThresholdInput}
+        onchange={handleThresholdChange}
+      />
+      <span id="watched-threshold-value" class="range-value-label">{threshold}%</span>
     </div>
   </div>
 </section>

@@ -10,7 +10,7 @@ import {
 } from '../../shared/storage';
 import { logger } from '../../shared/logger';
 import { INNERTUBE_CONTEXT_CACHE_KEY } from '../background/innertubeCache';
-import type { AppSettings, SyncMeta, SyncProgress } from '../../shared/types';
+import type { AppSettings, LogEntry, SyncMeta, SyncProgress } from '../../shared/types';
 
 /** Max log entries included in a diagnostics snapshot (mirrors MAX_SYNC_LOGS in storage.ts). */
 const MAX_DIAGNOSTIC_LOGS = 50;
@@ -61,7 +61,7 @@ interface DiagnosticsData {
   };
   settings: AppSettings;
   experiments: Record<string, boolean | number | string>;
-  recentLogs: ReturnType<typeof Array.prototype.slice>;
+  recentLogs: LogEntry[];
 }
 
 async function getTabDiagnostics(): Promise<TabDiagnosticsPayload> {
