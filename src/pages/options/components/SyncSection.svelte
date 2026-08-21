@@ -2,6 +2,8 @@
   import type { SettingsStore } from '../stores/settings.svelte';
   import { clampSyncInterval } from '../formatters';
   import SyncStatusBar from './SyncStatusBar.svelte';
+  import QuickSyncIcon from '../icons/QuickSyncIcon.svelte';
+  import FullSyncIcon from '../icons/FullSyncIcon.svelte';
 
   const { store }: { store: SettingsStore } = $props();
 
@@ -60,11 +62,11 @@
     </div>
     <div class="setting-control manual-sync-actions">
       <button id="sync-btn" class="btn btn-secondary" title="Syncs the latest 20 videos" disabled={store.isSyncing} onclick={() => store.triggerSync('MANUAL_SYNC')}>
-        <svg class="btn-icon" class:spinning={store.syncingType === 'quick' && store.isSyncing} viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+        <QuickSyncIcon class="btn-icon {store.syncingType === 'quick' && store.isSyncing ? 'spinning' : ''}" />
         Quick Sync
       </button>
       <button id="full-sync-btn" class="btn btn-secondary" title="Deep syncs the entire playlist (up to max videos)" disabled={store.isSyncing} onclick={() => store.triggerSync('FULL_SYNC')}>
-        <svg class="btn-icon" class:spinning={store.syncingType === 'full' && store.isSyncing} viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-7.35 16.76l1.42-1.42A8 8 0 1 1 12 20H8v2h4A10 10 0 0 0 12 2zm-1 5v6l5 3 .98-1.74L13 11.86V7h-2z"/></svg>
+        <FullSyncIcon class="btn-icon {store.syncingType === 'full' && store.isSyncing ? 'spinning' : ''}" />
         Full Sync
       </button>
     </div>
