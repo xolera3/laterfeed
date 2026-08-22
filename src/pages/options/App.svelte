@@ -44,6 +44,7 @@
     {/if}
 
     <DisplayModeSection />
+    <FiltersSection />
     <SyncSection />
 
     <!-- Section 4: Operating Notes (static, no store needed) -->
@@ -67,7 +68,6 @@
       </div>
     </section>
 
-    <FiltersSection />
     <AdvancedSection />
     <DiagnosticsSection />
   </main>
@@ -139,7 +139,7 @@
 }
 
 .info-item strong {
-    font-size: 13px;
+    font-size: 13.5px;
     font-weight: 500;
     color: var(--text-main);
     display: block;
@@ -147,7 +147,7 @@
 }
 
 .info-item p {
-    font-size: 13px;
+    font-size: 12.5px;
     color: var(--text-muted);
     line-height: 1.4;
 }

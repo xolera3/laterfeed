@@ -180,9 +180,9 @@
 }
 
 .mode-card-desc {
-    font-size: 12px;
+    font-size: 13px;
     color: var(--text-muted);
-    line-height: 1.35;
+    line-height: 1.4;
     margin: 0;
 }
 
@@ -193,7 +193,7 @@
     background: transparent;
     border: none;
     padding: 0;
-    margin: 0;
+    margin-top: 6px;
 }
 
 .shuffle-option-card .setting-info {
@@ -203,7 +203,7 @@
 }
 
 .shuffle-option-card label {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text-main);
     cursor: pointer;
@@ -254,7 +254,7 @@
     .mode-card-desc {
         grid-column: 1;
         grid-row: 2;
-        font-size: 11px;
+        font-size: 12.5px;
         color: var(--text-muted);
         line-height: 1.35;
         margin: 0;

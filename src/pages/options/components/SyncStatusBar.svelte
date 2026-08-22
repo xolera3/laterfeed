@@ -87,7 +87,6 @@
     border-radius: var(--radius-md);
     font-size: 13px;
     color: var(--text-muted);
-    margin-top: 4px;
     min-height: 52px;
 }
 

@@ -1,57 +1,68 @@
 <script lang="ts">
   import { getSettingsContext } from '../stores/settings.svelte';
-  import { clampSyncInterval } from '../formatters';
-  import { SYNC_INTERVAL_PRESETS } from '../constants';
-  import PresetSelectInput from './PresetSelectInput.svelte';
   import SyncStatusBar from './SyncStatusBar.svelte';
   import QuickSyncIcon from '../icons/QuickSyncIcon.svelte';
   import FullSyncIcon from '../icons/FullSyncIcon.svelte';
 
   const store = getSettingsContext();
-
-  function handleSyncIntervalChange(val: string) {
-    store.updateSetting('syncInterval', val);
-    store.save();
-  }
 </script>
 
 <section class="settings-group">
   <div class="group-header">
-    <h2>Synchronization & Controls</h2>
+    <h2>Synchronization</h2>
   </div>
-
-  <PresetSelectInput
-    id="sync-interval"
-    label="Sync Interval"
-    description="Background check frequency for playlist updates"
-    value={store.settings.syncInterval}
-    presets={SYNC_INTERVAL_PRESETS}
-    allowCustom={true}
-    customUnit="min"
-    customMin={1}
-    customMax={1440}
-    customPlaceholder="Min…"
-    customInputId="custom-sync-interval"
-    clampCustom={clampSyncInterval}
-    onchange={handleSyncIntervalChange}
-  />
-
-  <div class="setting-item vertical-mobile">
-    <div class="setting-info">
-      <span class="setting-title">Manual Sync</span>
-      <span class="description">Fetch your latest videos now</span>
-    </div>
-    <div class="setting-control setting-actions">
-      <button id="sync-btn" class="btn btn-secondary" title="Syncs the latest 20 videos" disabled={store.isSyncing} onclick={() => store.triggerSync('MANUAL_SYNC')}>
-        <QuickSyncIcon class="btn-icon {store.syncingType === 'quick' && store.isSyncing ? 'spinning' : ''}" />
-        Quick Sync
-      </button>
-      <button id="full-sync-btn" class="btn btn-secondary" title="Deep syncs the entire playlist (up to max videos)" disabled={store.isSyncing} onclick={() => store.triggerSync('FULL_SYNC')}>
-        <FullSyncIcon class="btn-icon {store.syncingType === 'full' && store.isSyncing ? 'spinning' : ''}" />
-        Full Sync
-      </button>
-    </div>
-  </div>
+  <p class="section-intro">Fetch new videos immediately if your playlist recently changed.</p>
 
   <SyncStatusBar />
+
+  <div class="sync-actions-row">
+    <button
+      id="sync-btn"
+      class="btn btn-secondary sync-btn"
+      title="Syncs the latest 20 videos"
+      disabled={store.isSyncing}
+      onclick={() => store.triggerSync('MANUAL_SYNC')}
+    >
+      <QuickSyncIcon class="btn-icon {store.syncingType === 'quick' && store.isSyncing ? 'spinning' : ''}" />
+      <span>Quick Sync</span>
+    </button>
+
+    <button
+      id="full-sync-btn"
+      class="btn btn-secondary sync-btn"
+      title="Deep syncs the entire playlist (up to {store.settings.maxVideos} videos)"
+      disabled={store.isSyncing}
+      onclick={() => store.triggerSync('FULL_SYNC')}
+    >
+      <FullSyncIcon class="btn-icon {store.syncingType === 'full' && store.isSyncing ? 'spinning' : ''}" />
+      <span>Full Sync</span>
+    </button>
+  </div>
 </section>
+
+<style>
+.sync-actions-row {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+}
+
+.sync-btn {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+@media (max-width: 600px) {
+    .sync-actions-row {
+        gap: 8px;
+    }
+
+    .sync-btn {
+        padding: 8px 10px;
+        font-size: 12.5px;
+    }
+}
+</style>

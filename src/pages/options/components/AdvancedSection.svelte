@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getSettingsContext } from '../stores/settings.svelte';
-  import { clampMaxVideos, clampFullSyncInterval } from '../formatters';
-  import { MAX_VIDEOS_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
+  import { clampMaxVideos, clampSyncInterval, clampFullSyncInterval } from '../formatters';
+  import { MAX_VIDEOS_PRESETS, SYNC_INTERVAL_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
   import InfoCircleIcon from '../icons/InfoCircleIcon.svelte';
 
@@ -22,6 +22,11 @@
     localPlaylistId = finalVal === 'WL' ? '' : finalVal;
     
     store.updateSetting('playlistId', finalVal);
+    store.save();
+  }
+
+  function handleSyncIntervalChange(val: string) {
+    store.updateSetting('syncInterval', val);
     store.save();
   }
 
@@ -68,6 +73,38 @@
       </div>
 
       <PresetSelectInput
+        id="sync-interval"
+        label="Quick Sync Interval"
+        description="Background check frequency for playlist updates"
+        value={store.settings.syncInterval}
+        presets={SYNC_INTERVAL_PRESETS}
+        allowCustom={true}
+        customUnit="min"
+        customMin={1}
+        customMax={1440}
+        customPlaceholder="Min…"
+        customInputId="custom-sync-interval"
+        clampCustom={clampSyncInterval}
+        onchange={handleSyncIntervalChange}
+      />
+
+      <PresetSelectInput
+        id="full-sync-interval"
+        label="Full Sync Interval"
+        description="Deep refresh frequency for larger playlist drift"
+        value={store.settings.fullSyncInterval}
+        presets={FULL_SYNC_INTERVAL_PRESETS}
+        allowCustom={true}
+        customUnit="min"
+        customMin={15}
+        customMax={10080}
+        customPlaceholder="Min…"
+        customInputId="custom-full-sync-interval"
+        clampCustom={clampFullSyncInterval}
+        onchange={handleFullSyncIntervalChange}
+      />
+
+      <PresetSelectInput
         id="max-videos-preset"
         label="Videos to cache"
         description="Maximum videos saved during Full Sync. Shorts and unplayable items are excluded."
@@ -81,22 +118,6 @@
         customInputId="max-videos"
         clampCustom={clampMaxVideos}
         onchange={handleMaxVideosChange}
-      />
-
-      <PresetSelectInput
-        id="full-sync-interval"
-        label="Full sync every"
-        description="Deep refresh frequency for larger playlist drift"
-        value={store.settings.fullSyncInterval}
-        presets={FULL_SYNC_INTERVAL_PRESETS}
-        allowCustom={true}
-        customUnit="min"
-        customMin={15}
-        customMax={10080}
-        customPlaceholder="Min…"
-        customInputId="custom-full-sync-interval"
-        clampCustom={clampFullSyncInterval}
-        onchange={handleFullSyncIntervalChange}
       />
     </div>
   </details>
@@ -112,22 +133,34 @@
 
 .advanced-settings summary h2 {
     display: inline-block;
-    font-size: 15px;
-    font-weight: 500;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.15px;
     margin: 0;
     color: var(--text-main);
 }
 
 .advanced-settings[open] summary {
     border-bottom: 1px solid var(--border-color);
-    padding-bottom: 12px;
-    margin-bottom: 16px;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+    .advanced-settings summary h2 {
+        font-size: 15px;
+    }
+
+    .advanced-settings[open] summary {
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+    }
 }
 
 .advanced-settings-content {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 14px;
 }
 
 .label-with-tooltip {
