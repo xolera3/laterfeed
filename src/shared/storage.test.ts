@@ -167,6 +167,35 @@ describe('loadSyncLogs / appendSyncLog', () => {
     await clearSyncLogs();
     expect(await loadSyncLogs()).toEqual([]);
   });
+
+  it('increments count and updates timestamp on deduplication', async () => {
+    const entry: LogEntry = {
+      timestamp: '2026-01-01T00:00:00.000Z',
+      level: 'error',
+      context: 'Sync',
+      message: 'Network failed',
+    };
+    await appendSyncLog(entry);
+
+    let logs = await loadSyncLogs();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].message).toBe('Network failed');
+    expect(logs[0].count).toBeUndefined();
+
+    // Append duplicate entry with updated timestamp
+    const duplicateEntry: LogEntry = {
+      timestamp: '2026-01-01T00:01:00.000Z',
+      level: 'error',
+      context: 'Sync',
+      message: 'Network failed',
+    };
+    await appendSyncLog(duplicateEntry);
+
+    logs = await loadSyncLogs();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].count).toBe(2);
+    expect(logs[0].timestamp).toBe('2026-01-01T00:01:00.000Z');
+  });
 });
 
 describe('loadSessionInfo / saveSessionInfo', () => {

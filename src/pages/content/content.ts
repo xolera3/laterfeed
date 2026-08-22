@@ -18,6 +18,7 @@ import {
 } from '../../shared/bridge';
 import type { BridgePayload, CacheStatus, LogEntry, SessionReportResult, SyncMeta } from '../../shared/types';
 import { logger } from '../../shared/logger';
+import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
 
 // ---------------------------------------------------------------------------
@@ -104,10 +105,9 @@ async function dispatchBridgeData(): Promise<void> {
     logger.log(`Bridge dispatched: ${videos.length} videos, cacheStatus=${cacheStatus}`);
   } catch (err) {
     logger.error('Failed to load cache or dispatch bridge data:', err);
-    const msg = err instanceof Error ? err.message : String(err);
     chrome.runtime.sendMessage({
       type: 'APPEND_LOG',
-      payload: { timestamp: new Date().toISOString(), level: 'error', context: 'ContentScript', message: `Bridge dispatch failed: ${msg}` }
+      payload: createLogEntry('ContentScript', 'error', 'Bridge dispatch failed:', err),
     }).catch(() => { });
   }
 }

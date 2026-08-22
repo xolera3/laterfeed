@@ -22,17 +22,16 @@ import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticF
 import { FeedSessionManager } from './FeedSessionManager';
 import { observeMissedFirstRender } from './recoveryObserver';
 
-// Override logger to bridge logs to isolated context
-const originalError = logger.error;
-logger.error = (...args: unknown[]) => {
-  originalError(...args);
-  emit(LOG_EVENT, { timestamp: new Date().toISOString(), level: 'error', context: 'MainWorld', message: args.map(a => String(a)).join(' ') });
-};
-const originalWarn = logger.warn;
-logger.warn = (...args: unknown[]) => {
-  originalWarn(...args);
-  emit(LOG_EVENT, { timestamp: new Date().toISOString(), level: 'warn', context: 'MainWorld', message: args.map(a => String(a)).join(' ') });
-};
+import { createLogEntry } from '../../shared/logFormatter';
+
+function logAndBridge(level: 'warn' | 'error', message: string, detail?: unknown): void {
+  if (detail !== undefined) {
+    logger[level](message, detail);
+  } else {
+    logger[level](message);
+  }
+  emit(LOG_EVENT, createLogEntry('MainWorld', level, message, ...(detail !== undefined ? [detail] : [])));
+}
 
 // ---------------------------------------------------------------------------
 // Module State
@@ -61,7 +60,7 @@ function captureExperimentFlags() {
       logger.log('Dispatched EXPERIMENT_FLAGS to isolated world');
     }
   } catch (error) {
-    logger.warn('Failed to capture EXPERIMENT_FLAGS', error);
+    logAndBridge('warn', 'Failed to capture EXPERIMENT_FLAGS', error);
   }
 }
 
@@ -109,7 +108,7 @@ function setupInitialDataInterception(): void {
 
     if (descriptor) {
       if (descriptor.configurable === false) {
-        logger.warn('window.ytInitialData is not configurable; skipping property interception.', descriptor);
+        logAndBridge('warn', 'window.ytInitialData is not configurable; skipping property interception.', descriptor);
         return;
       }
 
@@ -145,7 +144,7 @@ function setupInitialDataInterception(): void {
       enumerable: true,
     });
   } catch (err) {
-    logger.error('Failed to intercept window.ytInitialData:', err);
+    logAndBridge('error', 'Failed to intercept window.ytInitialData:', err);
   }
 }
 

@@ -1,5 +1,6 @@
 import { logger } from '../../shared/logger';
 import { appendSyncLog } from '../../shared/storage';
+import { createLogEntry } from '../../shared/logFormatter';
 import type { LogEntry } from '../../shared/types';
 
 /**
@@ -8,29 +9,18 @@ import type { LogEntry } from '../../shared/types';
  */
 class BackgroundLogger {
   private logEvent(level: LogEntry['level'], context: string, message: string, error?: unknown): void {
-    const timestamp = new Date().toISOString();
-    
     // 1. Log to console for developer tools
-    if (error) {
+    if (error !== undefined) {
       logger[level](message, error);
     } else {
       logger[level](message);
     }
     
-    // 2. Format error and dispatch to storage for user-facing Options page
-    const formattedMessage = error 
-      ? `${message} - ${error instanceof Error ? error.message : String(error)}`
-      : message;
-
-    const entry = {
-      timestamp,
-      level,
-      context,
-      message: formattedMessage,
-    };
-
-    // warn/error go to storage for user-facing Options page
+    // 2. warn/error go to storage for user-facing Options page
     if (level === 'warn' || level === 'error') {
+      const entry = error !== undefined
+        ? createLogEntry(context, level, `${message} -`, error)
+        : createLogEntry(context, level, message);
       appendSyncLog(entry);
     }
   }
