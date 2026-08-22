@@ -6,10 +6,12 @@
     "src",
     "vite.config.base.ts",
     "vite.config.chrome.ts",
+    "custom-vite-plugins.ts",
+    "svelte.config.js",
     "manifest.json",
     "manifest.dev.json"
   ],
-  "ext": "tsx,css,html,ts,json",
+  "ext": "ts,tsx,svelte,css,html,json",
   "ignore": [
     "src/**/*.test.ts",
     "src/**/*.spec.ts"
