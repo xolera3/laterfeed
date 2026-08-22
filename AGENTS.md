@@ -128,7 +128,7 @@ Watch for these patterns and refactor them immediately:
 
 ### 4.1 Verification Protocol
 
-Before and after making edits to core files, **always run the verification suite**:
+Run the verification suite **only when necessary** (after substantive TypeScript logic changes, refactorings, API/schema edits, or completing functional features):
 
 ```bash
 yarn verify
@@ -139,19 +139,22 @@ This script executes:
 2. Dead code & dependency check: `yarn knip` (`knip`)
 3. Unit tests: `yarn test` (`vitest run`)
 
+> [!IMPORTANT]
+> **Pragmatic Verification & Build Rules for AI Agents:**
+> - **DO NOT run `yarn verify` or `yarn build` for CSS/styling-only edits, minor markup text adjustments, or simple CSS variable tweaks.** The user is actively running `yarn dev` in the background for instant visual feedback.
+> - **DO NOT run `yarn build` / `yarn build:all` after routine edits.** Build commands are reserved exclusively for verifying production packaging, bundler output, `manifest.json` alterations, or when explicitly asked.
+
 ### 4.2 Development & Build Commands
 
-| Command | Action |
-| --- | --- |
-| `yarn typecheck` | Validates TypeScript types without emitting code. |
-| `yarn test` | Runs all Vitest unit test suites once. |
-| `yarn test:watch` | Runs Vitest in watch mode for active TDD. |
-| `yarn verify` | Executes typechecking followed by full unit test suite. |
-| `yarn build:chrome` | Builds the Chrome extension output to `dist_chrome/`. |
-| `yarn build:firefox` | Builds the Firefox extension output to `dist_firefox/`. |
-| `yarn build:all` | Builds both Chrome and Firefox extensions. |
-| `yarn dev:chrome` | Launches Nodemon watch mode for Chrome dev build. |
-| `yarn dev:firefox` | Launches Nodemon watch mode for Firefox dev build. |
+| Command | Action | When to use |
+| --- | --- | --- |
+| `yarn typecheck` | Validates TypeScript types without emitting code. | Quick typecheck after TS edits. |
+| `yarn test` | Runs all Vitest unit test suites once. | Verifying business logic / unit tests. |
+| `yarn test:watch` | Runs Vitest in watch mode for active TDD. | Interactive TDD. |
+| `yarn verify` | Executes typechecking followed by full unit test suite. | End-to-end check after TS logic changes. |
+| `yarn build:chrome` | Builds the Chrome extension output to `dist_chrome/`. | Production packaging check. |
+| `yarn build:firefox` | Builds the Firefox extension output to `dist_firefox/`. | Production packaging check. |
+| `yarn build:all` | Builds both Chrome and Firefox extensions. | Only on manifest/vite config changes or on request. |
 
 ---
 
@@ -186,7 +189,7 @@ A task is NOT complete until ALL of the following are true:
 
 1. **All instances fixed**: Searched the codebase for the same pattern/issue; all occurrences addressed — not just the one described in the task.
 2. **Types consistent**: Any type/interface/schema changes propagated to all usages.
-3. **Tests pass**: `yarn verify` succeeds (typecheck + knip + vitest).
+3. **Tests pass**: `yarn verify` succeeds when TypeScript logic, types, or schemas have been modified (skip for pure CSS/markup text tweaks).
 4. **Tests updated**: If behavior changed, relevant tests updated or added.
 5. **Docs current**: If architecture/storage/messages changed, `docs/` updated.
 6. **No orphaned code**: No dead imports, unused variables, or dangling references.
