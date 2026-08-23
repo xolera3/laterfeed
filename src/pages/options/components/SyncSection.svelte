@@ -11,7 +11,7 @@
   <div class="group-header">
     <h2>Synchronization</h2>
   </div>
-  <p class="section-intro">Fetch new videos immediately if your playlist recently changed.</p>
+  <p class="section-intro">Manually sync your playlist to fetch recent changes immediately.</p>
 
   <SyncStatusBar />
 

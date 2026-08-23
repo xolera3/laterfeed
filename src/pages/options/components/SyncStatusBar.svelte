@@ -32,12 +32,9 @@
       const p = store.syncProgress;
       const typeStr = p.type === 'full' ? 'Full sync' : 'Quick sync';
       
-      let primary = '';
-      if (p.phase === 'saving') {
-        primary = `Saving ${p.fetched} videos…`;
-      } else {
-        primary = `Fetching page ${p.page} (${p.fetched} videos)…`;
-      }
+      // Saving is instant, so there's no need for a separate 'Saving...' status.
+      // Errors during saving will be caught and displayed by the error state.
+      const primary = `Fetching page ${p.page} (${p.fetched} videos)…`;
 
       return {
         isError: false,
