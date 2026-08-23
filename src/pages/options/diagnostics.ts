@@ -114,12 +114,14 @@ async function hasAuthCookies(): Promise<boolean> {
   try {
     if (!chrome.cookies) return false;
     
-    const [sapisid, loginInfo] = await Promise.all([
+    const [sapisid, sapisid3p, sapisid1p, loginInfo] = await Promise.all([
       chrome.cookies.get({ url: 'https://www.youtube.com', name: 'SAPISID' }),
+      chrome.cookies.get({ url: 'https://www.youtube.com', name: '__Secure-3PAPISID' }),
+      chrome.cookies.get({ url: 'https://www.youtube.com', name: '__Secure-1PAPISID' }),
       chrome.cookies.get({ url: 'https://www.youtube.com', name: 'LOGIN_INFO' })
     ]);
     
-    return !!(sapisid || loginInfo);
+    return !!(sapisid || sapisid3p || sapisid1p || loginInfo);
   } catch {
     return false;
   }

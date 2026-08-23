@@ -43,8 +43,16 @@ interface FetchPlaylistResult {
   error?: Error;
 }
 
+const SAPISID_COOKIE_CANDIDATES = [
+  '__Secure-3PAPISID',
+  '__Secure-1PAPISID',
+  '__Secure-PAPISID',
+  'SAPISID',
+  'APISID',
+] as const;
+
 /**
- * Fetches only the SAPISID cookie — the sole value youtubei.js parses in JS
+ * Fetches the SAPISID cookie (or modern __Secure-* variants) needed by youtubei.js
  * to compute `Authorization: SAPISIDHASH`. The browser's cookie jar delivers
  * the full session (SID, HSID, SSID, etc.) via `credentials: 'include'`.
  *
@@ -53,13 +61,30 @@ interface FetchPlaylistResult {
  * forbidden request-header in browser `fetch()` and gets silently stripped.
  * (2) Avoids holding all session tokens in service-worker memory.
  */
-async function buildSapisidCookie(): Promise<string> {
-  const sapisid = await chrome.cookies.get({
-    url: 'https://www.youtube.com',
-    name: 'SAPISID',
-  });
-  if (!sapisid) return '';
-  return `SAPISID=${sapisid.value}`;
+export async function buildSapisidCookie(): Promise<string> {
+  for (const name of SAPISID_COOKIE_CANDIDATES) {
+    const cookie = await chrome.cookies.get({
+      url: 'https://www.youtube.com',
+      name,
+    });
+    if (cookie?.value) {
+      return `SAPISID=${cookie.value}`;
+    }
+  }
+
+  try {
+    const cookies = await chrome.cookies.getAll({ domain: 'youtube.com' });
+    for (const name of SAPISID_COOKIE_CANDIDATES) {
+      const match = cookies.find((c) => c.name === name);
+      if (match?.value) {
+        return `SAPISID=${match.value}`;
+      }
+    }
+  } catch (err) {
+    logger.debug('Cookie domain search fallback failed:', err);
+  }
+
+  return '';
 }
 
 async function getFetchContext(): Promise<FetchContext> {
@@ -77,7 +102,7 @@ function applyInnertubeOverrides(): void {
   if (innertubeOverridesApplied) return;
   innertubeOverridesApplied = true;
   Log.setLevel(Log.Level.WARNING);
-  (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = '2.20260731.01.00';
+  (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = '2.20260821.00.00';
 }
 
 const innertubeCache = new InnertubeStorageCache();

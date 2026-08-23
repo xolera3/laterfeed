@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { mergeByIdAnchor, fetchPaginatedPlaylist } from './sync';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mergeByIdAnchor, fetchPaginatedPlaylist, buildSapisidCookie } from './sync';
 import type { CachedVideo } from '../../shared/types';
 import type { Innertube } from 'youtubei.js/web';
 
@@ -97,5 +97,71 @@ describe('fetchPaginatedPlaylist / mapPageVideos', () => {
 
     expect(result.videos).toEqual([]);
     expect(result.error).toBeInstanceOf(Error);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildSapisidCookie
+// ---------------------------------------------------------------------------
+
+describe('buildSapisidCookie', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('extracts __Secure-3PAPISID when present', async () => {
+    (globalThis as any).chrome = {
+      cookies: {
+        get: vi.fn().mockImplementation(async ({ name }) => {
+          if (name === '__Secure-3PAPISID') return { name, value: 'secure-token-123' };
+          return null;
+        }),
+        getAll: vi.fn().mockResolvedValue([]),
+      },
+    };
+
+    const cookieStr = await buildSapisidCookie();
+    expect(cookieStr).toBe('SAPISID=secure-token-123');
+  });
+
+  it('extracts legacy SAPISID if __Secure variants are missing', async () => {
+    (globalThis as any).chrome = {
+      cookies: {
+        get: vi.fn().mockImplementation(async ({ name }) => {
+          if (name === 'SAPISID') return { name, value: 'legacy-token-456' };
+          return null;
+        }),
+        getAll: vi.fn().mockResolvedValue([]),
+      },
+    };
+
+    const cookieStr = await buildSapisidCookie();
+    expect(cookieStr).toBe('SAPISID=legacy-token-456');
+  });
+
+  it('falls back to getAll search when direct get returns null', async () => {
+    (globalThis as any).chrome = {
+      cookies: {
+        get: vi.fn().mockResolvedValue(null),
+        getAll: vi.fn().mockResolvedValue([
+          { name: '__Secure-3PAPISID', value: 'domain-fallback-789' },
+        ]),
+      },
+    };
+
+    const cookieStr = await buildSapisidCookie();
+    expect(cookieStr).toBe('SAPISID=domain-fallback-789');
+  });
+
+  it('returns empty string when no SAPISID cookie exists', async () => {
+    (globalThis as any).chrome = {
+      cookies: {
+        get: vi.fn().mockResolvedValue(null),
+        getAll: vi.fn().mockResolvedValue([]),
+      },
+    };
+
+    const cookieStr = await buildSapisidCookie();
+    expect(cookieStr).toBe('');
   });
 });
