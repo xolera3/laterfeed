@@ -48,6 +48,9 @@ yarn install
 |---|---|
 | `yarn dev:chrome` | Start Chrome development build with file watcher |
 | `yarn dev:firefox` | Start Firefox development build with file watcher |
+| `yarn firefox:run` | Launch Firefox with auto-reload and isolated dev profile via `web-ext` |
+| `yarn firefox:lint` | Lint the Firefox build output against Mozilla Add-on standards |
+| `yarn firefox:package` | Package extension for Firefox AMO distribution (`.zip`) |
 | `yarn build:chrome` | Build production extension for Chrome (`dist_chrome/`) |
 | `yarn build:firefox` | Build production extension for Firefox (`dist_firefox/`) |
 | `yarn build:all` | Build production extensions for both browsers |
@@ -65,8 +68,14 @@ yarn install
 3. Enable **Developer mode** (top right).
 4. Click **Load unpacked** and select the `dist_chrome/` folder.
 
-### Mozilla Firefox
-1. Build the extension: `yarn build:firefox` (or run `yarn dev:firefox`).
+### Mozilla Firefox (Recommended: `web-ext`)
+1. In one terminal, run the watcher: `yarn dev:firefox`.
+2. In a second terminal, launch Firefox with auto-reload: `yarn firefox:run`.
+   - Uses a dedicated development profile (`yt-watchlater`) preserving YouTube logins across runs without touching your main browser profile.
+   - Automatically reloads the extension whenever files in `dist_firefox/` change.
+
+*Alternative (Manual):*
+1. Build the extension: `yarn build:firefox`.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on...** and select `manifest.json` from the `dist_firefox/` folder.
 

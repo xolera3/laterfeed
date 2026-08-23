@@ -1,4 +1,10 @@
 {
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "yt-watchlater@xolera.dev",
+      "strict_min_version": "115.0"
+    }
+  },
   "permissions": [
     "declarativeNetRequestWithHostAccess"
   ],

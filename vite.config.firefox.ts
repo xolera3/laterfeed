@@ -23,7 +23,8 @@ export default mergeConfig(
             ...(firefoxManifest.permissions || [])
           ],
           declarative_net_request: firefoxManifest.declarative_net_request,
-        } as ManifestV3Export,
+          browser_specific_settings: (firefoxManifest as any).browser_specific_settings,
+        } as unknown as ManifestV3Export,
         browser: 'firefox',
         contentScripts: {
           injectCss: true,
