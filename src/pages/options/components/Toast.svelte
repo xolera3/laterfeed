@@ -37,6 +37,11 @@
     gap: 8px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
     opacity: 0;
+    pointer-events: none;
+    max-width: calc(100% - 32px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: opacity 0.25s ease, transform 0.25s ease;
     z-index: var(--z-toast);
 }
@@ -49,11 +54,14 @@
 .toast :global(.toast-icon) {
     width: 16px;
     height: 16px;
+    flex-shrink: 0;
 }
 
 .toast span {
     font-size: 13px;
     font-weight: 500;
     color: var(--text-main);
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 </style>

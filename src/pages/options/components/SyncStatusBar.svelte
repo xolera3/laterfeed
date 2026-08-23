@@ -171,6 +171,7 @@
 .status-dot.spinning {
     animation: pulse-dot 1.2s ease-in-out infinite;
     background-color: var(--warning-color);
+    will-change: transform, opacity;
 }
 
 @keyframes pulse-dot {

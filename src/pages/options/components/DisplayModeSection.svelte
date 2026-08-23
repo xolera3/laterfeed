@@ -137,6 +137,8 @@
     color: var(--text-main);
     margin: 0;
     line-height: 1.2;
+    overflow-wrap: break-word;
+    word-break: break-word;
 }
 
 .card-select-indicator {
@@ -165,11 +167,14 @@
 
 .mode-preview-svg {
     width: 100%;
-    height: 76px;
+    max-width: 144px;
+    aspect-ratio: 136 / 72;
+    height: auto;
     background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
+    margin: 0 auto;
     padding: 2px 0;
 }
 
@@ -184,6 +189,8 @@
     color: var(--text-muted);
     line-height: 1.4;
     margin: 0;
+    overflow-wrap: break-word;
+    word-break: break-word;
 }
 
 .shuffle-option-card {
@@ -231,12 +238,13 @@
 
     .mode-card {
         display: grid;
-        grid-template-columns: 1fr 90px 20px;
+        grid-template-columns: minmax(0, 1fr) 90px 20px;
         grid-template-rows: auto auto;
         align-items: center;
         column-gap: 12px;
         row-gap: 3px;
         padding: 12px 14px;
+        min-width: 0;
     }
 
     .mode-card-header {
@@ -264,7 +272,10 @@
         grid-column: 2;
         grid-row: 1 / span 2;
         width: 90px;
-        height: 50px;
+        height: auto;
+        aspect-ratio: 136 / 72;
+        max-width: 90px;
+        margin: 0;
         padding: 0;
     }
 

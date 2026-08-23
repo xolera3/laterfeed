@@ -127,8 +127,17 @@
 .advanced-settings summary {
     cursor: pointer;
     color: var(--text-muted);
-    outline: none;
     user-select: none;
+}
+
+.advanced-settings summary:focus:not(:focus-visible) {
+    outline: none;
+}
+
+.advanced-settings summary:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 3px;
+    border-radius: var(--radius-sm);
 }
 
 .advanced-settings summary h2 {
@@ -179,8 +188,11 @@
     border: none;
     padding: 0;
     font-family: inherit;
-    outline: none;
     transition: color var(--transition-fast);
+}
+
+.info-tooltip-trigger:focus:not(:focus-visible) {
+    outline: none;
 }
 
 .info-tooltip-trigger:hover,
@@ -231,5 +243,6 @@
 
 .playlist-id-input {
     width: 170px;
+    max-width: 100%;
 }
 </style>
