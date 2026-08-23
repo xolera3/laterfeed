@@ -7,8 +7,7 @@ import {
   loadSessionInfo,
   loadSettings,
   loadSyncMeta,
-  saveCachedVideos,
-  saveSyncMeta,
+  saveSyncResult,
 } from '../../shared/storage';
 import { logger } from '../../shared/logger';
 import type { AppSettings } from '../../shared/schemas';
@@ -293,6 +292,7 @@ export async function syncWatchLaterQuick(
 
   const oldCache = await loadCachedVideos();
   const nextCache = mergeByIdAnchor(result.videos, oldCache);
+  const meta = await loadSyncMeta();
 
   await reportProgress(onProgress, {
     type: 'quick',
@@ -307,10 +307,7 @@ export async function syncWatchLaterQuick(
     throw new Error('Sync aborted before save');
   }
 
-  await saveCachedVideos(nextCache);
-
-  const meta = await loadSyncMeta();
-  await saveSyncMeta({
+  await saveSyncResult(nextCache, {
     ...meta,
     lastQuickSyncTime: Date.now(),
     cachedVideoCount: nextCache.length,
@@ -394,8 +391,7 @@ export async function syncWatchLaterFull(
     // WHY loadSyncMeta here (after fetch): reads the freshest metadata
     // immediately before writing, minimising the stale-read window.
     const previousMeta = await loadSyncMeta();
-    await saveCachedVideos(result.videos);
-    await saveSyncMeta(buildFullSyncMeta(previousMeta, result.videos.length));
+    await saveSyncResult(result.videos, buildFullSyncMeta(previousMeta, result.videos.length));
     return { videoCount: result.videos.length };
   });
 }

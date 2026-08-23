@@ -4,6 +4,7 @@ import {
   saveSettings,
   loadCachedVideos,
   saveCachedVideos,
+  saveSyncResult,
   clearAccountData,
   loadSyncLogs,
   appendSyncLog,
@@ -107,7 +108,7 @@ describe('loadCachedVideos / saveCachedVideos', () => {
     expect(await loadCachedVideos()).toEqual([]);
   });
 
-  it('persists videos and sets lastSyncTime', async () => {
+  it('persists videos', async () => {
     const videos: CachedVideo[] = [
       {
         id: 'abc123',
@@ -125,7 +126,34 @@ describe('loadCachedVideos / saveCachedVideos', () => {
 
     await saveCachedVideos(videos);
     expect(await loadCachedVideos()).toEqual(videos);
-    expect(store.lastSyncTime).toBeTypeOf('number');
+  });
+});
+
+describe('saveSyncResult', () => {
+  it('atomically persists videos and syncMeta in a single operation', async () => {
+    const videos: CachedVideo[] = [
+      {
+        id: 'abc123',
+        title: 'Test Video',
+        thumbnailUrl: 'https://i.ytimg.com/vi/abc123/hqdefault.jpg',
+        thumbnailWidth: 360,
+        thumbnailHeight: 202,
+        durationText: '12:34',
+        authorName: 'Test Channel',
+        authorUrl: '/channel/UC123',
+        viewCountText: '1.2M views',
+        publishedTimeText: '2 days ago',
+      },
+    ];
+    const meta: SyncMeta = {
+      lastQuickSyncTime: 1000,
+      cachedVideoCount: 1,
+    };
+
+    await saveSyncResult(videos, meta);
+
+    expect(await loadCachedVideos()).toEqual(videos);
+    expect(await loadSyncMeta()).toEqual(meta);
   });
 });
 

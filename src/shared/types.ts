@@ -69,7 +69,6 @@ export interface SyncMeta {
 export interface StorageSchema {
   settings: AppSettings;
   cachedVideos: CachedVideo[];
-  lastSyncTime: number;
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
   sessionIndex?: number;

@@ -39,10 +39,30 @@ export async function loadCachedVideos(): Promise<CachedVideo[]> {
 
 export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
   try {
-    await set({ cachedVideos: videos, lastSyncTime: Date.now() });
+    await set({ cachedVideos: videos });
   } catch (err) {
     // WHY explicit quota handling: chrome.storage.local has a 10 MB default limit.
     // but we guard against edge cases (large titles, long URLs) and other data in storage.
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('QUOTA_BYTES') || message.includes('quota')) {
+      logger.error(`Storage quota exceeded while saving ${videos.length} videos. Consider reducing "Videos to cache" in settings.`);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Atomically commits video cache and sync metadata in a single chrome.storage.local.set() call.
+ *
+ * WHY: saving cachedVideos and syncMeta separately fires two chrome.storage.onChanged events,
+ * which causes the content script to read a "torn" intermediate state between the two writes
+ * (videos present but syncMeta still stale, or vice versa). A single set() guarantees that
+ * observers always see a consistent snapshot of both fields simultaneously.
+ */
+export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Promise<void> {
+  try {
+    await set({ cachedVideos: videos, syncMeta: meta });
+  } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes('QUOTA_BYTES') || message.includes('quota')) {
       logger.error(`Storage quota exceeded while saving ${videos.length} videos. Consider reducing "Videos to cache" in settings.`);

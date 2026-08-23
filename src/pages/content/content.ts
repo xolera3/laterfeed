@@ -77,7 +77,21 @@ function deriveCacheStatus(
 // Bridge dispatch
 // ---------------------------------------------------------------------------
 
+let lastKnownCacheStatus: CacheStatus | 'unknown' = 'unknown';
+let currentDispatchId = 0;
+let pendingBridgePayload: BridgePayload | null = null;
+let mainWorldReady = false;
+
+document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
+  mainWorldReady = true;
+  if (pendingBridgePayload) {
+    dispatchDataViaPostMessage(pendingBridgePayload);
+    pendingBridgePayload = null;
+  }
+}, { once: true });
+
 async function dispatchBridgeData(): Promise<void> {
+  const dispatchId = ++currentDispatchId;
   try {
     const [videos, settings, sessionInfo, syncMeta] = await Promise.all([
       loadCachedVideos(),
@@ -86,24 +100,39 @@ async function dispatchBridgeData(): Promise<void> {
       loadSyncMeta(),
     ]);
 
+    if (dispatchId !== currentDispatchId) return;
+
     const cacheStatus = deriveCacheStatus(sessionInfo.sessionIndex, syncMeta, videos.length);
-    const payload: BridgePayload = { 
-      videos, 
-      settings, 
+    const payload: BridgePayload = {
+      videos,
+      settings,
       cacheStatus,
       cacheOwnerSessionIndex: sessionInfo.sessionIndex,
       cacheOwnerDelegatedSessionId: sessionInfo.delegatedSessionId,
     };
-    if (document.documentElement.dataset.ytwlMainReady === "true") {
+
+    if (lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
+      emitCloseToast('ytwl-sync');
+      emitToast('Watch Later synced. Refresh to view.', {
+        duration: 6000,
+        id: 'ytwl-sync-done',
+        showOnce: true,
+      });
+    } else if (lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'synced-empty') {
+      emitCloseToast('ytwl-sync');
+    }
+    lastKnownCacheStatus = cacheStatus;
+
+    if (document.documentElement.dataset.ytwlMainReady === 'true' || mainWorldReady) {
+      mainWorldReady = true;
       dispatchDataViaPostMessage(payload);
     } else {
-      document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
-        dispatchDataViaPostMessage(payload);
-      }, { once: true });
+      pendingBridgePayload = payload;
     }
 
     logger.log(`Bridge dispatched: ${videos.length} videos, cacheStatus=${cacheStatus}`);
   } catch (err) {
+    if (dispatchId !== currentDispatchId) return;
     logger.error('Failed to load cache or dispatch bridge data:', err);
     chrome.runtime.sendMessage({
       type: 'APPEND_LOG',
@@ -181,19 +210,6 @@ function initStorageBridgeSync(): void {
       dispatchBridgeData().catch((err) =>
         logger.error('Failed to sync bridge after storage change:', err),
       );
-
-      if (
-        changes.cachedVideos?.newValue &&
-        Array.isArray(changes.cachedVideos.newValue) &&
-        changes.cachedVideos.newValue.length > 0
-      ) {
-        emitCloseToast('ytwl-sync');
-        emitToast('Watch Later synced. Refresh to view.', {
-          duration: 6000,
-          id: 'ytwl-sync-done',
-          showOnce: true,
-        });
-      }
     }
   });
 }
