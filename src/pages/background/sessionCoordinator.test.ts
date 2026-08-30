@@ -20,7 +20,7 @@ vi.mock('./innertubeCache', () => ({
 }));
 
 vi.mock('./syncRunner', () => ({
-  bumpSyncEpoch: vi.fn(() => ({ epoch: 1, signal: new AbortController().signal })),
+  cancelActiveSync: vi.fn(() => Promise.resolve()),
   runSingleSync: vi.fn(() => Promise.resolve({ ok: true, syncType: 'quick', videoCount: 20 })),
 }));
 
@@ -49,7 +49,7 @@ describe('sessionCoordinator', () => {
     const result = await handleSessionReport({ sessionIndex: 0, delegatedSessionId: 'brand1' });
 
     expect(result).toEqual({ status: 'unchanged' });
-    expect(syncRunner.bumpSyncEpoch).not.toHaveBeenCalled();
+    expect(syncRunner.cancelActiveSync).not.toHaveBeenCalled();
     expect(storage.resetAccountSession).not.toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
@@ -60,14 +60,14 @@ describe('sessionCoordinator', () => {
     const result = await handleSessionReport({ sessionIndex: 0 });
 
     expect(result).toEqual({ status: 'transitioned', session: { sessionIndex: 0 } });
-    expect(syncRunner.bumpSyncEpoch).toHaveBeenCalled();
+    expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
     expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: 0 });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.setupAlarms).toHaveBeenCalled();
     expect(mockAlarmCreate).toHaveBeenCalledWith(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
       delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
     });
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(Object));
+    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch');
   });
 
   it('handles account switch (0 -> 1)', async () => {
@@ -76,11 +76,11 @@ describe('sessionCoordinator', () => {
     const result = await handleSessionReport({ sessionIndex: 1, delegatedSessionId: 'brand2' });
 
     expect(result).toEqual({ status: 'transitioned', session: { sessionIndex: 1, delegatedSessionId: 'brand2' } });
-    expect(syncRunner.bumpSyncEpoch).toHaveBeenCalled();
+    expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
     expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: 1, delegatedSessionId: 'brand2' });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.setupAlarms).toHaveBeenCalled();
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(Object));
+    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch');
   });
 
   it('handles logout (0 -> undefined) cleanly without sync', async () => {
@@ -89,7 +89,7 @@ describe('sessionCoordinator', () => {
     const result = await handleSessionReport({ sessionIndex: undefined });
 
     expect(result).toEqual({ status: 'logged_out' });
-    expect(syncRunner.bumpSyncEpoch).toHaveBeenCalled();
+    expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
     expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: undefined });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.clearAllAlarms).toHaveBeenCalled();

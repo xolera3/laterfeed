@@ -48,22 +48,3 @@ In modern YouTube `LockupView` nodes, `setVideoId` is nested deep inside `metada
 Create a dedicated zero-copy extractor helper in `videoMapper.ts` to safely parse `setVideoId` from `LockupView` nodes across different InnerTube API revisions.
 
 ---
-
-## [DEBT-0003] AbortSignal & Timeout Propagation in Innertube Custom Fetch
-
-- **Date:** 2026-08-17
-- **Location:** `src/pages/background/sync.ts` (`createClient`, `syncWatchLaterFull`, `syncWatchLaterQuick`)
-- **Priority:** Medium
-
-### Current State
-`syncWatchLaterFull` and `syncWatchLaterQuick` accept an optional `options.signal` (`AbortSignal`), which is checked synchronously between major milestones (before fetch, after fetch, before save). However, `options.signal` is not passed to `createClient`, and the custom `fetch` handler inside `Innertube.create` does not combine `init?.signal` with `options.signal` (or enforce a network timeout via `AbortSignal.timeout()`).
-
-If a network request to YouTube hangs indefinitely:
-1. `fetchPaginatedPlaylist` remains stuck awaiting the HTTP response.
-2. In full sync, `withKeepalive` periodically pings `chrome.runtime.getPlatformInfo()`, preventing the MV3 Service Worker from entering idle/sleep mode.
-3. If an epoch preemption / abort occurs in `syncRunner.ts`, the ongoing network request is not immediately aborted at the socket level.
-
-### Target Architecture
-1. Pass `signal?: AbortSignal` into `createClient`.
-2. In the custom `fetch` wrapper inside `createClient`, merge incoming `init?.signal` and the sync `AbortSignal` (e.g. using `AbortSignal.any([optionsSignal, initSignal, AbortSignal.timeout(NETWORK_TIMEOUT_MS)])`).
-3. Ensure network cancellation immediately terminates active HTTP streams and releases resources.

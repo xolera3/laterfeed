@@ -17,8 +17,14 @@ import { InnertubeStorageCache } from './innertubeCache';
 
 const QUICK_SYNC_PAGE_SIZE = 20;
 const KEEPALIVE_INTERVAL_MS = 20_000;
+const NETWORK_TIMEOUT_MS = 30_000;
+const MWEB_CLIENT_VERSION = '2.20260821.00.00';
 
 type ProgressReporter = (progress: SyncProgress) => void | Promise<void>;
+
+interface SyncOptions {
+  signal: AbortSignal;
+}
 
 interface FullSyncOutcome {
   videoCount: number;
@@ -72,19 +78,7 @@ export async function buildSapisidCookie(): Promise<string> {
     }
   }
 
-  try {
-    const cookies = await chrome.cookies.getAll({ domain: 'youtube.com' });
-    for (const name of SAPISID_COOKIE_CANDIDATES) {
-      const match = cookies.find((c) => c.name === name);
-      if (match?.value) {
-        return `SAPISID=${match.value}`;
-      }
-    }
-  } catch (err) {
-    logger.debug('Cookie domain search fallback failed:', err);
-  }
-
-  return '';
+  throw new Error('Authentication missing: No SAPISID cookie found');
 }
 
 async function getFetchContext(): Promise<FetchContext> {
@@ -102,10 +96,61 @@ function applyInnertubeOverrides(): void {
   if (innertubeOverridesApplied) return;
   innertubeOverridesApplied = true;
   Log.setLevel(Log.Level.WARNING);
-  (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = '2.20260821.00.00';
+  // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
+  // but does not provide a public per-client version configuration API.
+  (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = MWEB_CLIENT_VERSION;
 }
 
 const innertubeCache = new InnertubeStorageCache();
+
+interface RequestAbortScope {
+  signal: AbortSignal;
+  timedOut(): boolean;
+  dispose(): void;
+}
+
+function createRequestAbortScope(
+  syncSignal: AbortSignal,
+  requestSignal: AbortSignal | null | undefined,
+): RequestAbortScope {
+  const controller = new AbortController();
+  const signals = requestSignal ? [syncSignal, requestSignal] : [syncSignal];
+  let timeoutTriggered = false;
+
+  const abort = () => controller.abort();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      abort();
+      break;
+    }
+    signal.addEventListener('abort', abort, { once: true });
+  }
+
+  const timeoutId = setTimeout(() => {
+    timeoutTriggered = true;
+    abort();
+  }, NETWORK_TIMEOUT_MS);
+
+  return {
+    signal: controller.signal,
+    timedOut: () => timeoutTriggered,
+    dispose: () => {
+      clearTimeout(timeoutId);
+      for (const signal of signals) {
+        signal.removeEventListener('abort', abort);
+      }
+    },
+  };
+}
+
+function getRequestPath(input: RequestInfo | URL): string {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return 'unknown request';
+  }
+}
 
 /**
  * Creates an authenticated Innertube client.
@@ -123,6 +168,7 @@ async function createClient(
   sessionInfo: SessionInfo,
   clientType: ClientType,
   playlistId: string,
+  signal: AbortSignal,
 ): Promise<Innertube> {
   applyInnertubeOverrides();
   return Innertube.create({
@@ -144,17 +190,28 @@ async function createClient(
       headers.set('X-Origin', 'https://www.youtube.com');
       headers.set('X-Youtube-Bootstrap-Logged-In', 'true');
 
-      const urlStr = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
+      const requestSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+      const abortScope = createRequestAbortScope(signal, requestSignal);
+      const requestPath = getRequestPath(input);
+
       try {
-        const response = await fetch(input, { ...init, headers });
+        const response = await fetch(input, { ...init, headers, signal: abortScope.signal });
         if (!response.ok) {
-          logger.warn(`API responded with ${response.status} ${response.statusText} for ${urlStr.split('?')[0]}`);
+          logger.warn(`API responded with ${response.status} ${response.statusText} for ${requestPath}`);
         }
         return response;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        logger.error(`Network error for ${urlStr.split('?')[0]}:`, err);
-        throw new Error(`Network fetch failed (${urlStr.split('?')[0]}): ${msg}`);
+        if (abortScope.timedOut()) {
+          const timeoutError = new Error(`Network request timed out after ${NETWORK_TIMEOUT_MS}ms`);
+          logger.error(`Network timeout for ${requestPath}:`, timeoutError);
+          throw timeoutError;
+        }
+        if (!signal.aborted) {
+          logger.error(`Network error for ${requestPath}:`, err);
+        }
+        throw err;
+      } finally {
+        abortScope.dispose();
       }
     },
   });
@@ -219,8 +276,8 @@ async function reportProgress(
 
 /**
  * Fetches up to `maxVideos` from a playlist, paging through continuations.
- * Used for both quick sync (single page, small maxVideos) and full sync
- * (many pages). Never throws — a mid-fetch failure is reported via
+ * Used for both quick sync and full sync. Both may follow continuations until
+ * the configured video limit is reached. Never throws — a mid-fetch failure is reported via
  * `result.error` alongside whatever videos were already collected, so the
  * caller decides how to handle a partial result.
  */
@@ -282,11 +339,11 @@ async function withKeepalive<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function syncWatchLaterQuick(
-  onProgress?: ProgressReporter,
-  options?: { signal?: AbortSignal; epoch?: number },
+  onProgress: ProgressReporter | undefined,
+  options: SyncOptions,
 ): Promise<{ freshCount: number; totalCached: number }> {
   const startedAt = Date.now();
-  if (options?.signal?.aborted) {
+  if (options.signal.aborted) {
     throw new Error('Sync aborted before fetch');
   }
 
@@ -300,14 +357,14 @@ export async function syncWatchLaterQuick(
   });
 
   const { sapisidCookie, sessionInfo, settings } = await getFetchContext();
-  const client = await createClient(sapisidCookie, sessionInfo, ClientType.MWEB, settings.playlistId);
+  const client = await createClient(sapisidCookie, sessionInfo, ClientType.MWEB, settings.playlistId, options.signal);
   const result = await fetchPaginatedPlaylist(client, settings.playlistId, QUICK_SYNC_PAGE_SIZE, {
     type: 'quick',
     onProgress,
     startedAt,
   });
 
-  if (options?.signal?.aborted) {
+  if (options.signal.aborted) {
     throw new Error('Sync aborted after fetch');
   }
 
@@ -328,7 +385,7 @@ export async function syncWatchLaterQuick(
     startedAt,
   });
 
-  if (options?.signal?.aborted) {
+  if (options.signal.aborted) {
     throw new Error('Sync aborted before save');
   }
 
@@ -364,12 +421,12 @@ function buildFullSyncMeta(meta: SyncMeta, videoCount: number): SyncMeta {
 
 export async function syncWatchLaterFull(
   maxVideos: number,
-  onProgress?: ProgressReporter,
-  options?: { signal?: AbortSignal; epoch?: number },
+  onProgress: ProgressReporter | undefined,
+  options: SyncOptions,
 ): Promise<FullSyncOutcome> {
   return withKeepalive(async () => {
     const startedAt = Date.now();
-    if (options?.signal?.aborted) {
+    if (options.signal.aborted) {
       throw new Error('Sync aborted before full fetch');
     }
 
@@ -384,14 +441,14 @@ export async function syncWatchLaterFull(
 
     const { sapisidCookie, sessionInfo, settings } = await getFetchContext();
 
-    const client = await createClient(sapisidCookie, sessionInfo, ClientType.MWEB, settings.playlistId);
+    const client = await createClient(sapisidCookie, sessionInfo, ClientType.MWEB, settings.playlistId, options.signal);
     const result = await fetchPaginatedPlaylist(client, settings.playlistId, maxVideos, {
       type: 'full',
       onProgress,
       startedAt,
     });
 
-    if (options?.signal?.aborted) {
+    if (options.signal.aborted) {
       throw new Error('Sync aborted during full fetch');
     }
 
@@ -409,7 +466,7 @@ export async function syncWatchLaterFull(
       startedAt,
     });
 
-    if (options?.signal?.aborted) {
+    if (options.signal.aborted) {
       throw new Error('Sync aborted before saving full cache');
     }
 

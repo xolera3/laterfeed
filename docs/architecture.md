@@ -19,7 +19,7 @@ sequenceDiagram
         BG->>YT: Fetch Watch Later using youtubei.js (with session cookies)
         YT-->>BG: Return Raw Playlist Items
         BG->>BG: Map to CachedVideo[]
-        BG->>Storage: Cache CachedVideo[] + lastSyncTime
+        BG->>Storage: Cache CachedVideo[] + syncMeta
     end
 
     %% Inject Flow on Cold Load
@@ -57,10 +57,11 @@ sequenceDiagram
 - **Library:** `youtubei.js` (uses the browser's active cookies since it runs in the extension context).
 - **Execution:** Runs in the background. Listens to `chrome.alarms` for periodic syncs and `chrome.runtime.onMessage` for manual refresh requests and session discovery reports (`REPORT_SESSION`).
 - **Sync Strategy:**
-  - **Quick Sync:** Fetches a single MWEB page (~20 items) and replaces the cache prefix. Fast and lightweight.
-  - **Full Sync:** Probes sorting using the WEB client, then fetches multiple MWEB pages using `youtubei.js` pagination up to a configurable max size. Creates progressive checkpoints if sort is stable.
-  - **Session Coordinator & Sync Preemption:** Unidirectional state coordinator. When a session transition occurs (login, profile switch, logout), it invalidates running in-flight syncs via `AbortController` and `syncEpoch`, atomically resets storage, and restarts alarms.
-  - **Preemptive Invalidation:** Guarantees that late responses from Account A syncs never overwrite Account B's freshly reset cache.
+  - **Quick Sync:** Fetches and merges up to 20 MWEB videos into the cache prefix. It may follow continuations when the preceding page has fewer than 20 playable videos.
+  - **Full Sync:** Fetches MWEB pages through `youtubei.js` continuations up to the configured maximum and atomically replaces the cache only after the complete fetch succeeds.
+  - **Session Coordinator & Sync Preemption:** Every sync run owns an `AbortController`. During login, profile switch, or logout, the coordinator aborts and waits for the active run to finish cleanup before atomically resetting account-scoped storage and restarting alarms.
+  - **Preemptive Invalidation:** The active run checks its signal immediately before cache commit. Since `saveSyncResult()` begins its single storage write synchronously, a session reset either prevents the old commit or executes after it and becomes the final state.
+  - **Network Cancellation:** The authenticated `youtubei.js` fetch adapter combines the sync signal, library request signal, and a 30-second timeout with a portable `AbortController` implementation compatible with Firefox 115.
 
 ### 2.2 Isolated Content Script (`src/pages/content/content.ts`)
 - **Responsibility:** Serves as a passive sensor and bridge between `chrome.storage.local` and the MAIN world context.
@@ -149,7 +150,6 @@ interface SyncMeta {
 interface StorageSchema {
   settings: AppSettings;
   cachedVideos: CachedVideo[];
-  lastSyncTime: number; // Timestamp
   syncLogs: LogEntry[]; // Debugging log entries
   syncMeta: SyncMeta;
   sessionIndex?: number;
@@ -157,7 +157,7 @@ interface StorageSchema {
 }
 ```
 
-Settings and session data are validated at the storage boundary using **Valibot** runtime schemas (`AppSettingsSchema`, `SessionInfoSchema`, `ExtensionMessageSchema`) before entering business logic.
+External runtime messages are validated with **Valibot** (`ExtensionMessageSchema`). Internal storage reads use the extension's TypeScript contracts, with runtime validation reserved for settings/session migrations.
 
 Manual sync messages return a discriminated result:
 

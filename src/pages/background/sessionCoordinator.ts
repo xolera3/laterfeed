@@ -5,7 +5,7 @@ import { loadSessionInfo, resetAccountSession } from '../../shared/storage';
 import type { SessionInfo, SessionReportResult } from '../../shared/types';
 import { clearAllAlarms, setupAlarms } from './alarms';
 import { bgLogger } from './backgroundLogger';
-import { bumpSyncEpoch, runSingleSync } from './syncRunner';
+import { cancelActiveSync, runSingleSync } from './syncRunner';
 import { clearInnertubeContextCache } from './innertubeCache';
 
 export const SESSION_CHANGE_FULL_SYNC_ALARM_NAME = 'yt-wl-install-full-sync';
@@ -25,8 +25,8 @@ export async function handleSessionReport(
     `Session transition detected: from ${JSON.stringify(currentSession)} to ${JSON.stringify(newSession)}`,
   );
 
-  // 1. Invalidate any in-flight syncs via epoch and abort signal
-  const { epoch, signal } = bumpSyncEpoch();
+  // 1. Stop any in-flight request before replacing the account-scoped cache.
+  await cancelActiveSync();
 
   // 2. Atomic storage reset (clear old cache & save new session info)
   await resetAccountSession(newSession);
@@ -46,10 +46,8 @@ export async function handleSessionReport(
   });
 
   // 5. Fire immediate quick sync for the new account
-  runSingleSync('quick', 'session-switch', { signal, epoch }).catch((err) => {
-    if (!signal.aborted) {
-      bgLogger.error('Session', 'Post-switch initial quick sync failed', err);
-    }
+  runSingleSync('quick', 'session-switch').catch((err) => {
+    bgLogger.error('Session', 'Post-switch initial quick sync failed', err);
   });
 
   return { status: 'transitioned', session: newSession };

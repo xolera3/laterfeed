@@ -139,21 +139,7 @@ describe('buildSapisidCookie', () => {
     expect(cookieStr).toBe('SAPISID=legacy-token-456');
   });
 
-  it('falls back to getAll search when direct get returns null', async () => {
-    (globalThis as any).chrome = {
-      cookies: {
-        get: vi.fn().mockResolvedValue(null),
-        getAll: vi.fn().mockResolvedValue([
-          { name: '__Secure-3PAPISID', value: 'domain-fallback-789' },
-        ]),
-      },
-    };
-
-    const cookieStr = await buildSapisidCookie();
-    expect(cookieStr).toBe('SAPISID=domain-fallback-789');
-  });
-
-  it('returns empty string when no SAPISID cookie exists', async () => {
+  it('throws an error when no SAPISID cookie exists', async () => {
     (globalThis as any).chrome = {
       cookies: {
         get: vi.fn().mockResolvedValue(null),
@@ -161,7 +147,6 @@ describe('buildSapisidCookie', () => {
       },
     };
 
-    const cookieStr = await buildSapisidCookie();
-    expect(cookieStr).toBe('');
+    await expect(buildSapisidCookie()).rejects.toThrow('Authentication missing: No SAPISID cookie found');
   });
 });

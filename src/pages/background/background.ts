@@ -67,7 +67,11 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
       const settings = await loadSettings();
       const meta = await loadSyncMeta();
       const staleThresholdMs = parseInt(settings.syncInterval, 10) * 60_000;
-      const staleFor = Date.now() - (meta.lastQuickSyncTime ?? 0);
+      const lastSuccessfulSyncTime = Math.max(
+        meta.lastQuickSyncTime ?? 0,
+        meta.lastFullSyncTime ?? 0,
+      );
+      const staleFor = Date.now() - lastSuccessfulSyncTime;
 
       if (staleFor >= staleThresholdMs) {
         bgLogger.info('Sync', `Opportunistic sync triggered (stale for ${Math.round(staleFor / 1000)}s >= ${staleThresholdMs / 1000}s)`);
