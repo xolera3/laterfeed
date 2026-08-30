@@ -9,6 +9,8 @@ interface CachedContextRecord {
   cachedAt: number;
 }
 
+type CachedContextRecords = Record<string, CachedContextRecord>;
+
 function bufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
@@ -27,25 +29,55 @@ function base64ToBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+function isCachedContextRecord(value: unknown): value is CachedContextRecord {
+  if (!value || typeof value !== 'object') return false;
+  return 'data' in value
+    && typeof value.data === 'string'
+    && 'cachedAt' in value
+    && typeof value.cachedAt === 'number';
+}
+
+function isCachedContextRecords(value: unknown): value is CachedContextRecords {
+  return !!value
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && Object.values(value).every(isCachedContextRecord);
+}
+
+async function loadCachedContextRecords(): Promise<CachedContextRecords> {
+  const result = await chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY);
+  const value = result[INNERTUBE_CONTEXT_CACHE_KEY];
+  if (value === undefined) return {};
+
+  if (isCachedContextRecords(value)) return value;
+
+  logger.warn('Corrupt or legacy Innertube context cache structure, removing record.');
+  await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
+  return {};
+}
+
+async function saveCachedContextRecords(records: CachedContextRecords): Promise<void> {
+  if (Object.keys(records).length === 0) {
+    await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
+    return;
+  }
+  await chrome.storage.local.set({ [INNERTUBE_CONTEXT_CACHE_KEY]: records });
+}
+
 export class InnertubeStorageCache implements Types.ICache {
   cache_dir = '';
 
   async get(key: string): Promise<ArrayBuffer | undefined> {
     try {
-      const res = await chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY);
-      const record = res[INNERTUBE_CONTEXT_CACHE_KEY] as CachedContextRecord | undefined;
+      const records = await loadCachedContextRecords();
+      const record = records[key];
       if (!record) {
         return undefined;
       }
 
-      if (typeof record.data !== 'string' || typeof record.cachedAt !== 'number') {
-        logger.warn('Corrupt Innertube context cache structure, removing record.');
-        await this.remove(key);
-        return undefined;
-      }
-
       if (Date.now() - record.cachedAt > INNERTUBE_CACHE_TTL_MS) {
-        await this.remove(key);
+        delete records[key];
+        await saveCachedContextRecords(records);
         return undefined;
       }
 
@@ -57,23 +89,32 @@ export class InnertubeStorageCache implements Types.ICache {
     }
   }
 
-  async set(_key: string, value: ArrayBuffer): Promise<void> {
+  async set(key: string, value: ArrayBuffer): Promise<void> {
     try {
-      const record: CachedContextRecord = {
+      const records = await loadCachedContextRecords();
+      records[key] = {
         data: bufferToBase64(value),
         cachedAt: Date.now(),
       };
-      await chrome.storage.local.set({ [INNERTUBE_CONTEXT_CACHE_KEY]: record });
+      await saveCachedContextRecords(records);
     } catch (err) {
       logger.warn('Failed to write Innertube context cache:', err);
     }
   }
 
-  async remove(_key?: string): Promise<void> {
+  async remove(key?: string): Promise<void> {
     try {
-      await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
-    } catch {
-      // Ignore errors
+      if (!key) {
+        await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
+        return;
+      }
+
+      const records = await loadCachedContextRecords();
+      if (!(key in records)) return;
+      delete records[key];
+      await saveCachedContextRecords(records);
+    } catch (err) {
+      logger.warn('Failed to remove Innertube context cache:', err);
     }
   }
 }

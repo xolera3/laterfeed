@@ -54,6 +54,18 @@ describe('InnertubeStorageCache', () => {
     expect(new Uint8Array(retrievedBuffer!)).toEqual(originalBytes);
   });
 
+  it('keeps distinct library cache keys separate', async () => {
+    const cache = new InnertubeStorageCache();
+    const sessionBytes = new Uint8Array([1, 2]).buffer;
+    const playerBytes = new Uint8Array([3, 4]).buffer;
+
+    await cache.set('innertube_session_data', sessionBytes);
+    await cache.set('player_data', playerBytes);
+
+    expect(new Uint8Array((await cache.get('innertube_session_data'))!)).toEqual(new Uint8Array(sessionBytes));
+    expect(new Uint8Array((await cache.get('player_data'))!)).toEqual(new Uint8Array(playerBytes));
+  });
+
   it('returns undefined and removes expired cache entry (>24h)', async () => {
     const cache = new InnertubeStorageCache();
     const originalBytes = new Uint8Array([10, 20, 30]);
@@ -61,8 +73,10 @@ describe('InnertubeStorageCache', () => {
     // Store record with timestamp from 25 hours ago
     const expiredTime = Date.now() - (25 * 60 * 60 * 1000);
     storageState[INNERTUBE_CONTEXT_CACHE_KEY] = {
-      data: 'ChQe', // base64 for [10, 20, 30]
-      cachedAt: expiredTime,
+      innertube_session_data: {
+        data: 'ChQe', // base64 for [10, 20, 30]
+        cachedAt: expiredTime,
+      },
     };
 
     const retrieved = await cache.get('innertube_session_data');
