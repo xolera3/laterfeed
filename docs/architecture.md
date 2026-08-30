@@ -56,7 +56,8 @@ sequenceDiagram
 - **Responsibility:** Periodically fetches and caches the Watch Later playlist, coordinates session transitions, and manages alarms.
 - **Library:** `youtubei.js` (uses the browser's active cookies since it runs in the extension context).
 - **Execution:** Runs in the background. Listens to `chrome.alarms` for periodic syncs and `chrome.runtime.onMessage` for manual refresh requests and session discovery reports (`REPORT_SESSION`).
-- **Sync Strategy:**
+- **Sync Strategy & Architecture:**
+  - **Module Splitting:** The sync engine is divided into distinct layers: `innertubeClient` handles HTTP auth policies, `playlistFetcher` handles continuation generators, `cacheReconciliation` handles ID-anchored merging, and `sync.ts` acts purely as an orchestrator and handles background idling prevention.
   - **Quick Sync:** Fetches and merges up to 20 MWEB videos into the cache prefix. It may follow continuations when the preceding page has fewer than 20 playable videos.
   - **Full Sync:** Fetches MWEB pages through `youtubei.js` continuations up to the configured maximum and atomically replaces the cache only after the complete fetch succeeds.
   - **Session Coordinator & Sync Preemption:** Every sync run owns an `AbortController`. During login, profile switch, or logout, the coordinator aborts and waits for the active run to finish cleanup before atomically resetting account-scoped storage and restarting alarms.

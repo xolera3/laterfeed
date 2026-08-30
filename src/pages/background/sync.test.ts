@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mergeByIdAnchor, fetchPaginatedPlaylist, buildSapisidCookie } from './sync';
+import { mergeByIdAnchor } from './cacheReconciliation';
+import { fetchPlaylistPages } from './playlistFetcher';
+import { buildSapisidCookie } from './innertubeClient';
 import type { CachedVideo } from '../../shared/types';
 import type { Innertube } from 'youtubei.js/web';
 
@@ -80,8 +82,8 @@ describe('mergeByIdAnchor', () => {
 // fetchPaginatedPlaylist — error handling contract
 // ---------------------------------------------------------------------------
 
-describe('fetchPaginatedPlaylist / mapPageVideos', () => {
-  it('reports the failure via result.error when the playlist shape is unrecognized', async () => {
+describe('fetchPlaylistPages / mapPageVideos', () => {
+  it('throws an error when the playlist shape is unrecognized', async () => {
     const mockPlaylist = {
       has_continuation: false,
       getContinuation: async () => mockPlaylist,
@@ -93,10 +95,13 @@ describe('fetchPaginatedPlaylist / mapPageVideos', () => {
       getPlaylist: async () => mockPlaylist,
     } as unknown as Innertube;
 
-    const result = await fetchPaginatedPlaylist(mockClient, 'CUSTOM_ID', 20, { type: 'quick' });
+    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
 
-    expect(result.videos).toEqual([]);
-    expect(result.error).toBeInstanceOf(Error);
+    await expect(async () => {
+      for await (const _ of generator) {
+        // should throw
+      }
+    }).rejects.toThrow();
   });
 });
 
