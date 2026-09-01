@@ -2,8 +2,9 @@
  * MAIN world content script — intercepts YouTube's feed data to inject Watch Later videos.
  *
  * Three-tier interception strategy (all operate via in-place mutation):
- *   1. ytInitialData getter/setter  — safety net for cold loads (race condition guard)
- *   2. onYtPageDataFetched hook     — primary hook for cold loads + SPA navigations
+ *   1. ytInitialData getter/setter  — advisory early patch on cold load (best-effort)
+ *   2. onYtPageDataFetched hook     — authoritative gate: defers Polymer rendering on cold load
+ *                                     until bridgeData arrives (up to BRIDGE_WAIT_TIMEOUT_MS)
  *   3. onYtActionBoundListener_ hook — infinite scroll continuations
  *
  * Page-aware: injection only runs on pages listed in pageRouter (currently homepage only).
@@ -20,7 +21,6 @@ import { initSessionTracking } from './dispatchSessionInfo';
 import { initYtEventDebugger } from './eventDebugger';
 import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
-import { observeMissedFirstRender } from './recoveryObserver';
 
 import { createLogEntry } from '../../shared/logFormatter';
 
@@ -43,7 +43,11 @@ let currentPage: YtPageType = resolvePageType(window.location.pathname);
 let bridgeData: BridgePayload | null = null;
 let rawInitialData: unknown = null;
 let patchedInitialData: unknown = null;
-let initialDataReadBeforeBridge = false;
+
+// Deferral gate state — used by hookPageDataFetched on cold load.
+const BRIDGE_WAIT_TIMEOUT_MS = 150;
+let bridgeDataResolve: (() => void) | null = null;
+let bridgeDataPromise: Promise<void> | null = null;
 
 const sessionManager = new FeedSessionManager();
 const getModifyContext = () => ({ bridgeData, currentPage, feedSession: sessionManager });
@@ -129,10 +133,6 @@ function setupInitialDataInterception(): void {
 
     Object.defineProperty(win, 'ytInitialData', {
       get() {
-        if (!bridgeData) {
-          initialDataReadBeforeBridge = true;
-          document.documentElement.dataset.ytwlRaceCondition = 'true';
-        }
         return getOrPatchInitialData();
       },
       set(newValue: unknown) {
@@ -170,25 +170,65 @@ function setupYtdAppHooks(ytdApp: YtdAppElement): void {
 /** Tier 2: Intercepts full-page data arrivals (cold load + SPA navigation). */
 function hookPageDataFetched(ytdApp: YtdAppElement): void {
   const original = ytdApp.onYtPageDataFetched!;
+
   ytdApp.onYtPageDataFetched = function (evt: unknown, detail: PageDataDetail) {
     currentPage = resolvePageType(window.location.pathname);
 
-    if (isActivePage(currentPage)) {
-      const isCacheHit = !!detail?.pageData?.response?.cacheMetadata?.isCacheHit;
-      
-      // Cache hit on Back navigation restores previous chip state; fresh load / "All" tab resets to default feed.
-      if (!isCacheHit) {
-        sessionManager.setNativeChipActive(false);
-      }
-
-      if (detail?.pageData?.response) {
-        modifyResponseData(detail.pageData.response, 'onYtPageDataFetched', getModifyContext());
-      }
+    // Fast path: non-active pages or bridge data already available — zero delay.
+    if (!isActivePage(currentPage) || bridgeData) {
+      applyFeedModification(detail);
+      return original.call(this, evt, detail);
     }
 
-    return original.call(this, evt, detail);
+    // Cold-load deferral: hold the call until bridgeData arrives or timeout expires.
+    deferUntilBridgeData().then(() => {
+      applyFeedModification(detail);
+      original.call(this, evt, detail);
+    });
   };
 }
+
+
+/** Applies feed modification if conditions are met. Extracted for reuse in both fast and deferred paths. */
+function applyFeedModification(detail: PageDataDetail): void {
+  if (!isActivePage(currentPage)) return;
+
+  const isCacheHit = !!detail?.pageData?.response?.cacheMetadata?.isCacheHit;
+  // Cache hit on Back navigation restores previous chip state; fresh load / "All" tab resets to default feed.
+  if (!isCacheHit) {
+    sessionManager.setNativeChipActive(false);
+  }
+
+  if (detail?.pageData?.response) {
+    modifyResponseData(detail.pageData.response, 'onYtPageDataFetched', getModifyContext());
+  }
+}
+
+/**
+ * Returns a promise that resolves when bridgeData becomes available,
+ * or after BRIDGE_WAIT_TIMEOUT_MS — whichever comes first.
+ * Guarantees exactly-once resolution.
+ */
+function deferUntilBridgeData(): Promise<void> {
+  if (bridgeData) return Promise.resolve();
+
+  if (!bridgeDataPromise) {
+    logger.log('Cold load (deferUntilBridgeData): waiting for bridge data');
+    bridgeDataPromise = new Promise<void>((resolve) => {
+      bridgeDataResolve = resolve;
+      setTimeout(() => {
+        if (bridgeDataResolve) {
+          logAndBridge('warn', `Bridge data not received within ${BRIDGE_WAIT_TIMEOUT_MS}ms; proceeding with unpatched feed.`);
+          bridgeDataResolve = null;
+          resolve();
+        }
+      }, BRIDGE_WAIT_TIMEOUT_MS);
+    });
+  }
+
+  return bridgeDataPromise;
+}
+
 
 /** Tier 3: Intercepts continuation items loaded via infinite scroll and topic chip selection. */
 function hookContinuationActions(ytdApp: YtdAppElement): void {
@@ -242,19 +282,18 @@ if (existingYtdApp) {
 // ---------------------------------------------------------------------------
 
 listenForDataViaPostMessage((parsed) => {
-  const isFirstDispatch = bridgeData === null;
   bridgeData = parsed;
   logger.log(`Bridge data received: ${parsed.videos.length} videos, cacheStatus=${parsed.cacheStatus}`);
 
-  if (isFirstDispatch) {
-    // Cold-load path: patch ytInitialData and arm the recovery observer.
-    const modified = patchInitialDataIfReady('ytInitialData (Bridge Event)');
-    if (initialDataReadBeforeBridge && modified) {
-      // Explicit recovery step: If YouTube read ytInitialData before we had data,
-      // we must retroactively patch the feed UI/state.
-      observeMissedFirstRender(bridgeData);
-    }
+  // Resolve the deferral gate if onYtPageDataFetched is waiting on cold load.
+  if (bridgeDataResolve) {
+    const resolve = bridgeDataResolve;
+    bridgeDataResolve = null;
+    resolve();
   }
+
+  // Best-effort: patch ytInitialData if it was captured by Tier 1.
+  patchInitialDataIfReady('ytInitialData (Bridge Event)');
 });
 
 // Signal to content.ts that we are ready to receive data via postMessage

@@ -222,8 +222,8 @@ function listenForDiagnosticsRequest(): void {
         pageType: resolvePageType(window.location.pathname),
         viewport: `${window.innerWidth}x${window.innerHeight}`,
         mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
-        // Indicates if YouTube read ytInitialData before we received cache from background
-        raceConditionMarker: document.documentElement.dataset.ytwlRaceCondition === 'true',
+        // Indicates if the cold-load deferral gate was triggered (bridgeData arrived after onYtPageDataFetched)
+        deferralActive: document.documentElement.dataset.ytwlDeferActive === 'true',
         hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
       };
       sendResponse(payload);
