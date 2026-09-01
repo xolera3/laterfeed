@@ -4,6 +4,22 @@ This log records major architectural decisions (ADRs) and their rationale.
 
 ---
 
+## [0001] In-Place Kevlar Payload Interception over DOM Manipulation
+
+**Date:** 2026-07-28
+**Status:** Accepted
+
+### Context
+Traditional browser extensions that customize YouTube feeds rely on reactive DOM manipulation: waiting for Polymer web components to mount (`ytd-rich-item-renderer`), scanning the DOM with `MutationObserver`, hiding or removing recommendation cards, and inserting custom HTML elements. This approach causes severe Flash of Unwanted Content (FOUC), layout jitter, breakage when YouTube updates its web components or shadow DOM encapsulation, and high CPU overhead on continuous scrolling.
+
+### Decision
+Intercept and mutate YouTube's internal JSON data payloads (*Kevlar*) in-place inside the `MAIN` execution world before Polymer renders them:
+1. Hook `window.ytInitialData` (Tier 1 advisory) and monkey-patch `ytd-app.onYtPageDataFetched` (Tier 2 authoritative) for initial and SPA page loads.
+2. Hook `ytd-app.onYtActionBoundListener_` (Tier 3) to intercept continuation actions (`yt-append-continuation-items-action`).
+3. Construct standard YouTube `lockupViewModel` structures directly from cached video metadata and inject them into the feed array (`contents` or `continuationItems`).
+
+---
+
 ## [0002] Grid Column Calculation Strategy & Failure Handling
 
 **Date:** 2026-08-05

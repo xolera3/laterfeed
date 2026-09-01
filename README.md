@@ -10,9 +10,9 @@ Instead of blocking recommendations or using slow DOM mutations, it intercepts a
 
 - **Zero-Flicker Native Rendering:** Modifies YouTube's `ytInitialData` and `/youtubei/v1/browse` response payloads in-place. Cards are rendered by YouTube's native engine.
 - **Multiple Display Modes:**
-  - **First Row (Default):** Replaces only the first row of recommendations with Watch Later items.
+  - **First Row (Default):** Prepends Watch Later items to the top row of your feed, pushing algorithmic recommendations down.
   - **Mixed:** Interleaves your saved videos at regular intervals into the feed.
-  - **First Row & Mixed:** Top row plus periodic interleaving.
+  - **First Row & Mixed:** Top row prepending plus periodic interleaving into subsequent rows.
   - **Full Feed:** Dedicated distraction-free feed filled entirely from your playlist.
 - **Smart Sorting & Filtering:**
   - **Order:** Chronological (default) or random shuffle (Fisher-Yates).
@@ -49,14 +49,8 @@ yarn install
 | `yarn dev:chrome` | Start Chrome development build with file watcher |
 | `yarn dev:firefox` | Start Firefox development build with file watcher |
 | `yarn firefox:run` | Launch Firefox with auto-reload and isolated dev profile via `web-ext` |
-| `yarn firefox:lint` | Lint the Firefox build output against Mozilla Add-on standards |
-| `yarn firefox:package` | Package extension for Firefox AMO distribution (`.zip`) |
-| `yarn build:chrome` | Build production extension for Chrome (`dist_chrome/`) |
-| `yarn build:firefox` | Build production extension for Firefox (`dist_firefox/`) |
 | `yarn build:all` | Build production extensions for both browsers |
 | `yarn verify` | Run full verification suite (`typecheck` + `knip` + `test`) |
-| `yarn test` | Run unit tests via Vitest |
-| `yarn typecheck` | Validate TypeScript types |
 
 ---
 
@@ -87,7 +81,8 @@ Detailed technical documentation is available in the [`docs/`](./docs) directory
 
 - [`docs/architecture.md`](./docs/architecture.md) — Technical architecture, 3-tier interception flow, sync engine, storage schemas.
 - [`docs/decisions.md`](./docs/decisions.md) — Architecture Decision Records (ADRs).
-- [`dev-data/research/internals/kevlar-feed-replacement.md`](./dev-data/research/internals/kevlar-feed-replacement.md) — In-depth analysis of YouTube Kevlar payload interception.
+- [`docs/tech-debt.md`](./docs/tech-debt.md) — Technical debt registry and deferred refactoring items.
+- [`docs/backlog-notes.md`](./docs/backlog-notes.md) — Feature context log and scope boundary rationale.
 
 ---
 

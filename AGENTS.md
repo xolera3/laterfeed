@@ -26,7 +26,7 @@ This document defines the architectural principles, codebase map, data flows, an
 
 ## 1. Documentation Index
 
-Detailed specifications and architectural analyses are split across dedicated documents in `./docs/` and `./dev-data/research/`:
+Specifications, architectural decisions, and project tracking logs are split across dedicated documents in `./docs/`:
 
 | Document | Purpose |
 | --- | --- |
@@ -35,11 +35,6 @@ Detailed specifications and architectural analyses are split across dedicated do
 | [`./docs/decisions.md`](./docs/decisions.md) | Architecture Decision Records (ADRs) tracking architectural decisions and trade-offs. |
 | [`./docs/tech-debt.md`](./docs/tech-debt.md) | Technical debt registry and deferred refactoring tasks. |
 | [`./docs/backlog-notes.md`](./docs/backlog-notes.md) | Feature context log and scope boundary rationale. |
-| [`./dev-data/research/internals/kevlar-feed-replacement.md`](./dev-data/research/internals/kevlar-feed-replacement.md) | Deep analysis of YouTube's Kevlar renderer framework, `yt-append-continuation-items-action` payload format, and synthetic continuation pipeline. |
-| [`./dev-data/research/internals/kevlar-grid-layout.md`](./dev-data/research/internals/kevlar-grid-layout.md) | Grid column calculation formulas, Experiment Flags (`EXPERIMENT_FLAGS`), and guide compensation. |
-| [`./dev-data/research/internals/schema-differences-web-mweb.md`](./dev-data/research/internals/schema-differences-web-mweb.md) | Structural comparison between WEB and MWEB InnerTube payloads. |
-| [`./dev-data/research/internals/video-sorting-analysis.md`](./dev-data/research/internals/video-sorting-analysis.md) | Watch Later sorting behavior, pagination stability, and cache checkpoint analysis. |
-| [`./dev-data/research/internals/filter-chips-lifecycle.md`](./dev-data/research/internals/filter-chips-lifecycle.md) | Topic filter chips lifecycle, Kevlar cache hits (`isCacheHit`), and feed shielding strategy. |
 
 ---
 
@@ -47,11 +42,12 @@ Detailed specifications and architectural analyses are split across dedicated do
 
 - **Documentation Index**: [`docs/README.md`](./docs/README.md)
 - **Full architecture, data flows & sequence diagrams**: [`docs/architecture.md`](./docs/architecture.md)
-- **Kevlar interception strategy**: [`dev-data/research/internals/kevlar-feed-replacement.md`](./dev-data/research/internals/kevlar-feed-replacement.md)
-- **Key entry points**: [`mainWorld.iife.ts`](./src/pages/content/mainWorld.iife.ts) (MAIN world hooks), [`content.ts`](./src/pages/content/content.ts) (isolated bridge), [`background.ts`](./src/pages/background/background.ts) (service worker + sync)
-- **Adapters layer**: [`src/adapters/youtube/`](./src/adapters/youtube/) — feed extraction, injection, card creation
-- **Options UI**: [`src/pages/options/`](./src/pages/options/) — Svelte 5 declarative UI layer (settings page + popup)
-- **Shared contracts**: [`src/shared/types.ts`](./src/shared/types.ts) (interfaces), [`src/shared/schemas.ts`](./src/shared/schemas.ts) (Valibot validation)
+- **Key entry points & layers**:
+  - **Background Worker (`src/pages/background/`)**: `background.ts` (dispatcher), `syncRunner.ts` (execution lock & tab engagement checks), `sync.ts` (orchestration & MV3 keepalive), `innertubeClient.ts` (auth & client policy), `playlistFetcher.ts` (continuation generator), `cacheReconciliation.ts` (ID-anchored merge), `sessionCoordinator.ts` (session transitions & preemption), `alarms.ts` (scheduling & exponential backoff), `innertubeCache.ts` (ICache storage), `videoMapper.ts` (node normalization), `backgroundLogger.ts` (unified logging).
+  - **Content Scripts (`src/pages/content/`)**: `mainWorld.iife.ts` (MAIN world hooks, 3-tier interception with cold-load deferral gate), `content.ts` (isolated sensor & storage bridge), `FeedSessionManager.ts` (pagination cursor & native chip state), `feedModifier.ts` (mutation router), `dispatchSessionInfo.ts` (session extraction), `eventDebugger.ts` (event logging controller).
+  - **Adapters Layer (`src/adapters/youtube/`)**: `feedExtractor.ts`, `feedInjector.ts`, `cardCreator.ts`, `adFilter.ts`, `notifier.ts`.
+  - **Options UI (`src/pages/options/`)**: Svelte 5 declarative UI layer using runes (`$state`, `$derived`, `$effect`), store `stores/settings.svelte.ts`, components (`PresetSelectInput.svelte`, `SyncStatusBar.svelte`, `DisplayModeSection.svelte`, etc.).
+  - **Shared Contracts (`src/shared/`)**: `types.ts` (canonical interfaces), `schemas.ts` (Valibot runtime validation), `storage.ts` (typed chrome.storage wrappers), `bridge.ts` (DOM/postMessage channels), `pageRouter.ts` (route resolution), `logger.ts`, `logFormatter.ts`.
 
 ---
 
@@ -104,7 +100,7 @@ Rules are split into two tiers with different enforcement weight:
 
 ### Third-Party Library Integration
 
-When modifying or creating wrappers for external libraries (e.g. `youtubei.js`), read the [library-integration skill](./dev-data/.agents/skills/library-integration/SKILL.md) first. It contains detailed rules distilled from real defects.
+When modifying or creating wrappers for external libraries (e.g. `youtubei.js`), review project ADRs and relevant tests first. Avoid unnecessary monkey-patching and use project-standard error handling and type-guards.
 
 ---
 
@@ -135,7 +131,7 @@ yarn verify
 ```
 
 This script executes:
-1. Typecheck: `yarn typecheck` (`tsc --noEmit`)
+1. Typecheck: `yarn typecheck` (`svelte-check --tsconfig ./tsconfig.json && tsc --noEmit`)
 2. Dead code & dependency check: `yarn knip` (`knip`)
 3. Unit tests: `yarn test` (`vitest run`)
 
@@ -144,17 +140,14 @@ This script executes:
 > - **DO NOT run `yarn verify` or `yarn build` for CSS/styling-only edits, minor markup text adjustments, or simple CSS variable tweaks.** The user is actively running `yarn dev` in the background for instant visual feedback.
 > - **DO NOT run `yarn build` / `yarn build:all` after routine edits.** Build commands are reserved exclusively for verifying production packaging, bundler output, `manifest.json` alterations, or when explicitly asked.
 
-### 4.2 Development & Build Commands
+### 4.2 Useful Commands for AI Agents
 
 | Command | Action | When to use |
 | --- | --- | --- |
-| `yarn typecheck` | Validates TypeScript types without emitting code. | Quick typecheck after TS edits. |
+| `yarn verify` | Executes typecheck (`svelte-check` + `tsc`), knip, and unit tests. | Required after substantive TypeScript logic, type, or schema edits. |
+| `yarn typecheck` | Validates Svelte and TypeScript types without running tests. | Fast typecheck during development. |
 | `yarn test` | Runs all Vitest unit test suites once. | Verifying business logic / unit tests. |
-| `yarn test:watch` | Runs Vitest in watch mode for active TDD. | Interactive TDD. |
-| `yarn verify` | Executes typechecking followed by full unit test suite. | End-to-end check after TS logic changes. |
-| `yarn build:chrome` | Builds the Chrome extension output to `dist_chrome/`. | Production packaging check. |
-| `yarn build:firefox` | Builds the Firefox extension output to `dist_firefox/`. | Production packaging check. |
-| `yarn build:all` | Builds both Chrome and Firefox extensions. | Only on manifest/vite config changes or on request. |
+| `yarn build:all` | Compiles production extensions for Chrome and Firefox. | Verifying bundler output or packaging on request. |
 
 ---
 
@@ -170,7 +163,7 @@ This script executes:
 ### 5.2 Test Organization
 
 - Unit test files live right next to the source files they test (`foo.ts` → `foo.test.ts`).
-- Mock fixtures and sanitized sample payloads live in test fixtures; raw captures live in git-ignored `dev-data/raw-captures/`.
+- Mock fixtures and sanitized sample payloads live in test fixtures.
 
 ---
 
