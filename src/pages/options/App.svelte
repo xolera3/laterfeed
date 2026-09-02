@@ -7,6 +7,7 @@
   import FiltersSection from './components/FiltersSection.svelte';
   import AdvancedSection from './components/AdvancedSection.svelte';
   import DiagnosticsSection from './components/DiagnosticsSection.svelte';
+  import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
   import AlertCircleIcon from './icons/AlertCircleIcon.svelte';
   import VideoCardIcon from './icons/VideoCardIcon.svelte';
@@ -14,9 +15,6 @@
 
   const store = new SettingsStore();
   setSettingsContext(store);
-
-  const manifestVersion = chrome.runtime?.getManifest?.()?.version;
-  const footerVersion = manifestVersion ? `v${manifestVersion}` : '';
 
   onMount(() => {
     void store.loadAll();
@@ -74,9 +72,7 @@
 
   <Toast />
 
-  <footer>
-    <p>Watch Later Feed for YouTube™ <span id="footer-version" class="footer-version">{footerVersion}</span></p>
-  </footer>
+  <AppFooter />
 </div>
 
 <style>
@@ -150,17 +146,5 @@
     font-size: 12.5px;
     color: var(--text-muted);
     line-height: 1.4;
-}
-
-footer {
-    text-align: center;
-    font-size: 12px;
-    color: var(--text-muted);
-    padding: 16px 0;
-}
-
-.footer-version {
-    font-weight: 500;
-    opacity: 0.8;
 }
 </style>

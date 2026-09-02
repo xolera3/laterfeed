@@ -51,3 +51,9 @@ export const DISPLAY_MODE_CARDS: readonly DisplayModeCard[] = [
   { mode: 'full-feed', label: 'Full Feed', desc: 'Replace the entire feed with your videos' },
 ] as const;
 
+export const GITHUB_REPO_URL = 'https://github.com/xolera3/yt-watchlater';
+export const GITHUB_ISSUES_URL = 'https://github.com/xolera3/yt-watchlater/issues';
+// TODO: Replace 'placeholder-id' with actual extension store IDs before public release
+export const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/placeholder-id';
+export const FIREFOX_STORE_URL = 'https://addons.mozilla.org/firefox/addon/placeholder-id/';
+
