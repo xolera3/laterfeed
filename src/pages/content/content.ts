@@ -83,8 +83,10 @@ let pendingBridgePayload: BridgePayload | null = null;
 let mainWorldReady = false;
 
 document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
+  logger.debug('[Bridge] MAIN_WORLD_READY_EVENT received in isolated world.');
   mainWorldReady = true;
   if (pendingBridgePayload) {
+    logger.debug('[Bridge] Flushing pending bridge payload via postMessage.');
     dispatchDataViaPostMessage(pendingBridgePayload);
     pendingBridgePayload = null;
   }
@@ -123,10 +125,15 @@ async function dispatchBridgeData(): Promise<void> {
     }
     lastKnownCacheStatus = cacheStatus;
 
-    if (document.documentElement.dataset.ytwlMainReady === 'true' || mainWorldReady) {
+    // TODO(debug): Re-evaluate this diagnostic logging once the root cause of 
+    // the bridge timeout is confirmed (DOM wiping vs MV3 proxying).
+    const isDatasetReady = document.documentElement.dataset.ytwlMainReady === 'true';
+    if (isDatasetReady || mainWorldReady) {
+      logger.debug(`[Bridge] Dispatching payload immediately. datasetReady=${isDatasetReady}, mainWorldReady=${mainWorldReady}`);
       mainWorldReady = true;
       dispatchDataViaPostMessage(payload);
     } else {
+      logger.debug(`[Bridge] mainWorld not ready. Queueing payload... dataset:`, JSON.stringify(document.documentElement.dataset));
       pendingBridgePayload = payload;
     }
 

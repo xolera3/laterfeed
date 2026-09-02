@@ -18,16 +18,39 @@ function isValidBridgePayload(data: unknown): data is BridgePayload {
   return Array.isArray(payload.videos);
 }
 
+/**
+ * WHY postMessage instead of CustomEvent (emit/on)?
+ * The BRIDGE_DATA_EVENT passes an array of videos, which can contain thousands of items.
+ * postMessage allows the browser to use the native Structured Clone algorithm, transferring 
+ * large objects without blocking the main thread. JSON.stringify (used in CustomEvent) 
+ * on such an array would create unnecessary overhead and micro-freezes (jank) during page load.
+ */
 export function dispatchDataViaPostMessage(payload: BridgePayload): void {
   window.postMessage({ type: BRIDGE_DATA_EVENT, payload }, window.location.origin);
 }
 
 export function listenForDataViaPostMessage(callback: (p: BridgePayload) => void): void {
   window.addEventListener('message', (event) => {
-    if (event.source !== window) return;
-    if (event.origin !== window.location.origin) return;
+    // TODO(debug): Re-evaluate this diagnostic logging. Added to trace intermittent 
+    // "Bridge data not received" timeouts caused either by MV3 event.source proxying 
+    // or YouTube Kevlar wiping DOM dataset flags during SPA hydration.
+    if (event.source !== window) {
+      if (event.data?.type === BRIDGE_DATA_EVENT) {
+        logger.warn(`[Bridge] Dropped BRIDGE_DATA_EVENT: event.source !== window. Source:`, event.source);
+      }
+      return;
+    }
+    if (event.origin !== window.location.origin) {
+      if (event.data?.type === BRIDGE_DATA_EVENT) {
+        logger.warn(`[Bridge] Dropped BRIDGE_DATA_EVENT: origin mismatch. Expected ${window.location.origin}, got ${event.origin}`);
+      }
+      return;
+    }
     if (event.data?.type !== BRIDGE_DATA_EVENT) return;
-    if (!isValidBridgePayload(event.data.payload)) return;
+    if (!isValidBridgePayload(event.data.payload)) {
+      logger.warn(`[Bridge] Dropped BRIDGE_DATA_EVENT: invalid payload`, event.data.payload);
+      return;
+    }
     callback(event.data.payload);
   });
 }

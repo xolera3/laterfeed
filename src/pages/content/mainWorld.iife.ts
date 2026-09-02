@@ -223,7 +223,7 @@ function deferUntilBridgeData(): Promise<void> {
       bridgeDataResolve = resolve;
       setTimeout(() => {
         if (bridgeDataResolve) {
-          logAndBridge('warn', `Bridge data not received within ${BRIDGE_WAIT_TIMEOUT_MS}ms; proceeding with unpatched feed.`);
+          logAndBridge('warn', `Bridge data not received within ${BRIDGE_WAIT_TIMEOUT_MS}ms; proceeding with unpatched feed. Dataset state: ${document.documentElement.dataset.ytwlMainReady}`);
           bridgeDataResolve = null;
           resolve();
         }
@@ -303,6 +303,7 @@ listenForDataViaPostMessage((parsed) => {
 
 // Signal to content.ts that we are ready to receive data via postMessage
 document.documentElement.dataset.ytwlMainReady = "true";
+logger.debug('[Bridge] Set dataset.ytwlMainReady = "true" and dispatched MAIN_WORLD_READY_EVENT');
 document.dispatchEvent(new CustomEvent(MAIN_WORLD_READY_EVENT));
 
 // ---------------------------------------------------------------------------
