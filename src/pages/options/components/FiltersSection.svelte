@@ -10,13 +10,13 @@
   function handleFilterAdsChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
     store.updateSetting('filterAds', checked);
-    store.save();
+    void store.save();
   }
 
   function handleFilterWatchedChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
     store.updateSetting('filterWatched', checked);
-    store.save();
+    void store.save();
   }
 
   function handleThresholdInput(e: Event) {
@@ -28,7 +28,7 @@
     const clamped = clampWatchedThreshold(val);
     store.updateSetting('filterWatchedThreshold', clamped);
     draggingThreshold = null;
-    store.save();
+    void store.save();
   }
 </script>
 

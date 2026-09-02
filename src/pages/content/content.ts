@@ -176,7 +176,9 @@ function listenForSessionInfo(): void {
 
 function listenForLogs(): void {
   on<LogEntry>(LOG_EVENT, (payload) => {
-    chrome.runtime.sendMessage({ type: 'APPEND_LOG', payload });
+    chrome.runtime.sendMessage({ type: 'APPEND_LOG', payload }).catch((err) => {
+      logger.debug('Failed to forward log event to background', err);
+    });
   });
 }
 
@@ -207,9 +209,7 @@ function initStorageBridgeSync(): void {
     if (areaName !== 'local') return;
 
     if (changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
-      dispatchBridgeData().catch((err) =>
-        logger.error('Failed to sync bridge after storage change:', err),
-      );
+      void dispatchBridgeData();
     }
   });
 }
@@ -237,4 +237,4 @@ listenForExperiments();
 initStorageBridgeSync();
 initOpportunisticSync();
 listenForDiagnosticsRequest();
-dispatchBridgeData();
+void dispatchBridgeData();

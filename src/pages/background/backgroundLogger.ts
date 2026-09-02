@@ -21,7 +21,7 @@ class BackgroundLogger {
       const entry = error !== undefined
         ? createLogEntry(context, level, `${message} -`, error)
         : createLogEntry(context, level, message);
-      appendSyncLog(entry);
+      void appendSyncLog(entry);
     }
   }
 

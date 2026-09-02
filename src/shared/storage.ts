@@ -2,7 +2,7 @@
 
 import type { AppSettings, CachedVideo, SessionInfo, StorageSchema, LogEntry, SyncMeta, SyncProgress } from './types';
 import * as v from 'valibot';
-import { AppSettingsSchema, SessionInfoSchema, DEFAULT_SETTINGS } from './schemas';
+import { SessionInfoSchema, DEFAULT_SETTINGS } from './schemas';
 import { logger } from './logger';
 
 type StorageResult = Partial<StorageSchema>;

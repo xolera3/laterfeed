@@ -120,7 +120,7 @@ export class SettingsStore {
         clearTimeout(this.syncStatusResetTimeout);
       }
       this.syncStatusResetTimeout = setTimeout(() => {
-        this.resetSyncStatus();
+        void this.resetSyncStatus();
       }, SYNC_SUCCESS_RESET_DELAY_MS);
     });
   }

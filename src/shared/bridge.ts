@@ -40,7 +40,7 @@ export function emit<T>(eventName: string, payload: T): void {
 
 export function on<T>(
   eventName: string,
-  callback: (payload: T) => void,
+  callback: (payload: T) => void | Promise<void>,
   options?: AddEventListenerOptions
 ): void {
   document.addEventListener(eventName, (event: Event) => {
@@ -48,7 +48,12 @@ export function on<T>(
     if (customEvent.detail) {
       try {
         const payload = JSON.parse(customEvent.detail) as T;
-        callback(payload);
+        const result = callback(payload);
+        if (result instanceof Promise) {
+          result.catch((err) => {
+            logger.error(`Unhandled error in event ${eventName}:`, err);
+          });
+        }
       } catch (err) {
         logger.error(`Failed to parse event ${eventName}:`, err);
       }

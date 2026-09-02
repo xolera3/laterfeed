@@ -151,9 +151,9 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     loadExperimentFlags(),
     getTabDiagnostics(),
     getStorageUsage(),
-    chrome.alarms?.getAll?.().catch(() => []) || Promise.resolve([]),
+    chrome.alarms?.getAll?.().catch(() => []) ?? Promise.resolve([]),
     hasAuthCookies(),
-    chrome.storage.session?.get('syncProgress').catch(() => ({} as Record<string, unknown>)) || Promise.resolve({} as Record<string, unknown>),
+    chrome.storage.session?.get('syncProgress').catch(() => ({} as Record<string, unknown>)) ?? Promise.resolve({} as Record<string, unknown>),
     chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY).catch(() => ({} as Record<string, unknown>)),
   ]);
 

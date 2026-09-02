@@ -1,20 +1,26 @@
 <script lang="ts">
   import { getSettingsContext } from '../stores/settings.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
+  import { logger } from '../../../shared/logger';
 
   const store = getSettingsContext();
 
   function handleMasterSwitchChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
     store.updateSetting('enabled', checked);
-    store.save();
+    void store.save();
   }
 
   function openInTab() {
     if (chrome.runtime?.openOptionsPage) {
-      chrome.runtime.openOptionsPage();
+      chrome.runtime.openOptionsPage().catch((err) => {
+        logger.warn('Failed to open options page, falling back to tab', err);
+        chrome.tabs?.create({ url: chrome.runtime.getURL('src/pages/options/index.html') })
+          .catch((tabErr) => logger.error('Failed to open options in new tab', tabErr));
+      });
     } else if (chrome.tabs?.create) {
-      chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/options/index.html') });
+      chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/options/index.html') })
+        .catch((err) => logger.error('Failed to open options in new tab', err));
     } else {
       window.open(chrome.runtime.getURL('src/pages/options/index.html'));
     }

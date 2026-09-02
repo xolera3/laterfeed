@@ -22,22 +22,22 @@
     localPlaylistId = finalVal === 'WL' ? '' : finalVal;
     
     store.updateSetting('playlistId', finalVal);
-    store.save();
+    void store.save();
   }
 
   function handleSyncIntervalChange(val: string) {
     store.updateSetting('syncInterval', val);
-    store.save();
+    void store.save();
   }
 
   function handleMaxVideosChange(val: number) {
     store.updateSetting('maxVideos', val);
-    store.save();
+    void store.save();
   }
 
   function handleFullSyncIntervalChange(val: string) {
     store.updateSetting('fullSyncInterval', val);
-    store.save();
+    void store.save();
   }
 </script>
 

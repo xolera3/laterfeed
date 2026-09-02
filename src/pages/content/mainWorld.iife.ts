@@ -181,10 +181,15 @@ function hookPageDataFetched(ytdApp: YtdAppElement): void {
     }
 
     // Cold-load deferral: hold the call until bridgeData arrives or timeout expires.
-    deferUntilBridgeData().then(() => {
-      applyFeedModification(detail);
-      original.call(this, evt, detail);
-    });
+    deferUntilBridgeData()
+      .then(() => {
+        applyFeedModification(detail);
+        original.call(this, evt, detail);
+      })
+      .catch((err) => {
+        logger.error('Deferral gate encountered an error:', err);
+        original.call(this, evt, detail);
+      });
   };
 }
 

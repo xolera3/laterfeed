@@ -96,9 +96,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
     // Passthrough for remote logs from mainWorld — internal contract, no external validation needed.
     const entry = message.payload as LogEntry;
     if (entry.level === 'warn' || entry.level === 'error') {
-      appendSyncLog(entry).catch((err) =>
-        bgLogger.error('Sync', 'Failed to append remote sync log', err),
-      );
+      void appendSyncLog(entry);
     }
     sendResponse({ ok: true });
     return false;
@@ -114,7 +112,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
   if (changes.settings) {
     bgLogger.info('Alarms', 'Settings updated, rescheduling alarms.');
-    setupAlarms({ immediateQuick: true });
+    void setupAlarms({ immediateQuick: true });
   }
 });
 
@@ -125,5 +123,5 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  setupAlarms({ immediateQuick: true });
+  void setupAlarms({ immediateQuick: true });
 });

@@ -19,7 +19,7 @@
   const footerVersion = manifestVersion ? `v${manifestVersion}` : '';
 
   onMount(() => {
-    store.loadAll();
+    void store.loadAll();
     store.setupStorageListeners();
 
     return () => {

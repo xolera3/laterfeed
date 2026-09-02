@@ -11,13 +11,13 @@
 
   function handleModeSelect(mode: DisplayMode) {
     store.updateSetting('displayMode', mode);
-    store.save();
+    void store.save();
   }
 
   function handleShuffleChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
     store.updateSetting('videoOrder', checked ? 'shuffle' : 'default');
-    store.save();
+    void store.save();
   }
 </script>
 
