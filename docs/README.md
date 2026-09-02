@@ -21,3 +21,11 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | [`decisions.md`](./decisions.md) | Architecture Decision Records (ADRs) tracking foundational technical choices (e.g. grid calculation strategy). |
 | [`tech-debt.md`](./tech-debt.md) | Registry of deferred refactoring tasks, optimizations, and technical debt items. |
 | [`backlog-notes.md`](./backlog-notes.md) | Rationale for scope boundaries, consciously omitted features, and protocol discovery notes. |
+
+---
+
+### 3. Development & Diagnostics
+
+| Document | Description |
+| --- | --- |
+| [`event-debugger.md`](./event-debugger.md) | Usage guide for `eventDebugger.ts`, DevTools console commands (`window.__ytDebug`), and YouTube DOM event monitoring. |

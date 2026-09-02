@@ -217,4 +217,82 @@ describe('eventDebugger', () => {
       debugSpy.mockRestore();
     });
   });
+
+  describe('state persistence', () => {
+    it('saves state to localStorage when enable, disable, and configure are called', () => {
+      localStorage.clear();
+      const target = new EventTarget();
+      const controller = initYtEventDebugger({ target, storageKey: 'test_yt_debug' });
+
+      controller.enable('navigate', ['noisy-action']);
+      expect(localStorage.getItem('test_yt_debug')).toBeTruthy();
+
+      const saved = JSON.parse(localStorage.getItem('test_yt_debug')!);
+      expect(saved.enabled).toBe(true);
+      expect(saved.filter).toBe('navigate');
+      expect(saved.exclude).toEqual(['noisy-action']);
+
+      controller.disable();
+      const disabledSaved = JSON.parse(localStorage.getItem('test_yt_debug')!);
+      expect(disabledSaved.enabled).toBe(false);
+
+      controller.configure({ logObject: false });
+      const configuredSaved = JSON.parse(localStorage.getItem('test_yt_debug')!);
+      expect(configuredSaved.logObject).toBe(false);
+
+      controller.destroy();
+    });
+
+    it('restores enabled state and filters upon new initialization (simulating page reload)', () => {
+      localStorage.clear();
+      const target1 = new EventTarget();
+      const controller1 = initYtEventDebugger({ target: target1, storageKey: 'test_yt_debug' });
+
+      controller1.enable(/continuation/i, ['exclude-me']);
+      controller1.logObject = false;
+
+      // Simulate page reload: new instance created, reading the same storageKey
+      const target2 = new EventTarget();
+      const controller2 = initYtEventDebugger({ target: target2, storageKey: 'test_yt_debug' });
+
+      expect(controller2.enabled).toBe(true);
+      expect(controller2.filter).toBeInstanceOf(RegExp);
+      expect((controller2.filter as RegExp).source).toBe('continuation');
+      expect((controller2.filter as RegExp).flags).toBe('i');
+      expect(controller2.exclude).toEqual(['exclude-me']);
+      expect(controller2.logObject).toBe(false);
+
+      controller2.destroy();
+    });
+
+    it('clears storage when clearStorage is called without destroying listeners', () => {
+      localStorage.clear();
+      const target = new EventTarget();
+      const controller = initYtEventDebugger({ target, storageKey: 'test_yt_debug' });
+
+      controller.enable('test');
+      expect(localStorage.getItem('test_yt_debug')).toBeTruthy();
+
+      controller.clearStorage();
+      expect(localStorage.getItem('test_yt_debug')).toBeNull();
+      expect(controller.enabled).toBe(true);
+
+      controller.destroy();
+    });
+
+    it('does not persist when persist option is set to false', () => {
+      localStorage.clear();
+      const target = new EventTarget();
+      const controller = initYtEventDebugger({
+        target,
+        persist: false,
+        storageKey: 'test_yt_debug_disabled',
+      });
+
+      controller.enable('test');
+      expect(localStorage.getItem('test_yt_debug_disabled')).toBeNull();
+
+      controller.destroy();
+    });
+  });
 });

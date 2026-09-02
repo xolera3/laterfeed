@@ -25,6 +25,10 @@ export interface YtEventDebuggerOptions {
   eventTypes?: string[];
   /** Target element to attach listeners to (defaults to window). */
   target?: EventTarget;
+  /** Whether to persist state in localStorage across page reloads (default: true). */
+  persist?: boolean;
+  /** Storage key used for persisting state in localStorage (default: 'yt_debug_config'). */
+  storageKey?: string;
 }
 
 export interface YtEventDebuggerController {
@@ -37,6 +41,7 @@ export interface YtEventDebuggerController {
   disable(): void;
   configure(options: Partial<YtEventDebuggerOptions>): void;
   status(): void;
+  clearStorage(): void;
   destroy(): void;
 }
 
@@ -144,23 +149,125 @@ export function isEventMatchingFilter(
   return matchesPattern(eventName, evt, filter);
 }
 
+const YT_DEBUG_STORAGE_KEY = 'yt_debug_config';
+
+type SerializedPattern = string | string[] | { __isRegex: true; source: string; flags: string };
+
+function serializePattern(
+  pattern: string | string[] | RegExp | EventFilterPredicate | undefined
+): SerializedPattern | null | undefined {
+  if (pattern === undefined || typeof pattern === 'function') {
+    return null;
+  }
+  if (pattern instanceof RegExp) {
+    return { __isRegex: true, source: pattern.source, flags: pattern.flags };
+  }
+  return pattern;
+}
+
+function deserializePattern(raw: unknown): string | string[] | RegExp | undefined {
+  if (typeof raw === 'string' || Array.isArray(raw)) {
+    return raw;
+  }
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    '__isRegex' in raw &&
+    (raw as { __isRegex: unknown }).__isRegex === true &&
+    'source' in raw &&
+    typeof (raw as { source: unknown }).source === 'string'
+  ) {
+    const regObj = raw as { source: string; flags?: unknown };
+    const flags = typeof regObj.flags === 'string' ? regObj.flags : '';
+    try {
+      return new RegExp(regObj.source, flags);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function loadPersistedOptions(storageKey: string): Partial<YtEventDebuggerOptions> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+
+    const options: Partial<YtEventDebuggerOptions> = {};
+    if (typeof parsed.enabled === 'boolean') options.enabled = parsed.enabled;
+    if (typeof parsed.logObject === 'boolean') options.logObject = parsed.logObject;
+    if (Array.isArray(parsed.eventTypes) && parsed.eventTypes.every((e: unknown) => typeof e === 'string')) {
+      options.eventTypes = parsed.eventTypes;
+    }
+    if ('filter' in parsed) {
+      options.filter = deserializePattern(parsed.filter);
+    }
+    if ('exclude' in parsed) {
+      options.exclude = deserializePattern(parsed.exclude);
+    }
+
+    return options;
+  } catch {
+    return {};
+  }
+}
+
+function savePersistedOptions(
+  storageKey: string,
+  config: {
+    enabled: boolean;
+    filter?: string | string[] | RegExp | EventFilterPredicate;
+    exclude?: string | string[] | RegExp | EventFilterPredicate;
+    logObject: boolean;
+    eventTypes: string[];
+  }
+): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const data: Record<string, unknown> = {
+      enabled: config.enabled,
+      logObject: config.logObject,
+      eventTypes: config.eventTypes,
+      filter: serializePattern(config.filter),
+      exclude: serializePattern(config.exclude),
+    };
+    localStorage.setItem(storageKey, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota or security errors gracefully
+  }
+}
+
 /**
  * Attaches capture-phase event listeners and exposes a dynamic controller to window.__ytDebug.
  */
 export function initYtEventDebugger(
   initialOptions: YtEventDebuggerOptions = DEFAULT_DEBUGGER_OPTIONS
 ): YtEventDebuggerController {
-  const config: Required<Pick<YtEventDebuggerOptions, 'enabled' | 'logObject' | 'eventTypes'>> & {
+  const persist = initialOptions.persist ?? true;
+  const storageKey = initialOptions.storageKey ?? YT_DEBUG_STORAGE_KEY;
+  const saved = persist ? loadPersistedOptions(storageKey) : {};
+
+  const config: Required<Pick<YtEventDebuggerOptions, 'enabled' | 'logObject' | 'eventTypes' | 'persist' | 'storageKey'>> & {
     filter?: string | string[] | RegExp | EventFilterPredicate;
     exclude?: string | string[] | RegExp | EventFilterPredicate;
     target?: EventTarget;
   } = {
-    enabled: initialOptions.enabled ?? DEFAULT_DEBUGGER_OPTIONS.enabled ?? false,
-    filter: initialOptions.filter ?? DEFAULT_DEBUGGER_OPTIONS.filter ?? '',
-    exclude: initialOptions.exclude ?? DEFAULT_DEBUGGER_OPTIONS.exclude,
-    logObject: initialOptions.logObject ?? DEFAULT_DEBUGGER_OPTIONS.logObject ?? true,
-    eventTypes: initialOptions.eventTypes ?? DEFAULT_DEBUGGER_OPTIONS.eventTypes ?? DEFAULT_EVENT_TYPES,
+    persist,
+    storageKey,
+    enabled: saved.enabled ?? initialOptions.enabled ?? DEFAULT_DEBUGGER_OPTIONS.enabled ?? false,
+    filter: saved.filter !== undefined ? saved.filter : (initialOptions.filter ?? DEFAULT_DEBUGGER_OPTIONS.filter ?? ''),
+    exclude: saved.exclude !== undefined ? saved.exclude : (initialOptions.exclude ?? DEFAULT_DEBUGGER_OPTIONS.exclude),
+    logObject: saved.logObject ?? initialOptions.logObject ?? DEFAULT_DEBUGGER_OPTIONS.logObject ?? true,
+    eventTypes: saved.eventTypes ?? initialOptions.eventTypes ?? DEFAULT_DEBUGGER_OPTIONS.eventTypes ?? DEFAULT_EVENT_TYPES,
     target: initialOptions.target ?? (typeof window !== 'undefined' ? window : undefined),
+  };
+
+  const persistState = () => {
+    if (!config.persist) return;
+    savePersistedOptions(config.storageKey, config);
   };
 
   const handlers = new Map<string, EventListener>();
@@ -206,33 +313,48 @@ export function initYtEventDebugger(
 
   const controller: YtEventDebuggerController = {
     get enabled() { return config.enabled; },
-    set enabled(val: boolean) { config.enabled = val; },
+    set enabled(val: boolean) {
+      config.enabled = val;
+      persistState();
+    },
 
     get filter() { return config.filter; },
-    set filter(val: string | string[] | RegExp | EventFilterPredicate | undefined) { config.filter = val; },
+    set filter(val: string | string[] | RegExp | EventFilterPredicate | undefined) {
+      config.filter = val;
+      persistState();
+    },
 
     get exclude() { return config.exclude; },
-    set exclude(val: string | string[] | RegExp | EventFilterPredicate | undefined) { config.exclude = val; },
+    set exclude(val: string | string[] | RegExp | EventFilterPredicate | undefined) {
+      config.exclude = val;
+      persistState();
+    },
 
     get logObject() { return config.logObject; },
-    set logObject(val: boolean) { config.logObject = val; },
+    set logObject(val: boolean) {
+      config.logObject = val;
+      persistState();
+    },
 
     get eventTypes() { return config.eventTypes; },
     set eventTypes(val: string[]) {
       config.eventTypes = val;
       detachListeners();
       attachListeners();
+      persistState();
     },
 
     enable(filter?: string | string[] | RegExp | EventFilterPredicate, exclude?: string | string[] | RegExp | EventFilterPredicate) {
       config.enabled = true;
       if (filter !== undefined) config.filter = filter;
       if (exclude !== undefined) config.exclude = exclude;
+      persistState();
       logger.log('[YT-DEBUG] Debugger enabled', { filter: config.filter, exclude: config.exclude, logObject: config.logObject });
     },
 
     disable() {
       config.enabled = false;
+      persistState();
       logger.log('[YT-DEBUG] Debugger disabled');
     },
 
@@ -241,7 +363,12 @@ export function initYtEventDebugger(
       if (options.filter !== undefined) config.filter = options.filter;
       if (options.exclude !== undefined) config.exclude = options.exclude;
       if (options.logObject !== undefined) config.logObject = options.logObject;
-      if (options.eventTypes !== undefined) this.eventTypes = options.eventTypes;
+      if (options.eventTypes !== undefined) {
+        config.eventTypes = options.eventTypes;
+        detachListeners();
+        attachListeners();
+      }
+      persistState();
     },
 
     status() {
@@ -251,11 +378,30 @@ export function initYtEventDebugger(
         exclude: config.exclude,
         logObject: config.logObject,
         eventTypes: config.eventTypes,
+        persisted: config.persist,
       });
+    },
+
+    clearStorage() {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.removeItem(config.storageKey);
+          logger.log('[YT-DEBUG] Persisted storage cleared');
+        } catch {
+          // ignore
+        }
+      }
     },
 
     destroy() {
       detachListeners();
+      if (config.persist && typeof localStorage !== 'undefined') {
+        try {
+          localStorage.removeItem(config.storageKey);
+        } catch {
+          // ignore
+        }
+      }
       if (typeof window !== 'undefined' && window.__ytDebug === controller) {
         delete window.__ytDebug;
       }
