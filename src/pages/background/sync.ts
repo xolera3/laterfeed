@@ -16,6 +16,7 @@ import { fetchPlaylistPages } from './playlistFetcher';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import type { Innertube } from 'youtubei.js/web';
 
+// MWEB returns 20 items per page with high-quality thumbnails (unlike WEB which returns 100 with lower quality).
 const QUICK_SYNC_PAGE_SIZE = 20;
 const KEEPALIVE_INTERVAL_MS = 20_000;
 

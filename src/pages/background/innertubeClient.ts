@@ -103,6 +103,10 @@ function getRequestPath(input: RequestInfo | URL): string {
 /**
  * Creates an authenticated Innertube client for fetching Watch Later.
  *
+ * WHY MWEB over WEB: Desktop WEB returns 100 videos per page but with lower-quality
+ * thumbnails than required by the desktop homepage feed. MWEB returns 20 items per
+ * page but delivers high-resolution thumbnails, ensuring crisp feed card previews.
+ *
  * Auth flow: youtubei.js extracts SAPISID from the cookie string, computes
  * `Authorization: SAPISIDHASH <ts>_<sha1>`, and sets `X-Goog-Authuser` /
  * `X-Goog-PageId` headers internally. Session cookies reach YouTube via the
@@ -123,6 +127,7 @@ export async function createWatchLaterClient(
     retrieve_innertube_config: false,
     cache: innertubeCache,
     enable_session_cache: true,
+    // MWEB yields high-quality thumbnails (unlike WEB's 100 low-quality items).
     client_type: ClientType.MWEB,
     cookie: sapisidCookie,
     account_index: sessionInfo.sessionIndex,
