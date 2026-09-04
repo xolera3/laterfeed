@@ -45,7 +45,7 @@ let rawInitialData: unknown = null;
 let patchedInitialData: unknown = null;
 
 // Deferral gate state — used by hookPageDataFetched on cold load.
-const BRIDGE_WAIT_TIMEOUT_MS = 150;
+const BRIDGE_WAIT_TIMEOUT_MS = 100;
 let bridgeDataResolve: (() => void) | null = null;
 let bridgeDataPromise: Promise<void> | null = null;
 
@@ -73,8 +73,6 @@ function captureExperimentFlags() {
 // ---------------------------------------------------------------------------
 
 initSessionTracking();
-
-captureExperimentFlags();
 
 initYtEventDebugger({ enabled: Boolean(typeof __DEV__ !== 'undefined' ? __DEV__ : false) });
 
@@ -127,7 +125,6 @@ function setupInitialDataInterception(): void {
 
       if (existingValue !== undefined) {
         rawInitialData = existingValue;
-        delete win.ytInitialData;
       }
     }
 
@@ -154,24 +151,56 @@ setupInitialDataInterception();
 // Tier 2 & 3: ytd-app Hooks (onYtPageDataFetched + onYtActionBoundListener_)
 // ---------------------------------------------------------------------------
 
-const SYM_HOOKED = Symbol('ytdAppHooked');
+const SYM_TIER2_HOOKED = Symbol('ytwl.tier2');
+const SYM_TIER3_HOOKED = Symbol('ytwl.tier3');
+let experimentFlagsCaptured = false;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function safeAssignHook(target: any, method: string, wrapper: unknown, label: string): void {
+  try {
+    target[method] = wrapper;
+    if (target[method] !== wrapper) {
+      logAndBridge('warn', `${label}: ${method} intercepted by another extension`);
+    }
+  } catch (err) {
+    logAndBridge('error', `${label}: ${method} assignment failed (read-only)`, err);
+  }
+}
 
 function setupYtdAppHooks(ytdApp: YtdAppElement): void {
-  if (ytdApp[SYM_HOOKED]) return;
-  if (!ytdApp.onYtPageDataFetched) return;
+  if (!ytdApp[SYM_TIER2_HOOKED] && ytdApp.onYtPageDataFetched) {
+    hookPageDataFetched(ytdApp);
+    ytdApp[SYM_TIER2_HOOKED] = true;
+    logger.log('Tier 2: onYtPageDataFetched active');
+  }
 
-  hookPageDataFetched(ytdApp);
-  hookContinuationActions(ytdApp);
+  if (!ytdApp[SYM_TIER3_HOOKED] && ytdApp.onYtActionBoundListener_) {
+    hookContinuationActions(ytdApp);
+    ytdApp[SYM_TIER3_HOOKED] = true;
+    logger.log('Tier 3: onYtActionBoundListener_ active');
+  }
 
-  ytdApp[SYM_HOOKED] = true;
-  logger.log('ytd-app hooks installed');
+  if (!ytdApp[SYM_TIER2_HOOKED]) {
+    logAndBridge('warn', 'setupYtdAppHooks: onYtPageDataFetched not available');
+  }
+  if (!ytdApp[SYM_TIER3_HOOKED]) {
+    // onYtActionBoundListener_ is created in Polymer created() via .bind(this).
+    // It may not exist yet if created() hasn't fired. Don't log as error.
+    logger.debug('Tier 3: onYtActionBoundListener_ not yet available (will retry)');
+  }
+
+  // Capture experiment flags once ytd-app exists (config is guaranteed ready)
+  if (!experimentFlagsCaptured) {
+    captureExperimentFlags();
+    experimentFlagsCaptured = true;
+  }
 }
 
 /** Tier 2: Intercepts full-page data arrivals (cold load + SPA navigation). */
 function hookPageDataFetched(ytdApp: YtdAppElement): void {
   const original = ytdApp.onYtPageDataFetched!;
 
-  ytdApp.onYtPageDataFetched = function (evt: unknown, detail: PageDataDetail) {
+  const wrapper = function (this: YtdAppElement, evt: unknown, detail: PageDataDetail) {
     currentPage = resolvePageType(window.location.pathname);
 
     // Fast path: non-active pages or bridge data already available — zero delay.
@@ -191,6 +220,8 @@ function hookPageDataFetched(ytdApp: YtdAppElement): void {
         original.call(this, evt, detail);
       });
   };
+
+  safeAssignHook(ytdApp, 'onYtPageDataFetched', wrapper, 'Tier 2');
 }
 
 
@@ -267,7 +298,8 @@ function hookContinuationActions(ytdApp: YtdAppElement): void {
     return original.call(this, evt);
   };
 
-  ytdApp.onYtActionBoundListener_ = hooked.bind(ytdApp);
+  const bound = hooked.bind(ytdApp);
+  safeAssignHook(ytdApp, 'onYtActionBoundListener_', bound, 'Tier 3');
 }
 
 document.addEventListener('attached', () => {
