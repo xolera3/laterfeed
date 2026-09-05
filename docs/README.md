@@ -29,3 +29,4 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | Document | Description |
 | --- | --- |
 | [`event-debugger.md`](./event-debugger.md) | Usage guide for `eventDebugger.ts`, DevTools console commands (`window.__ytDebug`), and YouTube DOM event monitoring. |
+| [`experiment-debugger.md`](./experiment-debugger.md) | Usage guide for `experimentDebugger.ts`, DevTools console commands (`window.__ytExperiments`), presets (Canary/Wiz, Classic), and YouTube feature flag simulation. |

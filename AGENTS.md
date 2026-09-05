@@ -36,6 +36,7 @@ Specifications, architectural decisions, and project tracking logs are split acr
 | [`./docs/tech-debt.md`](./docs/tech-debt.md) | Technical debt registry and deferred refactoring tasks. |
 | [`./docs/backlog-notes.md`](./docs/backlog-notes.md) | Feature context log and scope boundary rationale. |
 | [`./docs/event-debugger.md`](./docs/event-debugger.md) | Guide for `eventDebugger.ts` and YouTube DOM event diagnostic controller. |
+| [`./docs/experiment-debugger.md`](./docs/experiment-debugger.md) | Guide for `experimentDebugger.ts`, `window.__ytExperiments`, and feature flag simulation. |
 
 ---
 

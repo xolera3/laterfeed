@@ -19,6 +19,7 @@ import type { ToastOptions } from '../../adapters/youtube/notifier';
 import { logger } from '../../shared/logger';
 import { initSessionTracking } from './dispatchSessionInfo';
 import { initYtEventDebugger } from './eventDebugger';
+import { initYtExperimentDebugger } from './experimentDebugger';
 import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
 
@@ -75,6 +76,10 @@ function captureExperimentFlags() {
 initSessionTracking();
 
 initYtEventDebugger({ enabled: Boolean(typeof __DEV__ !== 'undefined' ? __DEV__ : false) });
+
+if (__DEV__) {
+  initYtExperimentDebugger();
+}
 
 document.addEventListener('yt-navigate-finish', () => {
   currentPage = resolvePageType(window.location.pathname);

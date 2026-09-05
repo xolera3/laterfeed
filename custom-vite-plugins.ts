@@ -24,6 +24,7 @@ export function compileMainWorldPlugin(options: { isDev: boolean }): PluginOptio
         define: {
           __DEV__: JSON.stringify(options.isDev),
         },
+        treeShaking: true,
       });
       // Append newline to prevent single-line sourceMappingURL comments from swallowing Rollup's IIFE closing brackets
       fs.appendFileSync(tempPath, '\n');
