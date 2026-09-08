@@ -30,11 +30,7 @@ function errorToMessage(error: unknown): string {
 }
 
 function logSyncOutcome(trigger: string, syncType: SyncType, videoCount: number): void {
-  if (videoCount === 0) {
-    bgLogger.warn('Sync', `${trigger}: ${syncType} sync returned 0 videos — possible parse failure or empty playlist`);
-  } else {
-    bgLogger.info('Sync', `${trigger}: ${syncType} synced ${videoCount} videos`);
-  }
+  bgLogger.info('Sync', `${trigger}: ${syncType} synced ${videoCount} videos`);
 }
 
 /** Pure guard: returns a reason string if sync cannot proceed, null if it can. No side effects. */

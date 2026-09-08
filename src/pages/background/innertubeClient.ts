@@ -4,7 +4,8 @@ import { logger } from '../../shared/logger';
 import { InnertubeStorageCache } from './innertubeCache';
 
 const NETWORK_TIMEOUT_MS = 30_000;
-const MWEB_CLIENT_VERSION = '2.20260821.00.00';
+// TODO: update MWEB client version to a newer release if youtubei.js default is deprecated by YouTube
+// const MWEB_CLIENT_VERSION = '2.20260821.00.00';
 
 const SAPISID_COOKIE_CANDIDATES = [
   '__Secure-3PAPISID',
@@ -44,9 +45,10 @@ function applyInnertubeOverrides(): void {
   if (innertubeOverridesApplied) return;
   innertubeOverridesApplied = true;
   Log.setLevel(Log.Level.WARNING);
-  // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
-  // but does not provide a public per-client version configuration API.
-  (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = MWEB_CLIENT_VERSION;
+  // TODO: update MWEB client version to a newer release if required by YouTube API changes.
+  // // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
+  // // but does not provide a public per-client version configuration API.
+  // (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = MWEB_CLIENT_VERSION;
 }
 
 const innertubeCache = new InnertubeStorageCache();
