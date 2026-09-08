@@ -1,6 +1,19 @@
-/** Runs project-wide contract checks from pre-commit without appending filenames to tsc. */
-
+/**
+ * Runs contract checks and tests on staged files before commit.
+ * - eslint and vitest run only on staged files for fast feedback.
+ * - *.ts triggers canonical `yarn typecheck` (tsc --noEmit, ~3.5s).
+ * - *.svelte triggers `yarn check:svelte` (svelte-check, ~6.5s).
+ */
 module.exports = {
-  '*.{ts,tsx}': () => ['yarn typecheck', 'yarn lint', 'yarn knip', 'yarn test'],
+  '*.ts': [
+    'eslint --max-warnings 0',
+    'vitest related --run --passWithNoTests',
+    () => 'yarn typecheck',
+  ],
+  '*.svelte': [
+    'eslint --max-warnings 0',
+    'vitest related --run --passWithNoTests',
+    () => 'yarn check:svelte',
+  ],
 };
 

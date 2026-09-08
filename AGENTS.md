@@ -124,32 +124,31 @@ Watch for these patterns and refactor them immediately:
 
 ## 4. Workflow & Verification Instructions
 
-### 4.1 Verification Protocol
+### 4.1 Tiered Verification Protocol
 
-Run the verification suite **only when necessary** (after substantive TypeScript logic changes, refactorings, API/schema edits, or completing functional features):
+Match verification strictly to the blast radius of changes. **Do NOT default to `yarn verify` for local edits.**
 
-```bash
-yarn verify
-```
-
-This script executes:
-1. Typecheck: `yarn typecheck` (`svelte-check --tsconfig ./tsconfig.json && tsc --noEmit`)
-2. Dead code & dependency check: `yarn knip` (`knip`)
-3. Unit tests: `yarn test` (`vitest run`)
+| Scope of Change | Command(s) to Run | Expected Duration |
+| --- | --- | --- |
+| **Local TS module** | `yarn test <path/to/file.test.ts>`<br>`yarn typecheck` (only if types changed) | ~1–3s |
+| **Svelte UI (`.svelte`)** | `yarn check:svelte`<br>`yarn test <path/to/file.test.ts>` (if test exists) | ~6s |
+| **Cross-cutting / Final** | `yarn verify` | ~19s |
+| **Docs / CSS / comments** | *None* (skip all checks) | 0s |
 
 > [!IMPORTANT]
-> **Pragmatic Verification & Build Rules for AI Agents:**
-> - **DO NOT run `yarn verify` or `yarn build` for CSS/styling-only edits, minor markup text adjustments, or simple CSS variable tweaks.** The user is actively running `yarn dev` in the background for instant visual feedback.
-> - **DO NOT run `yarn build` / `yarn build:all` after routine edits.** Build commands are reserved exclusively for verifying production packaging, bundler output, `manifest.json` alterations, or when explicitly asked.
+> - **Cross-cutting (requires `yarn verify`)**: changes to `src/shared/` (`types.ts`, `schemas.ts`, `storage.ts`), multi-module refactors, dependencies, or completing full multi-step tasks.
+> - **Local changes**: NEVER run `yarn verify`. Run targeted test (`yarn test <file.test.ts>`) and/or `yarn typecheck`.
+> - **DO NOT run `yarn build` / `yarn build:all`** after routine edits; packaging verification only when explicitly asked.
 
 ### 4.2 Useful Commands for AI Agents
 
 | Command | Action | When to use |
 | --- | --- | --- |
-| `yarn verify` | Executes typecheck (`svelte-check` + `tsc`), knip, and unit tests. | Required after substantive TypeScript logic, type, or schema edits. |
-| `yarn typecheck` | Validates Svelte and TypeScript types without running tests. | Fast typecheck during development. |
-| `yarn test` | Runs all Vitest unit test suites once. | Verifying business logic / unit tests. |
-| `yarn build:all` | Compiles production extensions for Chrome and Firefox. | Verifying bundler output or packaging on request. |
+| `yarn test <path>` | Runs targeted Vitest suite (<1s). | Verifying local module changes. |
+| `yarn typecheck` | Fast canonical TypeScript check (`tsc --noEmit`, ~3.5s). | Verifying TS types across codebase. |
+| `yarn check:svelte` | Validates Svelte component types/templates (`svelte-check`). | Verifying Svelte UI components. |
+| `yarn verify` | Executes `tsc` + `svelte-check` + `knip` + `vitest`. | Tier 3 cross-cutting edits / final feature handoff. |
+| `yarn build:all` | Compiles extensions for Chrome & Firefox. | Verifying bundler output on request. |
 
 ---
 
@@ -184,7 +183,7 @@ A task is NOT complete until ALL of the following are true:
 
 1. **All instances fixed**: Searched the codebase for the same pattern/issue; all occurrences addressed — not just the one described in the task.
 2. **Types consistent**: Any type/interface/schema changes propagated to all usages.
-3. **Tests pass**: `yarn verify` succeeds when TypeScript logic, types, or schemas have been modified (skip for pure CSS/markup text tweaks).
+3. **Tests pass**: Targeted checks pass per §4.1 Tiered Verification Protocol. Run `yarn verify` ONLY for cross-cutting edits (Tier 3) or final feature completion.
 4. **Tests updated**: If behavior changed, relevant tests updated or added.
 5. **Docs current**: If architecture/storage/messages changed, `docs/` updated.
 6. **No orphaned code**: No dead imports, unused variables, or dangling references.
