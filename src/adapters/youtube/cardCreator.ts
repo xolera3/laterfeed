@@ -1,5 +1,9 @@
 import type { CachedVideo, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
 
+/** Fallback thumbnail dimensions matching native YouTube LockupView 16:9 ratio */
+const DEFAULT_THUMBNAIL_WIDTH = 686;
+const DEFAULT_THUMBNAIL_HEIGHT = 386;
+
 /** Telemetry Root Visual Element ID for video player (`/watch?v=...`) */
 const ROOT_VE_WATCH = 3832;
 
@@ -35,13 +39,30 @@ const LIST_TYPE_QUEUE = 'PLAYLIST_EDIT_LIST_TYPE_QUEUE';
 
 /**
  * Creates standard YouTube Kevlar video card (lockupViewModel)
- * from scratch using CachedVideo data.
+ * from scratch using CachedVideo data, trimming missing metadata cleanly.
  */
 export function createWatchLaterItem(
   video: CachedVideo,
   themedPalette?: NativeCopiedThemedPalette,
   playlistId?: string,
 ): YtFeedItem {
+  const overlays = [];
+  const progressOverlay = buildProgressOverlay(video);
+  if (progressOverlay) {
+    overlays.push(progressOverlay);
+  }
+  overlays.push({
+    thumbnailHoverOverlayToggleActionsViewModel: {
+      buttons: buildHoverActions(video, playlistId),
+    },
+  });
+
+  const metadataRows = buildMetadataRows(video);
+
+  const accessibilityLabel = video.durationText
+    ? `${video.title} ${video.durationText}`
+    : video.title;
+
   return {
     richItemRenderer: {
       content: {
@@ -54,19 +75,12 @@ export function createWatchLaterItem(
                 sources: [
                   {
                     url: video.thumbnailUrl,
-                    width: video.thumbnailWidth,
-                    height: video.thumbnailHeight,
+                    width: video.thumbnailWidth ?? DEFAULT_THUMBNAIL_WIDTH,
+                    height: video.thumbnailHeight ?? DEFAULT_THUMBNAIL_HEIGHT,
                   },
                 ],
               },
-              overlays: [
-                buildProgressOverlay(video),
-                {
-                  thumbnailHoverOverlayToggleActionsViewModel: {
-                    buttons: buildHoverActions(video, playlistId),
-                  },
-                },
-              ],
+              overlays,
             },
           },
           metadata: {
@@ -76,40 +90,7 @@ export function createWatchLaterItem(
               },
               metadata: {
                 contentMetadataViewModel: {
-                  metadataRows: [
-                    {
-                      metadataParts: [
-                        {
-                          text: {
-                            content: video.authorName,
-                            commandRuns: [
-                              {
-                                startIndex: 0,
-                                length: video.authorName.length,
-                                onTap: {
-                                  innertubeCommand: buildChannelEndpoint(video),
-                                },
-                              },
-                            ],
-                          },
-                        },
-                      ],
-                    },
-                    {
-                      metadataParts: [
-                        {
-                          text: {
-                            content: video.viewCountText,
-                          },
-                        },
-                        {
-                          text: {
-                            content: video.publishedTimeText,
-                          },
-                        },
-                      ],
-                    },
-                  ],
+                  metadataRows,
                   delimiter: ' • ',
                 },
               },
@@ -118,7 +99,7 @@ export function createWatchLaterItem(
 
           rendererContext: {
             accessibilityContext: {
-              label: `${video.title} ${video.durationText}`,
+              label: accessibilityLabel,
             },
             commandContext: {
               onTap: {
@@ -133,26 +114,91 @@ export function createWatchLaterItem(
   };
 }
 
-function buildProgressOverlay(video: CachedVideo) {
-  return {
-    thumbnailBottomOverlayViewModel: {
-      ...(video.percentDurationWatched !== undefined
-        ? {
-          progressBar: {
-            thumbnailOverlayProgressBarViewModel: {
-              startPercent: video.percentDurationWatched,
-            },
-          },
-        }
-        : {}),
-      badges: [
+/**
+ * Builds metadata rows, dynamically skipping missing author or stats parts
+ * to prevent orphaned delimiter bullets (' • ') in Kevlar's contentMetadataViewModel.
+ */
+function buildMetadataRows(video: CachedVideo) {
+  const rows = [];
+
+  // Row 0: Author
+  if (video.authorName) {
+    const hasChannelLink = Boolean(video.authorUrl || video.authorId);
+    rows.push({
+      metadataParts: [
         {
-          thumbnailBadgeViewModel: {
-            text: video.durationText,
-            badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
+          text: {
+            content: video.authorName,
+            ...(hasChannelLink
+              ? {
+                  commandRuns: [
+                    {
+                      startIndex: 0,
+                      length: video.authorName.length,
+                      onTap: {
+                        innertubeCommand: buildChannelEndpoint(video),
+                      },
+                    },
+                  ],
+                }
+              : {}),
           },
         },
       ],
+    });
+  }
+
+  // Row 1: Views & Date
+  const statsParts = [];
+  if (video.viewCountText) {
+    statsParts.push({ text: { content: video.viewCountText } });
+  }
+  if (video.publishedTimeText) {
+    statsParts.push({ text: { content: video.publishedTimeText } });
+  }
+
+  if (statsParts.length > 0) {
+    rows.push({ metadataParts: statsParts });
+  }
+
+  return rows;
+}
+
+/**
+ * Builds progress and duration badge overlay.
+ * Returns null if both watch progress and duration are absent, avoiding empty DOM elements.
+ */
+function buildProgressOverlay(video: CachedVideo) {
+  const hasProgressBar = video.percentDurationWatched !== undefined;
+  const hasDuration = Boolean(video.durationText);
+
+  if (!hasProgressBar && !hasDuration) {
+    return null;
+  }
+
+  const badgeStyle = video.badgeStyle ?? 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT';
+
+  return {
+    thumbnailBottomOverlayViewModel: {
+      ...(hasProgressBar
+        ? {
+            progressBar: {
+              thumbnailOverlayProgressBarViewModel: {
+                startPercent: video.percentDurationWatched,
+              },
+            },
+          }
+        : {}),
+      badges: hasDuration
+        ? [
+            {
+              thumbnailBadgeViewModel: {
+                text: video.durationText!,
+                badgeStyle,
+              },
+            },
+          ]
+        : [],
     },
   };
 }
@@ -189,16 +235,17 @@ function buildWatchEndpoint(video: CachedVideo) {
 }
 
 function buildChannelEndpoint(video: CachedVideo) {
+  const url = video.authorUrl || (video.authorId ? `/channel/${video.authorId}` : '');
   return {
     ...buildWebCommand({
-      url: video.authorUrl,
+      url,
       pageType: WEB_PAGE_TYPE_CHANNEL,
       rootVe: ROOT_VE_CHANNEL,
       apiUrl: API_URL_BROWSE,
     }),
     browseEndpoint: {
       ...(video.authorId ? { browseId: video.authorId } : {}),
-      canonicalBaseUrl: video.authorUrl,
+      ...(url ? { canonicalBaseUrl: url } : {}),
     },
   };
 }

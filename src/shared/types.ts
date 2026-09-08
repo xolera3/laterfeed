@@ -9,16 +9,17 @@ export interface CachedVideo {
   id: string;
   title: string;
   thumbnailUrl: string;
-  thumbnailWidth: number;
-  thumbnailHeight: number;
-  durationText: string;
-  authorName: string;
-  authorUrl: string;
+  thumbnailWidth?: number;
+  thumbnailHeight?: number;
+  durationText?: string;
+  authorName?: string;
+  authorUrl?: string;
   authorId?: string;
-  viewCountText: string;
-  publishedTimeText: string;
+  viewCountText?: string;
+  publishedTimeText?: string;
   percentDurationWatched?: number;
   setVideoId?: string;
+  badgeStyle?: string;
 }
 
 export type NativeCopiedThemedPalette = unknown;

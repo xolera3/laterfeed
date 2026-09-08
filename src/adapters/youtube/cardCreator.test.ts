@@ -153,5 +153,103 @@ describe('cardCreator', () => {
       const qDefault = viewModel.buttons[0].toggleButtonViewModel.defaultButtonViewModel.buttonViewModel;
       expect(qDefault.iconName).toBe('ADD_TO_QUEUE_TAIL');
     });
+
+    it('falls back to default 686x386 dimensions when thumbnail width/height are omitted', () => {
+      const videoWithoutDimensions: CachedVideo = {
+        id: 'wl_no_dim',
+        title: 'No Dimensions Video',
+        thumbnailUrl: 'https://example.com/no_dim.jpg',
+      };
+
+      const result = createWatchLaterItem(videoWithoutDimensions) as any;
+      const sources = result.richItemRenderer.content.lockupViewModel.contentImage.thumbnailViewModel.image.sources;
+
+      expect(sources[0].width).toBe(686);
+      expect(sources[0].height).toBe(386);
+    });
+
+    it('omits thumbnailBottomOverlayViewModel entirely when both duration and progress are absent', () => {
+      const videoWithoutOverlay: CachedVideo = {
+        id: 'wl_no_overlay',
+        title: 'No Overlay Video',
+        thumbnailUrl: 'https://example.com/no_overlay.jpg',
+      };
+
+      const result = createWatchLaterItem(videoWithoutOverlay) as any;
+      const overlays = result.richItemRenderer.content.lockupViewModel.contentImage.thumbnailViewModel.overlays;
+
+      const bottomOverlay = overlays.find((o: any) => o.thumbnailBottomOverlayViewModel !== undefined);
+      expect(bottomOverlay).toBeUndefined();
+
+      // Accessibility label has no trailing space
+      expect(result.richItemRenderer.content.lockupViewModel.rendererContext.accessibilityContext.label).toBe('No Overlay Video');
+    });
+
+    it('renders single stats part without delimiter when only viewCountText or publishedTimeText is present', () => {
+      const videoViewsOnly: CachedVideo = {
+        id: 'wl_views_only',
+        title: 'Views Only Video',
+        thumbnailUrl: 'https://example.com/views.jpg',
+        viewCountText: '1.2M views',
+      };
+
+      const result = createWatchLaterItem(videoViewsOnly) as any;
+      const contentMetadata = result.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel.metadata.contentMetadataViewModel;
+
+      // Only stats row exists (no author row)
+      expect(contentMetadata.metadataRows).toHaveLength(1);
+      expect(contentMetadata.metadataRows[0].metadataParts).toHaveLength(1);
+      expect(contentMetadata.metadataRows[0].metadataParts[0].text.content).toBe('1.2M views');
+    });
+
+    it('omits author commandRuns when authorUrl is missing', () => {
+      const videoAuthorNoUrl: CachedVideo = {
+        id: 'wl_no_url',
+        title: 'No URL Author Video',
+        thumbnailUrl: 'https://example.com/nourl.jpg',
+        authorName: 'Plain Author',
+      };
+
+      const result = createWatchLaterItem(videoAuthorNoUrl) as any;
+      const contentMetadata = result.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel.metadata.contentMetadataViewModel;
+
+      expect(contentMetadata.metadataRows).toHaveLength(1);
+      const authorPart = contentMetadata.metadataRows[0].metadataParts[0];
+      expect(authorPart.text.content).toBe('Plain Author');
+      expect(authorPart.text.commandRuns).toBeUndefined();
+    });
+
+    it('sets thumbnailBadgeViewModel badgeStyle to THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE when video.badgeStyle is provided', () => {
+      const liveVideo: CachedVideo = {
+        id: 'wl_live',
+        title: 'Live Video',
+        thumbnailUrl: 'https://example.com/live.jpg',
+        durationText: 'LIVE',
+        badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE',
+      };
+
+      const result = createWatchLaterItem(liveVideo) as any;
+      const overlays = result.richItemRenderer.content.lockupViewModel.contentImage.thumbnailViewModel.overlays;
+      const bottomOverlay = overlays.find((o: any) => o.thumbnailBottomOverlayViewModel !== undefined).thumbnailBottomOverlayViewModel;
+
+      expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.text).toBe('LIVE');
+      expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.badgeStyle).toBe('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE');
+    });
+
+    it('defaults thumbnailBadgeViewModel badgeStyle to THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT when video.badgeStyle is not provided', () => {
+      const normalVideo: CachedVideo = {
+        id: 'wl_normal',
+        title: 'Normal Video',
+        thumbnailUrl: 'https://example.com/normal.jpg',
+        durationText: '10:00',
+      };
+
+      const result = createWatchLaterItem(normalVideo) as any;
+      const overlays = result.richItemRenderer.content.lockupViewModel.contentImage.thumbnailViewModel.overlays;
+      const bottomOverlay = overlays.find((o: any) => o.thumbnailBottomOverlayViewModel !== undefined).thumbnailBottomOverlayViewModel;
+
+      expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.text).toBe('10:00');
+      expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.badgeStyle).toBe('THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT');
+    });
   });
 });

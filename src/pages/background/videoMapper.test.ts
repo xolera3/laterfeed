@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Helpers } from 'youtubei.js/web';
+import { Helpers, YTNodes } from 'youtubei.js/web';
 import { mapLockupView, mapPageVideos, mapPlaylistVideo, mapToCachedVideo } from './videoMapper';
 
 // Mirrors YTNode.prototype.is() so plain fixture objects satisfy ObservedArray's
@@ -27,8 +27,7 @@ const lockupOverlays = Helpers.observe([
   }),
 ] as any);
 
-const lockupViewSample = {
-  type: 'LockupView',
+const lockupViewSample = fakeNode('LockupView', {
   content_id: 'MGmrCV6AbAI',
   content_type: 'VIDEO',
   content_image: {
@@ -45,7 +44,7 @@ const lockupViewSample = {
   metadata: {
     type: 'LockupMetadataView',
     title: {
-      text: 'AI: от основ до трансформеров. Об этом курсе и краткая история AI. Лекция 1.',
+      text: 'AI: From Basics to Transformers. Lecture 1.',
     },
     metadata: {
       type: 'ContentMetadataView',
@@ -54,7 +53,7 @@ const lockupViewSample = {
           metadata_parts: [
             {
               text: {
-                text: 'Евгений Разинков',
+                text: 'Evgeny Razinkov',
               },
             },
           ],
@@ -63,12 +62,12 @@ const lockupViewSample = {
           metadata_parts: [
             {
               text: {
-                text: '28 тис. переглядів',
+                text: '28K views',
               },
             },
             {
               text: {
-                text: 'Трансляція відбулася 2 роки тому',
+                text: 'Streamed 2 years ago',
               },
             },
           ],
@@ -100,23 +99,24 @@ const lockupViewSample = {
       },
     },
   },
-};
+});
 
 describe('videoMapper', () => {
   it('maps LockupView correctly', () => {
     const cached = mapLockupView(lockupViewSample as any);
     expect(cached).toEqual({
       id: 'MGmrCV6AbAI',
-      title: 'AI: от основ до трансформеров. Об этом курсе и краткая история AI. Лекция 1.',
+      title: 'AI: From Basics to Transformers. Lecture 1.',
       thumbnailUrl: 'https://i.ytimg.com/vi/MGmrCV6AbAI/hq720.jpg',
       thumbnailWidth: 686,
       thumbnailHeight: 386,
       durationText: '1:05:36',
-      authorName: 'Евгений Разинков',
+      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
+      authorName: 'Evgeny Razinkov',
       authorUrl: '/@razinkov',
       authorId: 'UCcY6LFZNgZHR2skk4K_-PKw',
-      viewCountText: '28 тис. переглядів',
-      publishedTimeText: 'Трансляція відбулася 2 роки тому',
+      viewCountText: '28K views',
+      publishedTimeText: 'Streamed 2 years ago',
       percentDurationWatched: 10,
     });
   });
@@ -144,6 +144,7 @@ describe('videoMapper', () => {
       thumbnailWidth: 320,
       thumbnailHeight: 180,
       durationText: '10:00',
+      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
       authorName: 'Test Author',
       authorUrl: '/@test',
       authorId: 'UC123',
@@ -153,13 +154,185 @@ describe('videoMapper', () => {
     });
   });
 
+  it('maps PlaylistVideo with semantic runs correctly, ignoring the separator', () => {
+    const playlistVideoWithRuns = {
+      id: 'v_runs',
+      title: { text: 'Runs Video' },
+      video_info: {
+        runs: [
+          { text: '26K views' },
+          { text: ' • ' },
+          { text: '5 days ago' },
+        ],
+        text: '26K views • 5 days ago',
+      },
+      thumbnails: [{ url: 'http://example.com/thumb.jpg' }],
+      duration: { text: '12:34' },
+      author: { name: 'Channel Name' },
+      thumbnail_overlays: { firstOfType: () => undefined },
+    } as any;
+
+    const cached = mapPlaylistVideo(playlistVideoWithRuns);
+    expect(cached).toEqual({
+      id: 'v_runs',
+      title: 'Runs Video',
+      thumbnailUrl: 'http://example.com/thumb.jpg',
+      durationText: '12:34',
+      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
+      authorName: 'Channel Name',
+      viewCountText: '26K views',
+      publishedTimeText: '5 days ago',
+    });
+  });
+
+  it('maps PlaylistVideo with empty video_info gracefully', () => {
+    const playlistVideoEmptyInfo = {
+      id: 'v_empty_info',
+      title: { text: 'Empty Info Video' },
+      video_info: {},
+      thumbnails: [{ url: 'http://example.com/thumb.jpg' }],
+      duration: { text: '5:00' },
+      author: { name: 'Channel Name' },
+      thumbnail_overlays: { firstOfType: () => undefined },
+    } as any;
+
+    const cached = mapPlaylistVideo(playlistVideoEmptyInfo);
+    expect(cached).toEqual({
+      id: 'v_empty_info',
+      title: 'Empty Info Video',
+      thumbnailUrl: 'http://example.com/thumb.jpg',
+      durationText: '5:00',
+      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
+      authorName: 'Channel Name',
+    });
+  });
+
+  it('maps live stream PlaylistVideo with LIVE badge and concurrent viewer count without published date', () => {
+    const liveStreamVideo = {
+      id: '36YnV9STBqc',
+      title: { text: '24/7 lofi hip hop radio - beats to relax/study to' },
+      is_live: true,
+      video_info: {
+        runs: [
+          { text: '2.4K' },
+          { text: ' watching' },
+        ],
+        text: '2.4K watching',
+      },
+      thumbnails: [{ url: 'https://i.ytimg.com/vi/36YnV9STBqc/default.jpg', width: 120, height: 90 }],
+      duration: { text: 'N/A', seconds: 0 },
+      author: {
+        name: 'Lofi Girl',
+        id: 'UCSJ4gkVC6NrvII8umztf0Ow',
+        endpoint: {
+          payload: {
+            browseId: 'UCSJ4gkVC6NrvII8umztf0Ow',
+            canonicalBaseUrl: '/@LofiGirl',
+          },
+        },
+      },
+      thumbnail_overlays: {
+        firstOfType: (nodeType: any) => {
+          if (nodeType?.type === 'ThumbnailOverlayTimeStatus' || nodeType === YTNodes.ThumbnailOverlayTimeStatus) {
+            return {
+              style: 'LIVE',
+              text: 'LIVE',
+            };
+          }
+          return undefined;
+        },
+      },
+    } as any;
+
+    const cached = mapPlaylistVideo(liveStreamVideo);
+    expect(cached).toEqual({
+      id: '36YnV9STBqc',
+      title: '24/7 lofi hip hop radio - beats to relax/study to',
+      thumbnailUrl: 'https://i.ytimg.com/vi/36YnV9STBqc/default.jpg',
+      thumbnailWidth: 120,
+      thumbnailHeight: 90,
+      durationText: 'LIVE',
+      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE',
+      authorName: 'Lofi Girl',
+      authorUrl: '/@LofiGirl',
+      authorId: 'UCSJ4gkVC6NrvII8umztf0Ow',
+      viewCountText: '2.4K watching',
+    });
+    expect(cached?.publishedTimeText).toBeUndefined();
+  });
+
+  it('maps movie / film PlaylistVideo with empty video_info and channel endpoint fallback', () => {
+    const movieVideo = {
+      id: 'o_qN5u_V7l8',
+      title: { text: 'Interstellar' },
+      video_info: {},
+      thumbnails: [{ url: 'https://i.ytimg.com/vi/o_qN5u_V7l8/hqdefault.jpg' }],
+      duration: { text: '2:49:04', seconds: 10144 },
+      author: {
+        name: 'YouTube Movies',
+        id: 'UClgRkhTL3_hImCAmdLfDE4g',
+        endpoint: {
+          payload: {
+            browseId: 'UClgRkhTL3_hImCAmdLfDE4g',
+          },
+        },
+      },
+      thumbnail_overlays: {
+        firstOfType: () => undefined,
+      },
+    } as any;
+
+    const cached = mapPlaylistVideo(movieVideo);
+    expect(cached).toEqual({
+      id: 'o_qN5u_V7l8',
+      title: 'Interstellar',
+      thumbnailUrl: 'https://i.ytimg.com/vi/o_qN5u_V7l8/hqdefault.jpg',
+      durationText: '2:49:04',
+      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
+      authorName: 'YouTube Movies',
+      authorId: 'UClgRkhTL3_hImCAmdLfDE4g',
+    });
+    expect(cached?.authorUrl).toBeUndefined();
+    expect(cached?.viewCountText).toBeUndefined();
+    expect(cached?.publishedTimeText).toBeUndefined();
+  });
+
+  it('maps LockupView with single stats part correctly (views only)', () => {
+    const lockupSingleStat = fakeNode('LockupView', {
+      ...lockupViewSample,
+      metadata: {
+        ...lockupViewSample.metadata,
+        metadata: {
+          ...lockupViewSample.metadata.metadata,
+          metadata_rows: [
+            lockupViewSample.metadata.metadata.metadata_rows[0],
+            {
+              metadata_parts: [
+                { text: { text: '1.5M views' } },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    const cached = mapLockupView(lockupSingleStat as any);
+    expect(cached?.viewCountText).toBe('1.5M views');
+    expect(cached?.publishedTimeText).toBeUndefined();
+    expect('publishedTimeText' in (cached ?? {})).toBe(false);
+  });
+
   it('mapToCachedVideo chooses the correct mapper based on node type', () => {
     const lockupMapped = mapToCachedVideo(lockupViewSample as any);
     expect(lockupMapped?.id).toBe('MGmrCV6AbAI');
   });
 
   it('mapToCachedVideo returns null for an unsupported node type', () => {
-    expect(mapToCachedVideo({ type: 'SomethingElse' } as any)).toBeNull();
+    expect(mapToCachedVideo(fakeNode('SomethingElse', {}) as any)).toBeNull();
+  });
+
+  it('mapToCachedVideo returns null for an unplayable PlaylistVideo', () => {
+    expect(mapToCachedVideo(fakeNode('PlaylistVideo', { is_playable: false }) as any)).toBeNull();
   });
 
   it('mapPlaylistVideo returns null when the mandatory thumbnail is missing', () => {
@@ -173,10 +346,10 @@ describe('videoMapper', () => {
   });
 
   it('mapLockupView returns null when the mandatory thumbnail is missing', () => {
-    const brokenLockup = {
+    const brokenLockup = fakeNode('LockupView', {
       ...lockupViewSample,
       content_image: { ...lockupViewSample.content_image, image: [] },
-    };
+    });
 
     expect(mapLockupView(brokenLockup as any)).toBeNull();
   });
@@ -185,7 +358,9 @@ describe('videoMapper', () => {
     const playlistMock = {
       videos: {
         filterType: () => [lockupViewSample],
+        length: 1,
       },
+      messages: [],
     } as any;
 
     const videos = mapPageVideos(playlistMock, 'WL');
@@ -196,10 +371,54 @@ describe('videoMapper', () => {
   it('mapPageVideos skips items that fail to map without throwing', () => {
     const playlistMock = {
       videos: {
-        filterType: () => [{ type: 'PlaylistVideo', id: 'bad', thumbnails: [] }],
+        filterType: () => [fakeNode('PlaylistVideo', { id: 'bad', thumbnails: [] })],
+        length: 1,
       },
+      messages: [],
     } as any;
 
     expect(mapPageVideos(playlistMock, 'WL')).toEqual([]);
+  });
+
+  it('mapPageVideos returns [] for genuinely empty playlist (YouTube sends empty-state message)', () => {
+    const playlistMock = {
+      videos: { filterType: () => [], length: 0 },
+      messages: [{ type: 'Message', text: 'No videos in this playlist yet' }],
+    } as any;
+
+    expect(mapPageVideos(playlistMock, 'WL')).toEqual([]);
+  });
+
+  it('mapPageVideos returns [] when playlist has unrecognized node types (valid 200 — e.g. Shorts, ReelItem)', () => {
+    // playlist.videos has 2 nodes (ReelItem, ShortsLockupView) that filterType skips.
+    // This is a valid 200 response — not schema drift.
+    const videosMock = [{ type: 'ReelItem' }, { type: 'ShortsLockupView' }];
+    (videosMock as any).filterType = () => [];
+    const playlistMock = {
+      videos: videosMock,
+      messages: [],
+    } as any;
+
+    expect(mapPageVideos(playlistMock, 'WL')).toEqual([]);
+  });
+
+  it('mapPageVideos throws on schema drift when 0 total nodes and no empty-state message', () => {
+    const playlistMock = {
+      videos: { filterType: () => [], length: 0 },
+      messages: [],
+    } as any;
+
+    expect(() => mapPageVideos(playlistMock, 'WL')).toThrow(/Schema drift detected/);
+  });
+
+  it('mapPageVideos throws on schema drift even when has_continuation is true but 0 total nodes', () => {
+    // has_continuation=true + 0 nodes = YouTube sent a page but library parsed nothing.
+    const playlistMock = {
+      videos: { filterType: () => [], length: 0 },
+      messages: [],
+      has_continuation: true,
+    } as any;
+
+    expect(() => mapPageVideos(playlistMock, 'WL')).toThrow(/Schema drift detected/);
   });
 });

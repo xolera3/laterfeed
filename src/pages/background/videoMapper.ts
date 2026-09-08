@@ -21,23 +21,58 @@ function readNonEmptyString(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-// ============================================================================
-// Shapes & Type Guards
-// ============================================================================
+/** Matches solitary delimiter characters or strings composed strictly of delimiters and whitespace. */
+const SEPARATOR_PATTERN = /^[\s•·|–—-]*$/;
+const SPLIT_PATTERN = /\s*[•·|–—-]\s*/;
 
-// `.is()` is the real YTNode type-guard; the `type` fallback covers plain-object mocks
-// (unit tests, cached/serialized data) that carry the same `type` field but skip the
-// class prototype — both are genuine YTNode contract fields, neither is guessed.
-function isLockupView(item: unknown): item is YTNodes.LockupView {
-  if (!item || typeof item !== 'object') return false;
-  const node = item as YTNodes.LockupView;
-  return node.is?.(YTNodes.LockupView) === true || node.type === 'LockupView';
-}
+/**
+ * Extracts views and publication time from legacy PlaylistVideo.video_info.
+ * Prioritizes raw runs: finds the separator run (" • ") between views and date.
+ * If no separator exists (e.g. LIVE stream "2.4K watching" or single run), treats the entire text as a single metric.
+ */
+function parseVideoInfo(videoInfo: Misc.Text | undefined): {
+  viewCountText?: string;
+  publishedTimeText?: string;
+} {
+  if (!videoInfo) return {};
 
-function isPlaylistVideo(item: unknown): item is YTNodes.PlaylistVideo {
-  if (!item || typeof item !== 'object') return false;
-  const node = item as YTNodes.PlaylistVideo;
-  return node.is?.(YTNodes.PlaylistVideo) === true || node.type === 'PlaylistVideo';
+  // 1. Semantic runs (YouTube sends [views runs..., separator run, date runs...])
+  if (videoInfo.runs && videoInfo.runs.length > 0) {
+    const separatorIdx = videoInfo.runs.findIndex(
+      (r) => r.text && SEPARATOR_PATTERN.test(r.text)
+    );
+
+    if (separatorIdx !== -1) {
+      const viewParts = videoInfo.runs.slice(0, separatorIdx).map((r) => r.text?.trim()).filter(Boolean);
+      const dateParts = videoInfo.runs.slice(separatorIdx + 1).map((r) => r.text?.trim()).filter(Boolean);
+
+      const viewText = viewParts.join(' ');
+      const dateText = dateParts.join(' ');
+
+      return {
+        ...(viewText ? { viewCountText: viewText } : {}),
+        ...(dateText ? { publishedTimeText: dateText } : {}),
+      };
+    }
+
+    // No separator run found (e.g. LIVE stream runs: ["2.4K watching"] or single run)
+    const joined = textOf(videoInfo);
+    return joined ? { viewCountText: joined } : {};
+  }
+
+  // 2. Fallback to string splitting (e.g. simpleText or test mocks)
+  const text = textOf(videoInfo);
+  if (!text) return {};
+
+  const parts = text.split(SPLIT_PATTERN).filter(Boolean);
+  if (parts.length === 1) {
+    return { viewCountText: parts[0] };
+  }
+
+  return {
+    ...(parts[0] ? { viewCountText: parts[0] } : {}),
+    ...(parts[1] ? { publishedTimeText: parts[1] } : {}),
+  };
 }
 
 // ============================================================================
@@ -58,24 +93,54 @@ export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null
     return null;
   }
 
-  const [viewCountText = '', publishedTimeText = ''] = textOf(raw.video_info)?.split(/\s*[•·]\s*/) ?? [];
+  const { viewCountText, publishedTimeText } = parseVideoInfo(raw.video_info);
 
   const resumeOverlay = raw.thumbnail_overlays.firstOfType(YTNodes.ThumbnailOverlayResumePlayback);
+  const timeStatus = raw.thumbnail_overlays.firstOfType(YTNodes.ThumbnailOverlayTimeStatus);
+  const isLive = Boolean(raw.is_live || timeStatus?.style === 'LIVE');
+
+  let durationText: string | undefined;
+  let badgeStyle: string | undefined;
+
+  // NOTE: The YouTube API never returns the string 'N/A'.
+  // 'N/A' is synthesized exclusively by youtubei.js (Text.toString() -> this.text || 'N/A')
+  // when an expected text field is missing (e.g. live streams omit duration.lengthText).
+  if (isLive) {
+    durationText = (timeStatus?.text && timeStatus.text !== 'N/A') ? timeStatus.text : 'LIVE';
+    badgeStyle = 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE';
+  } else if (raw.duration?.text && raw.duration.text !== 'N/A') {
+    durationText = raw.duration.text;
+    badgeStyle = 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT';
+  }
 
   return {
     id,
     title,
     thumbnailUrl: bestThumbnail.url,
-    thumbnailWidth: bestThumbnail.width,
-    thumbnailHeight: bestThumbnail.height,
-    durationText: raw.duration?.text ?? '',
-    authorName: raw.author.name,
-    authorUrl: raw.author.url,
-    authorId: raw.author.id,
-    viewCountText,
-    publishedTimeText,
-    percentDurationWatched: resumeOverlay?.percent_duration_watched,
-    setVideoId: raw.set_video_id,
+    ...(bestThumbnail.width !== undefined ? { thumbnailWidth: bestThumbnail.width } : {}),
+    ...(bestThumbnail.height !== undefined ? { thumbnailHeight: bestThumbnail.height } : {}),
+    ...(durationText ? { durationText } : {}),
+    ...(badgeStyle ? { badgeStyle } : {}),
+    ...(raw.author.name ? { authorName: raw.author.name } : {}),
+    ...((() => {
+      // Native YouTube navigation endpoints carry relative paths ('/@handle' or '/channel/UC...').
+      // Discard absolute URLs (such as raw.author.url which prepends https://www.youtube.com).
+      const authorUrl = raw.author.endpoint?.payload?.canonicalBaseUrl
+        ?? raw.author.endpoint?.metadata?.url
+        ?? (raw.author.url?.startsWith('/') ? raw.author.url : undefined);
+      return authorUrl ? { authorUrl } : {};
+    })()),
+    ...(raw.author.id && raw.author.id !== 'N/A'
+      ? { authorId: raw.author.id }
+      : raw.author.endpoint?.payload?.browseId
+        ? { authorId: raw.author.endpoint.payload.browseId }
+        : {}),
+    ...(viewCountText ? { viewCountText } : {}),
+    ...(publishedTimeText ? { publishedTimeText } : {}),
+    ...(resumeOverlay?.percent_duration_watched !== undefined
+      ? { percentDurationWatched: resumeOverlay.percent_duration_watched }
+      : {}),
+    ...(raw.set_video_id ? { setVideoId: raw.set_video_id } : {}),
   };
 }
 
@@ -104,46 +169,58 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
   // other overlay variants (hover, badge-only, animated) carry unrelated badges (e.g.
   // "LIVE"/"4K"), so picking the wrong overlay would mislabel durationText.
   const bottomOverlay = thumbnailView?.overlays.firstOfType(YTNodes.ThumbnailBottomOverlayView);
-  const durationText = bottomOverlay?.badges[0]?.text ?? '';
+  const badge = bottomOverlay?.badges[0];
+  const durationText = (badge?.text && badge.text !== 'N/A') ? badge.text : undefined;
+  const badgeStyle = badge?.badge_style;
   const percentDurationWatched = bottomOverlay?.progress_bar?.start_percent;
 
   const metadataRows = raw.metadata?.metadata?.metadata_rows ?? [];
-  const authorName = textOf(metadataRows[0]?.metadata_parts?.[0]?.text) ?? '';
-  const [viewCountText = '', publishedTimeText = ''] = metadataRows[1]?.metadata_parts?.map((p) => textOf(p.text) ?? '') ?? [];
+  const authorName = textOf(metadataRows[0]?.metadata_parts?.[0]?.text);
+  const statsParts = metadataRows[1]?.metadata_parts
+    ?.map((p) => textOf(p.text))
+    .filter((t): t is string => Boolean(t)) ?? [];
+  const [viewCountText, publishedTimeText] = statsParts;
 
   const avatarContext = raw.metadata?.image?.renderer_context.command_context?.on_tap;
+  // Native YouTube LockupView carries relative channel URL in browseEndpoint (canonicalBaseUrl / metadata.url)
+  const authorUrl = avatarContext?.payload?.canonicalBaseUrl ?? avatarContext?.metadata?.url;
+  const authorId = avatarContext?.payload?.browseId;
 
   return {
     id,
     title,
     thumbnailUrl: bestImage.url,
-    thumbnailWidth: bestImage.width,
-    thumbnailHeight: bestImage.height,
-    durationText,
-    authorName,
-    authorUrl: avatarContext?.metadata.url ?? avatarContext?.payload?.canonicalBaseUrl ?? '',
-    authorId: avatarContext?.payload?.browseId ?? '',
-    viewCountText,
-    publishedTimeText,
-    percentDurationWatched,
+    ...(bestImage.width !== undefined ? { thumbnailWidth: bestImage.width } : {}),
+    ...(bestImage.height !== undefined ? { thumbnailHeight: bestImage.height } : {}),
+    ...(durationText ? { durationText } : {}),
+    ...(badgeStyle ? { badgeStyle } : {}),
+    ...(authorName ? { authorName } : {}),
+    ...(authorUrl ? { authorUrl } : {}),
+    ...(authorId ? { authorId } : {}),
+    ...(viewCountText ? { viewCountText } : {}),
+    ...(publishedTimeText ? { publishedTimeText } : {}),
+    ...(percentDurationWatched !== undefined ? { percentDurationWatched } : {}),
   };
 }
 
+export type SupportedPlaylistNode = YTNodes.LockupView | YTNodes.PlaylistVideo;
+
 /**
- * Maps a generic playlist video node (PlaylistVideo or LockupView) to a CachedVideo object.
- * Returns null for unsupported node types instead of throwing.
+ * Maps a supported playlist item (LockupView or PlaylistVideo) to a CachedVideo object.
+ * Returns null if the item cannot be mapped, is unplayable, or has an unsupported type.
  */
-export function mapToCachedVideo(item: unknown): CachedVideo | null {
-  if (isLockupView(item)) {
-    return mapLockupView(item);
+export function mapToCachedVideo(node: SupportedPlaylistNode): CachedVideo | null {
+  if (node.is(YTNodes.LockupView)) {
+    return mapLockupView(node);
+  }
+  if (node.is(YTNodes.PlaylistVideo)) {
+
+    if (!node.is_playable) {
+      return null;
+    }
+    return mapPlaylistVideo(node);
   }
 
-  if (isPlaylistVideo(item)) {
-    return mapPlaylistVideo(item);
-  }
-
-  const typeStr = item && typeof item === 'object' ? (item as { type?: string }).type ?? 'Unknown' : typeof item;
-  logger.warn(`Unsupported playlist item type: ${typeStr}`);
   return null;
 }
 
@@ -154,36 +231,71 @@ export function mapToCachedVideo(item: unknown): CachedVideo | null {
 /**
  * Extracts and maps all playable videos from a playlist page.
  * Isolates per-item mapping failures with a try/catch at this boundary so one
- * unexpectedly-shaped item can't abort the whole page — mapToCachedVideo itself
- * returns null for expected/known-invalid items rather than throwing.
+ * unexpectedly-shaped item can't abort the whole page.
  */
 export function mapPageVideos(playlist: YT.Playlist, playlistId: string): CachedVideo[] {
-  // videos may include node types other than PlaylistVideo/LockupView (e.g. Shorts) —
-  // filterType silently skips those instead of throwing like .as() would.
-  const rawVideos = playlist.videos.filterType(YTNodes.PlaylistVideo, YTNodes.LockupView);
+  // Capture once: `playlist.videos` is a getter that builds from memo on each call.
+  // It returns ALL known video-type nodes (Video, GridVideo, ReelItem, ShortsLockupView,
+  // PlaylistVideo, LockupView, etc.) — not limited to the two types we support.
+  const allVideos = playlist.videos;
+  const rawVideos = allVideos.filterType(YTNodes.PlaylistVideo, YTNodes.LockupView);
 
   if (rawVideos.length === 0) {
-    logger.warn(`mapPageVideos: 0 items extracted from playlist ${playlistId}. This may indicate an unsupported playlist type or schema change.`);
-    return [];
+    // Determine whether this is a valid empty state or a schema failure.
+    //
+    // Valid (return []):
+    //   - messages.length > 0: YouTube signals "No videos in this playlist yet"
+    //   - allVideos contains only explicitly ignored types (e.g. Shorts)
+    //
+    // Schema drift (throw): YouTube returned 0 nodes of any supported type AND no empty-state
+    // message, AND the nodes it did return are not known to be ignored (e.g. new schema).
+    const hasMessages = (playlist.messages?.length ?? 0) > 0;
+    const hasTotalContent = allVideos.length > 0;
+
+    if (hasMessages) {
+      logger.debug(
+        `mapPageVideos: 0 recognized nodes in playlist ${playlistId} (empty state message present). Returning [].`
+      );
+      return [];
+    }
+
+    if (hasTotalContent) {
+      // Prevent silent cache deletion on schema drift: only return [] if all nodes are explicitly ignored
+      const hasOnlyIgnoredTypes = Array.from(allVideos).every((v) => v?.type === 'ReelItem' || v?.type === 'ShortsLockupView');
+      
+      if (hasOnlyIgnoredTypes) {
+        logger.debug(
+          `mapPageVideos: 0 recognized nodes in playlist ${playlistId}, but all nodes are known ignored types. Returning [].`
+        );
+        return [];
+      }
+    }
+
+    const unhandledTypeMsg = allVideos.length > 0 
+      ? `contains unhandled types (e.g. ${allVideos[0]?.type})` 
+      : 'response returned 0 video nodes';
+
+    throw new Error(
+      `Schema drift detected: playlist ${playlistId} has 0 supported nodes, no empty-state message, and ${unhandledTypeMsg}.`
+    );
   }
 
   const validVideos: CachedVideo[] = [];
 
   for (const video of rawVideos) {
-    if (isPlaylistVideo(video) && !video.is_playable) {
-      continue;
-    }
-
     try {
       const mapped = mapToCachedVideo(video);
       if (mapped) {
         validVideos.push(mapped);
       }
     } catch (err) {
-      const idContext = isPlaylistVideo(video) ? `id=${video.id}` : isLockupView(video) ? `id=${video.content_id}` : 'unknown node';
-      logger.error(`Unexpected error mapping playlist item (${idContext}):`, err);
+      // video is SupportedPlaylistNode from filterType — .is() only reads this.type (set in
+      // constructor), so it is safe to call here even when mapToCachedVideo threw.
+      const idContext = video.is(YTNodes.LockupView) ? video.content_id : video.id;
+      logger.error(`Unexpected error mapping playlist item (id=${idContext}):`, err);
     }
   }
 
   return validVideos;
 }
+
