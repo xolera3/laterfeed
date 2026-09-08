@@ -30,11 +30,15 @@ YouTube DOM / Page Lifecycle
 
 ### Context & Initialization
 - **Execution World:** Injected via [`src/pages/content/mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts), meaning it executes directly inside the **MAIN page context** (not the isolated extension content script sandbox).
-- **Default State:** In development builds (`__DEV__ === true`), it is initialized automatically. In production builds, it is initialized in a disabled state (`enabled: false`), but can be activated at any time from DevTools.
+- **Build Isolation:** Like `experimentDebugger.ts`, `eventDebugger.ts` is guarded by `if (__DEV__)` in [`mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts) and tree-shaken out of production extension builds. It is only active in development (`yarn dev` / `__DEV__ === 'true'`).
 
 ---
 
 ## 2. DevTools Console Access
+
+> [!NOTE]
+> **Development Builds Only:**
+> `eventDebugger.ts` is guarded by `if (__DEV__)` in [`mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts) and excluded from production builds. It is available only when running in development mode (`yarn dev`).
 
 Because `eventDebugger` runs in the page context, you can access it directly in Chrome / Firefox DevTools:
 

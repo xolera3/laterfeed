@@ -135,7 +135,7 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
   - `first-row-and-mixed`: Prepends first row and interleaves remaining videos.
   - `full-feed`: Clears feed (`splice(0)`), fills with local page (`columns * 4`), and appends synthetic continuation sentinel. Finite mode ends when cached videos are exhausted.
   - `filterAds`: Filters promotional renderers (`AD_CONTENT_KEYS`) and logs warnings for unrecognized ad-like keys.
-- **Event Debugger (`window.__ytDebug`)**: Runtime controller for inspecting YouTube action bus events (`enable`, `disable`, `configure`, `status`).
+- **Event Debugger (`window.__ytDebug`)**: Dev-only runtime controller (tree-shaken from production builds) for inspecting YouTube action bus events (`enable`, `disable`, `configure`, `status`).
 
 ---
 

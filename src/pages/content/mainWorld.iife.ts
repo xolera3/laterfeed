@@ -75,9 +75,8 @@ function captureExperimentFlags() {
 
 initSessionTracking();
 
-initYtEventDebugger({ enabled: Boolean(typeof __DEV__ !== 'undefined' ? __DEV__ : false) });
-
 if (__DEV__) {
+  initYtEventDebugger({ enabled: true });
   initYtExperimentDebugger();
 }
 
