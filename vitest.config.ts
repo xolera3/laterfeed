@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     globals: true,
+    silent: 'passed-only',
+    reporters: ['minimal'],
   },
   resolve: {
     conditions: ['browser'],

@@ -29,6 +29,8 @@
     "vite.config.base.ts",
     "vite.config.chrome.ts",
     "vite.config.firefox.ts",
+    "vitest.config.ts",
+    "custom-vite-plugins.ts",
     "svelte.config.js"
   ],
 }

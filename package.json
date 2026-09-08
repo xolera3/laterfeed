@@ -32,7 +32,7 @@
     "firefox:lint": "web-ext lint",
     "firefox:package": "web-ext build",
     "prepare": "husky",
-    "knip": "knip",
+    "knip": "knip --no-config-hints",
     "lint": "eslint src/",
     "test": "vitest run",
     "test:watch": "vitest",
