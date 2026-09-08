@@ -10,7 +10,7 @@
  * Page-aware: injection only runs on pages listed in pageRouter (currently homepage only).
  */
 
-import { LOG_EVENT, EXPERIMENTS_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
+import { LOG_EVENT, EXPERIMENTS_REQUEST_EVENT, EXPERIMENTS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
 
 import { resolvePageType, isActivePage } from '../../shared/pageRouter';
 import type { BridgePayload, YtWindow, YtdAppElement, PageDataDetail, YtActionEvent, YtPageType } from '../../shared/types';
@@ -54,19 +54,29 @@ const sessionManager = new FeedSessionManager();
 const getModifyContext = () => ({ bridgeData, currentPage, feedSession: sessionManager });
 
 // ---------------------------------------------------------------------------
-// EXPERIMENT_FLAGS capturing
+// On-demand Diagnostics Handler
 // ---------------------------------------------------------------------------
 
-function captureExperimentFlags() {
-  try {
-    const flags = win?.ytcfg?.get?.('EXPERIMENT_FLAGS');
-    if (flags && typeof flags === 'object' && !Array.isArray(flags)) {
-      emit(EXPERIMENTS_EVENT, flags);
-      logger.log('Dispatched EXPERIMENT_FLAGS to isolated world');
+function initDiagnosticsHandler(): void {
+  on(EXPERIMENTS_REQUEST_EVENT, () => {
+    try {
+      const rawFlags = win?.ytcfg?.get?.('EXPERIMENT_FLAGS');
+      const filtered: Record<string, boolean | number | string> = {};
+      if (rawFlags && typeof rawFlags === 'object' && !Array.isArray(rawFlags)) {
+        for (const [key, value] of Object.entries(rawFlags)) {
+          if (key.startsWith('kevlar_') || key.startsWith('web_') || key.startsWith('rich_grid_')) {
+            if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
+              filtered[key] = value;
+            }
+          }
+        }
+      }
+      emit(EXPERIMENTS_RESPONSE_EVENT, filtered);
+    } catch (error) {
+      logAndBridge('warn', 'Failed to retrieve EXPERIMENT_FLAGS on demand', error);
+      emit(EXPERIMENTS_RESPONSE_EVENT, {});
     }
-  } catch (error) {
-    logAndBridge('warn', 'Failed to capture EXPERIMENT_FLAGS', error);
-  }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +84,7 @@ function captureExperimentFlags() {
 // ---------------------------------------------------------------------------
 
 initSessionTracking();
+initDiagnosticsHandler();
 
 if (__DEV__) {
   initYtEventDebugger({ enabled: true });
@@ -157,7 +168,6 @@ setupInitialDataInterception();
 
 const SYM_TIER2_HOOKED = Symbol('ytwl.tier2');
 const SYM_TIER3_HOOKED = Symbol('ytwl.tier3');
-let experimentFlagsCaptured = false;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function safeAssignHook(target: any, method: string, wrapper: unknown, label: string): void {
@@ -191,12 +201,6 @@ function setupYtdAppHooks(ytdApp: YtdAppElement): void {
     // onYtActionBoundListener_ is created in Polymer created() via .bind(this).
     // It may not exist yet if created() hasn't fired. Don't log as error.
     logger.debug('Tier 3: onYtActionBoundListener_ not yet available (will retry)');
-  }
-
-  // Capture experiment flags once ytd-app exists (config is guaranteed ready)
-  if (!experimentFlagsCaptured) {
-    captureExperimentFlags();
-    experimentFlagsCaptured = true;
   }
 }
 

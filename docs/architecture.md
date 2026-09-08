@@ -223,7 +223,6 @@ interface SyncProgress {
 
 interface SessionStorageSchema {
   syncProgress?: SyncProgress;
-  experimentFlags?: Record<string, unknown>;
 }
 ```
 

@@ -7,7 +7,6 @@ vi.mock('../../shared/storage', () => ({
   loadSyncLogs: vi.fn(),
   loadCachedVideos: vi.fn(),
   loadSessionInfo: vi.fn(),
-  loadExperimentFlags: vi.fn(),
   loadSyncMeta: vi.fn(),
 }));
 
@@ -37,10 +36,6 @@ describe('diagnostics', () => {
       { id: '2', title: 'B', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0, durationText: '', authorName: '', authorUrl: '', viewCountText: '', publishedTimeText: '', percentDurationWatched: 10 },
     ]);
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
-    vi.mocked(storage.loadExperimentFlags).mockResolvedValue({
-      kevlar_watch_later: true,
-      some_other_flag: false,
-    });
 
     (globalThis as any).chrome = {
       runtime: {
@@ -54,7 +49,11 @@ describe('diagnostics', () => {
           viewport: '1920x1080',
           mainWorldReady: true,
           raceConditionMarker: false,
-          hasGridRenderer: false
+          hasGridRenderer: false,
+          experiments: {
+            kevlar_watch_later: true,
+            some_other_flag: false,
+          },
         })),
       },
       storage: {

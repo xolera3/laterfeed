@@ -3,12 +3,12 @@ import {
   loadSessionInfo,
   loadSettings,
   loadSyncMeta,
-  saveExperimentFlags,
 } from '../../shared/storage';
 import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
-  EXPERIMENTS_EVENT,
+  EXPERIMENTS_REQUEST_EVENT,
+  EXPERIMENTS_RESPONSE_EVENT,
   TOAST_EVENT,
   CLOSE_TOAST_EVENT,
   MAIN_WORLD_READY_EVENT,
@@ -189,11 +189,33 @@ function listenForLogs(): void {
   });
 }
 
-function listenForExperiments(): void {
-  on<Record<string, unknown>>(EXPERIMENTS_EVENT, async (flags) => {
-    await saveExperimentFlags(flags);
-    logger.log('Saved EXPERIMENT_FLAGS to session storage');
-  }, { once: true });
+function requestLiveExperiments(): Promise<Record<string, boolean | number | string>> {
+  return new Promise((resolve) => {
+    let resolved = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const timer = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        unsubscribe?.();
+        resolve({});
+      }
+    }, 200);
+
+    unsubscribe = on<Record<string, boolean | number | string>>(
+      EXPERIMENTS_RESPONSE_EVENT,
+      (flags) => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timer);
+          resolve(flags);
+        }
+      },
+      { once: true },
+    );
+
+    emit(EXPERIMENTS_REQUEST_EVENT, {});
+  });
 }
 
 // Opportunistic Sync: Signals the background script when the user actually looks at the tab.
@@ -224,23 +246,27 @@ function initStorageBridgeSync(): void {
 function listenForDiagnosticsRequest(): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'GET_TAB_DIAGNOSTICS') {
-      const payload = {
-        url: window.location.pathname,
-        pageType: resolvePageType(window.location.pathname),
-        viewport: `${window.innerWidth}x${window.innerHeight}`,
-        mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
-        // Indicates if the cold-load deferral gate was triggered (bridgeData arrived after onYtPageDataFetched)
-        deferralActive: document.documentElement.dataset.ytwlDeferActive === 'true',
-        hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
-      };
-      sendResponse(payload);
+      void (async () => {
+        const experiments = await requestLiveExperiments();
+        const payload = {
+          url: window.location.pathname,
+          pageType: resolvePageType(window.location.pathname),
+          viewport: `${window.innerWidth}x${window.innerHeight}`,
+          mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
+          // Indicates if the cold-load deferral gate was triggered (bridgeData arrived after onYtPageDataFetched)
+          deferralActive: document.documentElement.dataset.ytwlDeferActive === 'true',
+          hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
+          experiments,
+        };
+        sendResponse(payload);
+      })();
+      return true;
     }
   });
 }
 
 listenForSessionInfo();
 listenForLogs();
-listenForExperiments();
 initStorageBridgeSync();
 initOpportunisticSync();
 listenForDiagnosticsRequest();

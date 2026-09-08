@@ -5,7 +5,6 @@ import {
   loadSyncLogs,
   loadCachedVideos,
   loadSessionInfo,
-  loadExperimentFlags,
   loadSyncMeta,
 } from '../../shared/storage';
 import { logger } from '../../shared/logger';
@@ -32,6 +31,7 @@ interface TabDiagnosticsPayload {
   mainWorldReady?: boolean;
   raceConditionMarker?: boolean;
   hasGridRenderer?: boolean;
+  experiments?: Record<string, boolean | number | string>;
   message?: string;
 }
 
@@ -135,7 +135,6 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     syncLogs,
     cachedVideos,
     sessionInfo,
-    allExperimentFlags,
     tabDiagnostics,
     storageBytes,
     alarms,
@@ -148,7 +147,6 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     loadSyncLogs(),
     loadCachedVideos(),
     loadSessionInfo(),
-    loadExperimentFlags(),
     getTabDiagnostics(),
     getStorageUsage(),
     chrome.alarms?.getAll?.().catch(() => []) ?? Promise.resolve([]),
@@ -161,8 +159,8 @@ export async function generateDiagnosticsPayload(): Promise<string> {
   const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown';
 
   const experiments: Record<string, boolean | number | string> = {};
-  if (allExperimentFlags) {
-    for (const [key, value] of Object.entries(allExperimentFlags)) {
+  if (tabDiagnostics.status === 'ok' && tabDiagnostics.experiments) {
+    for (const [key, value] of Object.entries(tabDiagnostics.experiments)) {
       if (key.startsWith('kevlar_') || key.startsWith('web_') || key.startsWith('rich_grid_')) {
         if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
           experiments[key] = value;

@@ -7,7 +7,9 @@ const BRIDGE_DATA_EVENT = 'YTWL_BRIDGE_DATA';
 export const MAIN_WORLD_READY_EVENT = 'YTWL_MAIN_READY';
 export const SESSION_INFO_EVENT = 'YTWL_SESSION_READY';
 export const LOG_EVENT = 'YTWL_LOG_EVENT';
-export const EXPERIMENTS_EVENT = 'YTWL_EXPERIMENTS_READY';
+/** On-demand relay channel for diagnostic experiment flags: isolated -> MAIN -> isolated */
+export const EXPERIMENTS_REQUEST_EVENT = 'YTWL_EXPERIMENTS_REQUEST';
+export const EXPERIMENTS_RESPONSE_EVENT = 'YTWL_EXPERIMENTS_RESPONSE';
 /** Relay channel: isolated content script → MAIN world toast dispatch. */
 export const TOAST_EVENT = 'YTWL_TOAST_COMMAND';
 export const CLOSE_TOAST_EVENT = 'YTWL_CLOSE_TOAST_COMMAND';
@@ -65,8 +67,8 @@ export function on<T>(
   eventName: string,
   callback: (payload: T) => void | Promise<void>,
   options?: AddEventListenerOptions
-): void {
-  document.addEventListener(eventName, (event: Event) => {
+): () => void {
+  const listener = (event: Event) => {
     const customEvent = event as CustomEvent<string>;
     if (customEvent.detail) {
       try {
@@ -81,5 +83,10 @@ export function on<T>(
         logger.error(`Failed to parse event ${eventName}:`, err);
       }
     }
-  }, options);
+  };
+
+  document.addEventListener(eventName, listener, options);
+  return () => {
+    document.removeEventListener(eventName, listener, options);
+  };
 }

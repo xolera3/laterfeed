@@ -182,19 +182,6 @@ export async function loadSessionInfo(): Promise<SessionInfo> {
 }
 
 // ---------------------------------------------------------------------------
-// Experiment Flags
-// ---------------------------------------------------------------------------
-
-export async function saveExperimentFlags(flags: Record<string, unknown>): Promise<void> {
-  await chrome.storage.session.set({ experimentFlags: flags });
-}
-
-export async function loadExperimentFlags(): Promise<Record<string, unknown> | null> {
-  const result = await chrome.storage.session.get('experimentFlags');
-  return (result.experimentFlags as Record<string, unknown>) || null;
-}
-
-// ---------------------------------------------------------------------------
 // Sync Metadata (persistent — survives browser restart)
 // ---------------------------------------------------------------------------
 
