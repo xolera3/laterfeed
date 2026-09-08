@@ -19,7 +19,7 @@
     <button
       id="sync-btn"
       class="btn btn-secondary sync-btn"
-      title="Syncs the latest 20 videos"
+      title="Syncs the latest 20 videos (Shortcut: Alt + Shift + S)"
       disabled={store.isSyncing}
       onclick={() => store.triggerSync('MANUAL_SYNC')}
     >

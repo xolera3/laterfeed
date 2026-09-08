@@ -22,6 +22,16 @@ describe('backgroundLogger', () => {
     expect(appendSpy).not.toHaveBeenCalled();
   });
 
+  it('logs debug messages to console without dispatching to storage', () => {
+    const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+    const appendSpy = vi.spyOn(storage, 'appendSyncLog').mockResolvedValue();
+
+    bgLogger.debug('Commands', 'Test debug message');
+
+    expect(debugSpy).toHaveBeenCalledWith('Test debug message');
+    expect(appendSpy).not.toHaveBeenCalled();
+  });
+
   it('logs warn messages to console and dispatches to storage with formatted error message', () => {
     const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const appendSpy = vi.spyOn(storage, 'appendSyncLog').mockResolvedValue();

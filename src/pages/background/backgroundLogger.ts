@@ -25,6 +25,14 @@ class BackgroundLogger {
     }
   }
 
+  debug(_context: string, message: string, error?: unknown): void {
+    if (error !== undefined) {
+      logger.debug(message, error);
+    } else {
+      logger.debug(message);
+    }
+  }
+
   info(context: string, message: string): void {
     this.logEvent('info', context, message);
   }

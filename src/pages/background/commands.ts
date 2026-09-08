@@ -1,0 +1,125 @@
+/** Background command dispatcher for extension keyboard shortcuts. */
+
+import { resolvePageType } from '../../shared/pageRouter';
+import { loadSessionInfo, loadSettings, saveSettings } from '../../shared/storage';
+import type { DisplayMode } from '../../shared/types';
+import { bgLogger } from './backgroundLogger';
+import { runSingleSync } from './syncRunner';
+
+export const COMMAND_TOGGLE_MODE = 'toggle-mode';
+export const COMMAND_QUICK_SYNC = 'quick-sync';
+
+const DESKTOP_YOUTUBE_URL_PATTERNS = [
+  'https://www.youtube.com/*',
+  'https://youtube.com/*',
+];
+
+const TOAST_ID_SYNC = 'ytwl-sync';
+const TOAST_DURATION_IN_PROGRESS_MS = 15_000;
+const TOAST_DURATION_RESULT_MS = 4_000;
+const TOAST_DURATION_ERROR_MS = 5_000;
+
+/** Toggles between 'full-feed' and the user's previously active display mode. */
+export async function handleToggleMode(): Promise<void> {
+  const settings = await loadSettings();
+  let nextDisplayMode: DisplayMode;
+  let nextPreviousMode = settings.previousDisplayMode ?? 'first-row';
+
+  if (settings.displayMode === 'full-feed') {
+    nextDisplayMode = nextPreviousMode;
+  } else {
+    nextPreviousMode = settings.displayMode;
+    nextDisplayMode = 'full-feed';
+  }
+
+  await saveSettings({
+    ...settings,
+    displayMode: nextDisplayMode,
+    previousDisplayMode: nextPreviousMode,
+  });
+
+  bgLogger.info('Commands', `Mode toggled: ${settings.displayMode} -> ${nextDisplayMode}`);
+
+  try {
+    const [activeTab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+      url: DESKTOP_YOUTUBE_URL_PATTERNS,
+    });
+
+    if (activeTab?.id && activeTab.url) {
+      const pathname = new URL(activeTab.url).pathname;
+      if (resolvePageType(pathname) === 'home') {
+        await chrome.tabs.reload(activeTab.id);
+      }
+    }
+  } catch (err) {
+    bgLogger.warn('Commands', 'Failed to reload active tab on mode toggle', err);
+  }
+}
+
+function sendTabToast(tabId: number | undefined, text: string, duration: number): void {
+  if (!tabId) return;
+  chrome.tabs.sendMessage(tabId, {
+    type: 'SHOW_TOAST',
+    text,
+    options: { duration, id: TOAST_ID_SYNC },
+  }).catch((err) => {
+    bgLogger.debug('Commands', 'Failed to deliver toast to active tab', err);
+  });
+}
+
+/** Triggers a quick sync and relays toast feedback to the active YouTube tab, if one exists. */
+export async function handleQuickSync(): Promise<void> {
+  bgLogger.info('Commands', 'Quick sync command triggered');
+
+  const [activeTab] = await chrome.tabs.query({
+    active: true,
+    currentWindow: true,
+    url: DESKTOP_YOUTUBE_URL_PATTERNS,
+  });
+  const activeTabId = activeTab?.id;
+
+  const sessionInfo = await loadSessionInfo();
+  if (sessionInfo.sessionIndex === undefined) {
+    sendTabToast(activeTabId, 'Sync skipped: Sign in to YouTube required', TOAST_DURATION_RESULT_MS);
+    return;
+  }
+
+  sendTabToast(activeTabId, 'Syncing Watch Later…', TOAST_DURATION_IN_PROGRESS_MS);
+
+  try {
+    const result = await runSingleSync('quick', 'manual');
+
+    if (result.ok) {
+      sendTabToast(activeTabId, 'Watch Later synced.', TOAST_DURATION_RESULT_MS);
+    } else if (result.error !== 'Another sync is already running') {
+      sendTabToast(activeTabId, 'Sync failed.', TOAST_DURATION_ERROR_MS);
+    }
+  } catch (err) {
+    bgLogger.error('Commands', 'Quick sync command failed unexpectedly', err);
+    sendTabToast(activeTabId, 'Sync failed.', TOAST_DURATION_ERROR_MS);
+  }
+}
+
+/** Registers listener for extension commands declared in manifest. */
+export function initCommands(): void {
+  if (typeof chrome === 'undefined' || !chrome.commands?.onCommand) {
+    return;
+  }
+
+  chrome.commands.onCommand.addListener((command) => {
+    if (command === COMMAND_TOGGLE_MODE) {
+      handleToggleMode().catch((err) => {
+        bgLogger.error('Commands', 'Toggle mode command execution failed', err);
+      });
+      return;
+    }
+
+    if (command === COMMAND_QUICK_SYNC) {
+      handleQuickSync().catch((err) => {
+        bgLogger.error('Commands', 'Quick sync command execution failed', err);
+      });
+    }
+  });
+}

@@ -19,6 +19,7 @@ describe('diagnostics', () => {
       fullSyncInterval: '1440',
       maxVideos: 500,
       displayMode: 'first-row',
+      previousDisplayMode: 'first-row',
       videoOrder: 'default',
       filterAds: false,
       filterWatched: false,

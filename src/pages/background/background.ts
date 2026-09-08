@@ -8,6 +8,7 @@ import { ExtensionMessageSchema, isSchemaValid } from '../../shared/schemas';
 import { bgLogger } from './backgroundLogger';
 import { handleSessionReport, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
 import { clearInnertubeContextCache } from './innertubeCache';
+import { initCommands } from './commands';
 
 async function handleInstalled(details: chrome.runtime.InstalledDetails): Promise<void> {
   if (details.reason === 'update') {
@@ -125,3 +126,5 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.runtime.onStartup.addListener(() => {
   void setupAlarms({ immediateQuick: true });
 });
+
+initCommands();

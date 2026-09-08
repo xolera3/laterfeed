@@ -6,12 +6,12 @@
  */
 module.exports = {
   '*.ts': [
-    'eslint --max-warnings 0',
+    'eslint --max-warnings 0 --no-warn-ignored',
     'vitest related --run --passWithNoTests',
     () => 'yarn typecheck',
   ],
   '*.svelte': [
-    'eslint --max-warnings 0',
+    'eslint --max-warnings 0 --no-warn-ignored',
     'vitest related --run --passWithNoTests',
     () => 'yarn check:svelte',
   ],

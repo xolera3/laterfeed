@@ -33,6 +33,7 @@
         class="mode-card" 
         class:selected={selectedMode === card.mode}
         data-mode={card.mode}
+        title={card.mode === 'full-feed' ? `${card.desc} (Shortcut: Alt + Shift + W)` : card.desc}
       >
         <input 
           type="radio" 

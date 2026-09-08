@@ -82,6 +82,7 @@ describe('loadSettings / saveSettings', () => {
       fullSyncInterval: '720',
       maxVideos: 500,
       displayMode: 'full-feed',
+      previousDisplayMode: 'first-row',
       videoOrder: 'shuffle',
       filterAds: true,
       filterWatched: true,
@@ -100,6 +101,7 @@ describe('loadSettings / saveSettings', () => {
     expect(loaded.maxVideos).toBe(500);
     expect(loaded.fullSyncInterval).toBe('1440');
     expect(loaded.filterAds).toBe(false);
+    expect(loaded.previousDisplayMode).toBe('first-row');
   });
 });
 

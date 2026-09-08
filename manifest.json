@@ -57,5 +57,21 @@
         "https://www.youtube.com/*"
       ]
     }
-  ]
+  ],
+  "commands": {
+    "toggle-mode": {
+      "suggested_key": {
+        "default": "Alt+Shift+W",
+        "mac": "Alt+Shift+W"
+      },
+      "description": "Toggle between Full Feed and previous display mode"
+    },
+    "quick-sync": {
+      "suggested_key": {
+        "default": "Alt+Shift+S",
+        "mac": "Alt+Shift+S"
+      },
+      "description": "Trigger quick sync of Watch Later videos"
+    }
+  }
 }

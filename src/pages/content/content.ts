@@ -237,13 +237,13 @@ function initStorageBridgeSync(): void {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
 
-    if (changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
+    if (changes.settings || changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
       void dispatchBridgeData();
     }
   });
 }
 
-function listenForDiagnosticsRequest(): void {
+function listenForTabMessages(): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'GET_TAB_DIAGNOSTICS') {
       void (async () => {
@@ -262,6 +262,20 @@ function listenForDiagnosticsRequest(): void {
       })();
       return true;
     }
+
+    if (message?.type === 'SHOW_TOAST' && typeof message.text === 'string') {
+      emitToast(message.text, message.options);
+      sendResponse?.({ ok: true });
+      return false;
+    }
+
+    if (message?.type === 'CLOSE_TOAST' && typeof message.id === 'string') {
+      emitCloseToast(message.id);
+      sendResponse?.({ ok: true });
+      return false;
+    }
+
+    return false;
   });
 }
 
@@ -269,5 +283,5 @@ listenForSessionInfo();
 listenForLogs();
 initStorageBridgeSync();
 initOpportunisticSync();
-listenForDiagnosticsRequest();
+listenForTabMessages();
 void dispatchBridgeData();

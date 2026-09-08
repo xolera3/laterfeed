@@ -8,6 +8,7 @@ export const AppSettingsSchema = v.object({
   fullSyncInterval: v.optional(v.pipe(v.string(), v.regex(/^\d+$/)), '1440'),
   maxVideos: v.optional(v.pipe(v.number(), v.minValue(20), v.maxValue(5000)), 500),
   displayMode: v.optional(v.picklist(['first-row', 'mixed', 'first-row-and-mixed', 'full-feed']), 'first-row'),
+  previousDisplayMode: v.optional(v.picklist(['first-row', 'mixed', 'first-row-and-mixed']), 'first-row'),
   videoOrder: v.optional(v.picklist(['default', 'shuffle']), 'default'),
   filterAds: v.optional(v.boolean(), false),
   filterWatched: v.optional(v.boolean(), false),

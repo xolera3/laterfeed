@@ -97,6 +97,7 @@ Handles authenticated background fetching, playlist pagination, cache reconcilia
 - **`playlistFetcher.ts`**: Async generator (`fetchPlaylistPages`) streaming playlist pages via `client.getPlaylist()` and `playlist.getContinuation()`.
 - **`cacheReconciliation.ts`**: ID-anchored reconciliation (`mergeByIdAnchor`). Anchors on the first matching video in `oldCache`, preserves the tail without duplicates, and falls back to positional merge on full reorders.
 - **`videoMapper.ts`**: Maps `YTNodes.PlaylistVideo` and `YTNodes.LockupView` nodes into canonical `CachedVideo` models.
+- **`commands.ts`**: Dispatches WebExtension keyboard shortcuts (`Alt+Shift+W` for focus mode toggle with active tab homepage reload; `Alt+Shift+S` for manual quick sync with live toast feedback).
 - **`backgroundLogger.ts`**: Logs to console and writes warnings/errors to `chrome.storage.local` (`syncLogs`) for diagnostics.
 
 ---
@@ -175,6 +176,7 @@ interface AppSettings {
   fullSyncInterval: string;
   maxVideos: number;
   displayMode: 'first-row' | 'mixed' | 'first-row-and-mixed' | 'full-feed';
+  previousDisplayMode?: 'first-row' | 'mixed' | 'first-row-and-mixed';
   videoOrder: 'default' | 'shuffle';
   filterAds: boolean;
   filterWatched: boolean;
