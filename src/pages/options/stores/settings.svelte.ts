@@ -7,6 +7,7 @@ import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProg
 import { logger } from '../../../shared/logger';
 
 const SYNC_SUCCESS_RESET_DELAY_MS = 3500;
+const SYNC_ERROR_RESET_DELAY_MS = 5000;
 const TOAST_DISPLAY_DURATION_MS = 2200;
 
 export class SettingsStore {
@@ -119,9 +120,10 @@ export class SettingsStore {
       if (this.syncStatusResetTimeout) {
         clearTimeout(this.syncStatusResetTimeout);
       }
+      const resetDelay = failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS;
       this.syncStatusResetTimeout = setTimeout(() => {
         void this.resetSyncStatus();
-      }, SYNC_SUCCESS_RESET_DELAY_MS);
+      }, resetDelay);
     });
   }
 

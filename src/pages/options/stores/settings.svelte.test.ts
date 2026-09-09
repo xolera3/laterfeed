@@ -29,6 +29,7 @@ describe('SettingsStore', () => {
   });
 
   afterEach(() => {
+    delete (globalThis as any).chrome;
     vi.useRealTimers();
   });
 
@@ -114,6 +115,47 @@ describe('SettingsStore', () => {
     expect(store.toastMessage).toBe('Will be destroyed');
 
     expect(() => store.destroy()).not.toThrow();
+  });
+
+  it('resets sync status after 3500ms on success', () => {
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_msg: unknown, cb: (res: unknown) => void) =>
+          cb({ ok: true, syncType: 'quick', freshCount: 20, totalCached: 42 }),
+        ),
+      },
+    };
+    const store = new SettingsStore();
+    store.triggerSync('MANUAL_SYNC');
+    expect(store.syncStatus).toBe('success');
+
+    vi.advanceTimersByTime(3499);
+    expect(store.syncStatus).toBe('success');
+
+    vi.advanceTimersByTime(1);
+    expect(store.syncStatus).toBe('idle');
+  });
+
+  it('resets sync status after 5000ms on error', () => {
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_msg: unknown, cb: (res: unknown) => void) =>
+          cb({ ok: false, error: 'Network error' }),
+        ),
+      },
+    };
+    const store = new SettingsStore();
+    store.triggerSync('MANUAL_SYNC');
+    expect(store.syncStatus).toBe('error');
+
+    vi.advanceTimersByTime(3500);
+    expect(store.syncStatus).toBe('error');
+
+    vi.advanceTimersByTime(1499);
+    expect(store.syncStatus).toBe('error');
+
+    vi.advanceTimersByTime(1);
+    expect(store.syncStatus).toBe('idle');
   });
 
   it('exports valid context helpers', () => {

@@ -25,21 +25,21 @@
   <div class="group-header">
     <h2>Homepage Display Mode</h2>
   </div>
-  <p class="section-intro">Select where your videos appear in the feed.</p>
+  <p class="section-intro">Choose how saved videos blend with YouTube recommendations.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
     {#each DISPLAY_MODE_CARDS as card (card.mode)}
-      <label 
-        class="mode-card" 
+      <label
+        class="mode-card"
         class:selected={selectedMode === card.mode}
         data-mode={card.mode}
         title={card.mode === 'full-feed' ? `${card.desc} (Shortcut: Alt + Shift + W)` : card.desc}
       >
-        <input 
-          type="radio" 
-          name="displayMode" 
-          class="visually-hidden" 
-          value={card.mode} 
+        <input
+          type="radio"
+          name="displayMode"
+          class="visually-hidden"
+          value={card.mode}
           checked={selectedMode === card.mode}
           onchange={() => handleModeSelect(card.mode)}
         />
@@ -63,7 +63,7 @@
         <ShuffleIcon class="shuffle-icon" />
         <span>Shuffle Video Order</span>
       </label>
-      <span class="description">Randomize video order in any display mode</span>
+      <span class="description">Randomize video order across all display modes</span>
     </div>
     <div class="setting-control">
       <label class="switch">

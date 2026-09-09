@@ -10,9 +10,9 @@ Instead of blocking recommendations or using slow DOM mutations, it intercepts a
 
 - **Zero-Flicker Native Rendering:** Modifies YouTube's `ytInitialData` and `/youtubei/v1/browse` response payloads in-place. Cards are rendered by YouTube's native engine.
 - **Multiple Display Modes:**
-  - **First Row (Default):** Prepends Watch Later items to the top row of your feed, pushing algorithmic recommendations down.
+  - **Top Row (Default):** Prepends Watch Later items to the top row of your feed, pushing algorithmic recommendations down.
   - **Mixed:** Interleaves your saved videos at regular intervals into the feed.
-  - **First Row & Mixed:** Top row prepending plus periodic interleaving into subsequent rows.
+  - **Top Row & Mixed:** Top row prepending plus periodic interleaving into subsequent rows.
   - **Full Feed:** Dedicated distraction-free feed filled entirely from your playlist.
 - **Smart Sorting & Filtering:**
   - **Order:** Chronological (default) or random shuffle (Fisher-Yates).
