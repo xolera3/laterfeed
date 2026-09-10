@@ -3,7 +3,6 @@
   import type { DisplayMode } from '../../../shared/types';
   import { DISPLAY_MODE_CARDS } from '../constants';
   import CheckIcon from '../icons/CheckIcon.svelte';
-  import ShuffleIcon from '../icons/ShuffleIcon.svelte';
   import DisplayModeDiagram from './DisplayModeDiagram.svelte';
 
   const store = getSettingsContext();
@@ -59,10 +58,7 @@
 
   <div class="shuffle-option-card">
     <div class="setting-info">
-      <label for="shuffle-mode">
-        <ShuffleIcon class="shuffle-icon" />
-        <span>Shuffle Video Order</span>
-      </label>
+      <label for="shuffle-mode">Shuffle Video Order</label>
       <span class="description">Randomize video order across all display modes</span>
     </div>
     <div class="setting-control">
@@ -216,20 +212,6 @@
     font-weight: 500;
     color: var(--text-main);
     cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-}
-
-.shuffle-option-card :global(.shuffle-icon) {
-    width: 15px;
-    height: 15px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-}
-
-.shuffle-option-card:hover :global(.shuffle-icon) {
-    color: var(--text-main);
 }
 
 @media (max-width: 600px) {
