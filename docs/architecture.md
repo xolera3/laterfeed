@@ -205,7 +205,7 @@ interface StorageSchema {
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
-  sessionIndex?: number;
+  sessionIndex?: number | null;
   delegatedSessionId?: string;
   innertube_context_cache?: Record<string, { data: string; cachedAt: number }>;
 }
@@ -237,7 +237,7 @@ interface BridgePayload {
   videos: CachedVideo[];
   settings: AppSettings;
   cacheStatus: CacheStatus;
-  cacheOwnerSessionIndex: number | undefined;
+  cacheOwnerSessionIndex: number | null | undefined;
   cacheOwnerDelegatedSessionId: string | undefined;
 }
 

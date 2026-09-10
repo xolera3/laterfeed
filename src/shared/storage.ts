@@ -155,13 +155,21 @@ export async function clearSyncLogs(): Promise<void> {
 // Session Info
 // ---------------------------------------------------------------------------
 
+/**
+ * Saves session identifiers to local storage.
+ *
+ * Storage lifecycle semantics:
+ * - `undefined`: removes the key from storage (uninitialized state on install or full reset).
+ * - `null`: explicitly persists `{ sessionIndex: null }` (evaluated anonymous / guest state).
+ * - `number`: explicitly persists active account index.
+ */
 export async function saveSessionInfo(
-  sessionIndex?: number | string,
+  sessionIndex?: number | string | null,
   delegatedSessionId?: string,
 ): Promise<void> {
   const parsed = v.parse(SessionInfoSchema, { sessionIndex, delegatedSessionId });
 
-  const toRemove: string[] = [];
+  const toRemove: (keyof StorageSchema)[] = [];
   if (parsed.sessionIndex === undefined) toRemove.push('sessionIndex');
   if (parsed.delegatedSessionId === undefined) toRemove.push('delegatedSessionId');
 
@@ -169,7 +177,13 @@ export async function saveSessionInfo(
     await chrome.storage.local.remove(toRemove);
   }
 
-  await set(parsed);
+  const toSet: Partial<StorageSchema> = {};
+  if (parsed.sessionIndex !== undefined) toSet.sessionIndex = parsed.sessionIndex;
+  if (parsed.delegatedSessionId !== undefined) toSet.delegatedSessionId = parsed.delegatedSessionId;
+
+  if (Object.keys(toSet).length > 0) {
+    await set(toSet);
+  }
 }
 
 export async function loadSessionInfo(): Promise<SessionInfo> {

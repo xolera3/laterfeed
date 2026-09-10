@@ -1,6 +1,7 @@
 import { extractFeedItems, extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import * as v from 'valibot';
 import { YtActionSchema } from '../../shared/schemas';
+import { extractSessionInfoFromYtcfg } from './dispatchSessionInfo';
 
 
 import {
@@ -310,19 +311,8 @@ function isFullFeedMode(mode: DisplayMode): boolean {
   return mode === 'full-feed';
 }
 
-function getCurrentSessionInfo(win: YtWindow): { sessionIndex?: number, delegatedSessionId?: string } {
-  const currentSessionIndexRaw = win.ytcfg?.get?.('SESSION_INDEX');
-  const currentDelegatedSessionIdRaw = win.ytcfg?.get?.('DELEGATED_SESSION_ID');
-  
-  const sessionIndex = currentSessionIndexRaw !== undefined && currentSessionIndexRaw !== '' 
-    ? Number(currentSessionIndexRaw) 
-    : undefined;
-
-  const delegatedSessionId = currentDelegatedSessionIdRaw !== undefined && currentDelegatedSessionIdRaw !== ''
-    ? String(currentDelegatedSessionIdRaw)
-    : undefined;
-
-  return { sessionIndex, delegatedSessionId };
+function getCurrentSessionInfo(win: YtWindow): { sessionIndex?: number | null, delegatedSessionId?: string } {
+  return extractSessionInfoFromYtcfg(win.ytcfg) ?? { sessionIndex: null };
 }
 
 function isCacheOwnerValid(context: ModifyContext): boolean {

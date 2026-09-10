@@ -2,6 +2,7 @@
 
 import { resolvePageType } from '../../shared/pageRouter';
 import { loadSessionInfo, loadSettings, saveSettings } from '../../shared/storage';
+import { isSessionAnonymous, isSessionUninitialized } from '../../shared/session';
 import type { DisplayMode } from '../../shared/types';
 import { bgLogger } from './backgroundLogger';
 import { runSingleSync } from './syncRunner';
@@ -81,7 +82,11 @@ export async function handleQuickSync(): Promise<void> {
   const activeTabId = activeTab?.id;
 
   const sessionInfo = await loadSessionInfo();
-  if (sessionInfo.sessionIndex === undefined) {
+  if (isSessionUninitialized(sessionInfo)) {
+    sendTabToast(activeTabId, 'Sync skipped: Open or refresh YouTube to get started', TOAST_DURATION_RESULT_MS);
+    return;
+  }
+  if (isSessionAnonymous(sessionInfo)) {
     sendTabToast(activeTabId, 'Sync skipped: Sign in to YouTube required', TOAST_DURATION_RESULT_MS);
     return;
   }

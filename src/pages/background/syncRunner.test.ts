@@ -83,4 +83,26 @@ describe('syncRunner cancellation', () => {
     await expect(result).resolves.toEqual({ ok: false, syncType: 'quick', error: 'Sync aborted' });
     expect(receivedSignal!.aborted).toBe(true);
   });
+
+  it('aborts sync with tab-required message when sessionIndex is undefined', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: undefined });
+
+    const result = await runSingleSync('quick', 'manual');
+    expect(result).toEqual({
+      ok: false,
+      syncType: 'quick',
+      error: 'Sync aborted: Please open or refresh YouTube to get started.',
+    });
+  });
+
+  it('aborts sync with logged-out message when sessionIndex is null', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: null });
+
+    const result = await runSingleSync('quick', 'manual');
+    expect(result).toEqual({
+      ok: false,
+      syncType: 'quick',
+      error: 'Sync aborted: You are not logged into YouTube.',
+    });
+  });
 });

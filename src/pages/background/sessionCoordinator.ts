@@ -1,6 +1,6 @@
 /** Coordinates session state transitions, preemption of in-flight syncs, and alarms. */
 
-import { isSameSession } from '../../shared/schemas';
+import { isSameSession, isSessionAnonymous } from '../../shared/session';
 import { loadSessionInfo, resetAccountSession } from '../../shared/storage';
 import type { SessionInfo, SessionReportResult } from '../../shared/types';
 import { clearAllAlarms, setupAlarms } from './alarms';
@@ -33,7 +33,7 @@ export async function handleSessionReport(
   await clearInnertubeContextCache();
 
   // 3. Branch: Logout vs Login/Switch
-  if (newSession.sessionIndex === undefined) {
+  if (isSessionAnonymous(newSession)) {
     await clearAllAlarms();
     bgLogger.info('Session', 'User logged out. Alarms cleared, cache wiped.');
     return { status: 'logged_out' };

@@ -72,7 +72,7 @@ export interface StorageSchema {
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
-  sessionIndex?: number;
+  sessionIndex?: number | null;
   delegatedSessionId?: string;
 }
 
@@ -83,7 +83,7 @@ export interface BridgePayload {
   /** Derived from storage on every page load — never stored directly. */
   cacheStatus: CacheStatus;
   /** The session index this cache belongs to. Used to prevent injecting wrong cache on account switch. */
-  cacheOwnerSessionIndex: number | undefined;
+  cacheOwnerSessionIndex: number | null | undefined;
   /** The brand account ID this cache belongs to. */
   cacheOwnerDelegatedSessionId: string | undefined;
 }

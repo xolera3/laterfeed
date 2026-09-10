@@ -9,7 +9,7 @@
   import DiagnosticsSection from './components/DiagnosticsSection.svelte';
   import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
-  import AlertCircleIcon from './icons/AlertCircleIcon.svelte';
+  import StatusBanner from './components/StatusBanner.svelte';
   import VideoCardIcon from './icons/VideoCardIcon.svelte';
   import ListIcon from './icons/ListIcon.svelte';
 
@@ -30,15 +30,23 @@
   <AppHeader />
 
   <main class="settings-card">
-    <!-- Logged Out Warning -->
-    {#if store.isLoggedOut}
-      <div id="logged-out-warning" class="error-banner" role="alert">
-        <AlertCircleIcon class="error-banner-icon" />
-        <div class="error-banner-content">
-          <strong class="error-banner-title">YouTube Account Required</strong>
-          <p class="error-banner-desc">Sign in to YouTube to sync your Watch Later playlist.</p>
-        </div>
-      </div>
+    <!-- Session Onboarding / Logged Out Warnings -->
+    {#if store.needsYouTubeVisit}
+      <StatusBanner
+        id="needs-visit-warning"
+        variant="warning"
+        title="YouTube Tab Required"
+        description="Open or refresh YouTube to get started."
+        actionText="Open"
+        actionHref="https://www.youtube.com"
+      />
+    {:else if store.isLoggedOut}
+      <StatusBanner
+        id="logged-out-warning"
+        variant="error"
+        title="YouTube Account Required"
+        description="Sign in to YouTube to sync your Watch Later playlist."
+      />
     {/if}
 
     <DisplayModeSection />
@@ -76,44 +84,6 @@
 </div>
 
 <style>
-.error-banner {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    background-color: rgba(var(--error-color-rgb), 0.08);
-    border: 1px solid rgba(var(--error-color-rgb), 0.25);
-    border-radius: var(--radius-md);
-    padding: 10px 14px;
-}
-
-.error-banner :global(.error-banner-icon) {
-    width: 16px;
-    height: 16px;
-    color: var(--error-color);
-    flex-shrink: 0;
-    margin-top: 1px;
-}
-
-.error-banner-content {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.error-banner-title {
-    color: var(--error-color);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.3;
-}
-
-.error-banner-desc {
-    color: var(--text-muted);
-    font-size: 12.5px;
-    line-height: 1.35;
-    margin: 0;
-}
-
 .info-card {
     display: flex;
     flex-direction: column;

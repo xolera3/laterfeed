@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 
 import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
+import { isSessionAnonymous, isSessionUninitialized } from '../../../shared/session';
 import type { AppSettings } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
 import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProgress } from '../../../shared/storage';
@@ -18,6 +19,7 @@ export class SettingsStore {
   syncStatusPrimary = $state('');
   syncStatusSecondary = $state('');
   isLoggedOut = $state(false);
+  needsYouTubeVisit = $state(false);
   toastMessage = $state<string | null>(null);
   toastIsError = $state(false);
   isSyncing = $state(false);
@@ -38,7 +40,8 @@ export class SettingsStore {
 
       this.settings = loadedSettings;
       this.syncMeta = loadedSyncMeta;
-      this.isLoggedOut = sessionInfo.sessionIndex === undefined;
+      this.needsYouTubeVisit = isSessionUninitialized(sessionInfo);
+      this.isLoggedOut = isSessionAnonymous(sessionInfo);
       this.syncProgress = activeProgress;
       if (activeProgress) {
         this.isSyncing = true;
@@ -146,8 +149,10 @@ export class SettingsStore {
       if (changes.syncMeta?.newValue) {
         this.syncMeta = changes.syncMeta.newValue as SyncMeta;
       }
-      if (changes.sessionIndex || changes.delegatedSessionId) {
-        this.isLoggedOut = changes.sessionIndex?.newValue === undefined;
+      if (changes.sessionIndex) {
+        const val = changes.sessionIndex.newValue as number | null | undefined;
+        this.needsYouTubeVisit = isSessionUninitialized(val);
+        this.isLoggedOut = isSessionAnonymous(val);
       }
     };
 

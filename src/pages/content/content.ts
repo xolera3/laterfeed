@@ -4,6 +4,8 @@ import {
   loadSettings,
   loadSyncMeta,
 } from '../../shared/storage';
+import * as v from 'valibot';
+import { SessionInfoSchema } from '../../shared/schemas';
 import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
@@ -63,11 +65,11 @@ export function emitCloseToast(id?: string): void {
  * 4. Cache has videos → ready to inject.
  */
 function deriveCacheStatus(
-  sessionIndex: number | undefined,
+  sessionIndex: number | null | undefined,
   syncMeta: SyncMeta,
   videoCount: number,
 ): CacheStatus {
-  if (sessionIndex === undefined) return 'awaiting-session';
+  if (sessionIndex == null) return 'awaiting-session';
   const everSynced = !!(syncMeta.lastQuickSyncTime ?? syncMeta.lastFullSyncTime);
   if (!everSynced) return 'pending-sync';
   return videoCount > 0 ? 'ready' : 'synced-empty';
@@ -153,21 +155,22 @@ async function dispatchBridgeData(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 function listenForSessionInfo(): void {
-  on<{ sessionIndex?: string | number; delegatedSessionId?: string }>(
+  on(
     SESSION_INFO_EVENT,
-    async (data) => {
+    async (rawData) => {
       if (typeof chrome !== 'undefined' && chrome.extension?.inIncognitoContext) {
         return;
       }
 
-      const sessionIndex = data.sessionIndex !== undefined && data.sessionIndex !== ''
-        ? Number(data.sessionIndex)
-        : undefined;
-      const delegatedSessionId = data.delegatedSessionId;
+      const sessionResult = v.safeParse(SessionInfoSchema, rawData);
+      if (!sessionResult.success) {
+        logger.warn('Received invalid session info from page:', sessionResult.issues);
+        return;
+      }
 
       const response = (await chrome.runtime.sendMessage({
         type: 'REPORT_SESSION',
-        payload: { sessionIndex, delegatedSessionId },
+        payload: sessionResult.output,
       }).catch((err) => {
         logger.warn('Failed to report session to background:', err);
         return null;

@@ -10,6 +10,7 @@ import {
   saveSyncProgress,
 } from '../../shared/storage';
 import type { SyncResult, SyncType } from '../../shared/types';
+import { getSessionSyncBlockReason } from '../../shared/session';
 import { bgLogger } from './backgroundLogger';
 import { setupFullSyncAlarm, setupQuickSyncAlarm } from './alarms';
 
@@ -39,9 +40,9 @@ async function canRunSync(trigger: string): Promise<string | null> {
   if (!settings.enabled) return 'Extension is disabled';
 
   const sessionInfo = await loadSessionInfo();
-
-  if (sessionInfo.sessionIndex === undefined) {
-    return 'Sync aborted: You are not logged into YouTube.';
+  const sessionBlockReason = getSessionSyncBlockReason(sessionInfo);
+  if (sessionBlockReason) {
+    return `Sync aborted: ${sessionBlockReason}`;
   }
 
   // Periodic Sync Filter: Skip background quick-syncs if the user isn't actively using YouTube.

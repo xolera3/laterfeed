@@ -18,7 +18,6 @@ import {
   loadSyncProgress,
   resetAccountSession,
 } from './storage';
-import { isSameSession } from './schemas';
 import { DEFAULT_SETTINGS } from './types';
 import type { AppSettings, CachedVideo, LogEntry, SyncMeta, SyncProgress } from './types';
 
@@ -248,6 +247,13 @@ describe('loadSessionInfo / saveSessionInfo', () => {
     expect(info.sessionIndex).toBeUndefined();
     expect(info.delegatedSessionId).toBeUndefined();
   });
+
+  it('persists null sessionIndex for anonymous evaluated sessions', async () => {
+    await saveSessionInfo(null, undefined);
+    const info = await loadSessionInfo();
+    expect(info.sessionIndex).toBeNull();
+    expect(info.delegatedSessionId).toBeUndefined();
+  });
 });
 
 describe('loadSyncMeta / saveSyncMeta', () => {
@@ -348,27 +354,16 @@ describe('clearAccountData', () => {
     expect(session.sessionIndex).toBe(1);
     expect(session.delegatedSessionId).toBe('brand2');
 
-    // Test logout reset
-    await resetAccountSession({ sessionIndex: undefined });
+    // Test logout reset with null
+    await resetAccountSession({ sessionIndex: null });
     const loggedOutSession = await loadSessionInfo();
-    expect(loggedOutSession.sessionIndex).toBeUndefined();
+    expect(loggedOutSession.sessionIndex).toBeNull();
     expect(loggedOutSession.delegatedSessionId).toBeUndefined();
-  });
-});
 
-describe('isSameSession', () => {
-  it('identifies identical sessions correctly', () => {
-    expect(isSameSession({ sessionIndex: 0 }, { sessionIndex: 0 })).toBe(true);
-    expect(isSameSession({ sessionIndex: '0' as unknown as number }, { sessionIndex: 0 })).toBe(true);
-    expect(isSameSession({ sessionIndex: 1, delegatedSessionId: 'abc' }, { sessionIndex: 1, delegatedSessionId: 'abc' })).toBe(true);
-    expect(isSameSession(undefined, undefined)).toBe(true);
-    expect(isSameSession({}, {})).toBe(true);
-  });
-
-  it('identifies different sessions correctly', () => {
-    expect(isSameSession({ sessionIndex: 0 }, { sessionIndex: 1 })).toBe(false);
-    expect(isSameSession({ sessionIndex: 0 }, undefined)).toBe(false);
-    expect(isSameSession({ sessionIndex: 0, delegatedSessionId: 'a' }, { sessionIndex: 0, delegatedSessionId: 'b' })).toBe(false);
-    expect(isSameSession({ sessionIndex: 0, delegatedSessionId: 'a' }, { sessionIndex: 0 })).toBe(false);
+    // Test uninitialized reset
+    await resetAccountSession({ sessionIndex: undefined });
+    const uninitializedSession = await loadSessionInfo();
+    expect(uninitializedSession.sessionIndex).toBeUndefined();
+    expect(uninitializedSession.delegatedSessionId).toBeUndefined();
   });
 });

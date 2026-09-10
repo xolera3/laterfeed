@@ -133,8 +133,28 @@ describe('handleQuickSync', () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue(loggedInSession);
   });
 
-  it('skips sync and notifies if user is logged out', async () => {
+  it('skips sync and notifies to refresh YouTube tab if session is uninitialized (undefined)', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: undefined });
+    const sendMessageMock = vi.fn(() => Promise.resolve());
+
+    (globalThis as unknown as { chrome: unknown }).chrome = {
+      tabs: {
+        query: vi.fn(() => Promise.resolve([{ id: 201 }])),
+        sendMessage: sendMessageMock,
+      },
+    };
+
+    await handleQuickSync();
+
+    expect(sendMessageMock).toHaveBeenCalledWith(201, expect.objectContaining({
+      type: 'SHOW_TOAST',
+      text: 'Sync skipped: Open or refresh YouTube to get started',
+    }));
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+  });
+
+  it('skips sync and notifies if user is logged out (null)', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: null });
     const sendMessageMock = vi.fn(() => Promise.resolve());
 
     (globalThis as unknown as { chrome: unknown }).chrome = {

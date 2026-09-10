@@ -83,14 +83,27 @@ describe('sessionCoordinator', () => {
     expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch');
   });
 
-  it('handles logout (0 -> undefined) cleanly without sync', async () => {
+  it('handles logout (0 -> null) cleanly without sync', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
 
-    const result = await handleSessionReport({ sessionIndex: undefined });
+    const result = await handleSessionReport({ sessionIndex: null });
 
     expect(result).toEqual({ status: 'logged_out' });
     expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
-    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: undefined });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null });
+    expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
+    expect(alarms.clearAllAlarms).toHaveBeenCalled();
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+  });
+
+  it('handles initial anonymous visit (undefined -> null) as logged_out', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: undefined });
+
+    const result = await handleSessionReport({ sessionIndex: null });
+
+    expect(result).toEqual({ status: 'logged_out' });
+    expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.clearAllAlarms).toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();

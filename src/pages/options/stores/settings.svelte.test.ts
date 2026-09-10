@@ -84,12 +84,58 @@ describe('SettingsStore', () => {
     expect(store.isSyncing).toBe(false);
   });
 
-  it('sets isLoggedOut to true if sessionIndex is undefined', async () => {
+  it('sets needsYouTubeVisit to true and isLoggedOut to false if sessionIndex is undefined', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({});
     const store = new SettingsStore();
     await store.loadAll();
 
+    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.isLoggedOut).toBe(false);
+  });
+
+  it('sets isLoggedOut to true and needsYouTubeVisit to false if sessionIndex is null', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: null });
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    expect(store.needsYouTubeVisit).toBe(false);
     expect(store.isLoggedOut).toBe(true);
+  });
+
+  it('updates needsYouTubeVisit and isLoggedOut via storage listener', async () => {
+    const store = new SettingsStore();
+    let localChangeListener: ((changes: Record<string, chrome.storage.StorageChange>) => void) | undefined;
+    (globalThis as any).chrome = {
+      storage: {
+        session: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
+        local: {
+          onChanged: {
+            addListener: vi.fn((cb) => {
+              localChangeListener = cb;
+            }),
+            removeListener: vi.fn(),
+          },
+        },
+      },
+    };
+
+    store.setupStorageListeners();
+    expect(localChangeListener).toBeDefined();
+
+    // Transition to anonymous (null)
+    localChangeListener!({ sessionIndex: { oldValue: undefined, newValue: null } });
+    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.isLoggedOut).toBe(true);
+
+    // Transition to authenticated (0)
+    localChangeListener!({ sessionIndex: { oldValue: null, newValue: 0 } });
+    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.isLoggedOut).toBe(false);
+
+    // Transition back to undefined (uninitialized)
+    localChangeListener!({ sessionIndex: { oldValue: 0, newValue: undefined } });
+    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.isLoggedOut).toBe(false);
   });
 
   it('sets isSyncing to true if active sync progress is returned', async () => {

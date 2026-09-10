@@ -1,4 +1,4 @@
-import { Innertube, Constants, ClientType, Log } from 'youtubei.js/web';
+import { Innertube, ClientType, Log } from 'youtubei.js/web';
 import type { SessionInfo } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { InnertubeStorageCache } from './innertubeCache';
@@ -132,7 +132,7 @@ export async function createWatchLaterClient(
     // MWEB yields high-quality thumbnails (unlike WEB's 100 low-quality items).
     client_type: ClientType.MWEB,
     cookie: sapisidCookie,
-    account_index: sessionInfo.sessionIndex,
+    account_index: sessionInfo.sessionIndex ?? undefined,
     on_behalf_of_user: sessionInfo.delegatedSessionId,
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       // Library already sets: Authorization (SAPISIDHASH), X-Goog-Authuser,

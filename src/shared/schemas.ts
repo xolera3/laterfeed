@@ -22,15 +22,21 @@ export type VideoOrder = AppSettings['videoOrder'];
 
 export const DEFAULT_SETTINGS: AppSettings = v.parse(AppSettingsSchema, {});
 
-const OptionalSessionIndexSchema = v.optional(
+const NullishSessionIndexSchema = v.nullish(
   v.pipe(
-    v.union([v.string(), v.number()]),
-    v.transform((val) => (val === '' ? undefined : Number(val)))
+    v.union([v.string(), v.number(), v.null()]),
+    v.transform((val) => (val === null || val === '' ? null : Number(val)))
   )
 );
 
 export const SessionInfoSchema = v.object({
-  sessionIndex: OptionalSessionIndexSchema,
+  /**
+   * Represents the YouTube authentication and onboarding state:
+   * - `undefined`: Uninitialized (extension installed, YouTube tab not yet opened/refreshed).
+   * - `null`: Evaluated anonymous (YouTube page visited, but user is logged out / guest).
+   * - `number`: Authenticated account index (e.g. 0, 1).
+   */
+  sessionIndex: NullishSessionIndexSchema,
   delegatedSessionId: v.optional(v.string()),
 });
 
@@ -55,27 +61,6 @@ export const ExtensionMessageSchema = v.variant('type', [
   v.object({ type: v.literal('REPORT_SESSION'), payload: SessionInfoSchema }),
   v.object({ type: v.literal('APPEND_LOG'), payload: _LogEntrySchema }),
 ]);
-
-/**
- * Compares two session objects for semantic equality with strict normalization.
- * Handles numeric vs string session indices and trimmed brand account IDs.
- */
-export function isSameSession(
-  a: SessionInfo | null | undefined,
-  b: SessionInfo | null | undefined,
-): boolean {
-  const aParsed = a ? v.safeParse(SessionInfoSchema, a) : null;
-  const bParsed = b ? v.safeParse(SessionInfoSchema, b) : null;
-  const aData = aParsed?.success ? aParsed.output : undefined;
-  const bData = bParsed?.success ? bParsed.output : undefined;
-
-  const aIndex = aData?.sessionIndex;
-  const bIndex = bData?.sessionIndex;
-  const aDelegated = aData?.delegatedSessionId?.trim() || undefined;
-  const bDelegated = bData?.delegatedSessionId?.trim() || undefined;
-
-  return aIndex === bIndex && aDelegated === bDelegated;
-}
 
 /**
  * Validates data against a Valibot schema (Fast Path).
