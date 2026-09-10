@@ -25,7 +25,7 @@
   <div class="group-header">
     <h2>Homepage Display Mode</h2>
   </div>
-  <p class="section-intro">Choose how saved videos blend with YouTube recommendations.</p>
+  <p class="section-intro">Choose how saved videos blend into your feed.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
     {#each DISPLAY_MODE_CARDS as card (card.mode)}
@@ -192,6 +192,7 @@
     margin: 0;
     overflow-wrap: break-word;
     word-break: break-word;
+    text-wrap: pretty;
 }
 
 .shuffle-option-card {

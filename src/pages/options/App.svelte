@@ -116,5 +116,6 @@
     font-size: var(--text-xs);
     color: var(--text-muted);
     line-height: 1.4;
+    text-wrap: pretty;
 }
 </style>

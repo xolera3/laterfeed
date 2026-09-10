@@ -100,6 +100,7 @@
     font-size: var(--text-xs);
     line-height: 1.35;
     margin: 0;
+    text-wrap: pretty;
 }
 
 .banner-action-btn {

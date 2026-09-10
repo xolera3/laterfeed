@@ -30,6 +30,7 @@
     color: var(--text-muted);
     line-height: 1.4;
     margin-top: -4px; /* Compensate for parent group gap to keep intro tight against header */
+    text-wrap: pretty;
 }
 
 .setting-item {
@@ -57,6 +58,7 @@
     font-size: var(--text-sm);
     color: var(--text-muted);
     line-height: 1.4;
+    text-wrap: pretty;
 }
 
 .setting-control {
