@@ -111,6 +111,7 @@
 
 .sync-primary-row strong {
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     color: var(--text-main);
 }
 
@@ -129,6 +130,7 @@
 .sync-secondary-row strong {
     color: var(--text-main);
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
 }
 
 .sync-stat-item {

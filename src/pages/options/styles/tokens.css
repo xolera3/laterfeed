@@ -1,0 +1,52 @@
+/* ==========================================================================
+   Design Tokens & Root Variables
+   ========================================================================== */
+:root {
+    color-scheme: dark;
+    --bg-color: #0f0f0f;
+    --card-bg: #141414;
+    --card-hover-bg: #1a1a1a;
+    --text-main: #f1f1f1;
+    --text-light: #d4d4d4;
+    --text-muted: #999999;
+    --primary-color: #f1f1f1;
+
+    /* Typography Scale */
+    --text-xs: 12.5px;
+    --text-sm: 13px;
+    --text-md: 14px;
+    --text-lg: 15px;
+    --text-xl: 16px;
+
+    --yt-brand-red: #ff0000;
+    --diagram-playlist-bg: #122538;
+
+    --accent-blue: #2b89f5;
+    --accent-blue-hover: #52b1ff;
+    --accent-blue-rgb: 43, 137, 245;
+
+    --border-color: #262626;
+    --border-hover: #3a3a3a;
+    --border-focus: var(--accent-blue);
+
+    --input-bg: #1a1a1a;
+
+    --success-color: #2ba640;
+    --warning-color: #f5a623;
+    --warning-color-rgb: 245, 166, 35;
+    --error-color: #ff4d4d;
+    --error-color-rgb: 255, 77, 77;
+
+    --radius-lg: 10px;
+    --radius-md: 6px;
+    --radius-sm: 4px;
+
+    --transition-fast: 0.15s ease;
+    --transition-smooth: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+
+    --z-tooltip: 100;
+    --z-toast: 1000;
+
+    --scrollbar-thumb: #3d3d3d;
+    --scrollbar-thumb-hover: #555555;
+}

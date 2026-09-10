@@ -97,7 +97,7 @@
 
 .banner-desc {
     color: var(--text-muted);
-    font-size: 12.5px;
+    font-size: var(--text-xs);
     line-height: 1.35;
     margin: 0;
 }
@@ -123,7 +123,7 @@
 .banner-action-btn:hover {
     background-color: rgba(var(--warning-color-rgb), 0.24);
     border-color: rgba(var(--warning-color-rgb), 0.5);
-    color: #ffffff;
+    color: var(--text-main);
 }
 
 .status-banner.error .banner-action-btn {
@@ -134,6 +134,6 @@
 .status-banner.error .banner-action-btn:hover {
     background-color: rgba(var(--error-color-rgb), 0.24);
     border-color: rgba(var(--error-color-rgb), 0.5);
-    color: #ffffff;
+    color: var(--text-main);
 }
 </style>

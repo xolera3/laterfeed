@@ -113,7 +113,7 @@
 }
 
 .info-item p {
-    font-size: 12.5px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
     line-height: 1.4;
 }

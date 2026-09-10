@@ -1,0 +1,87 @@
+/* ==========================================================================
+   Form Controls (Select, Input, Switch, Range Slider)
+   ========================================================================== */
+.custom-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: var(--input-bg);
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23999999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 14px;
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 8px 32px 8px 12px;
+    font-family: inherit;
+    font-size: var(--text-sm);
+    outline: none;
+    cursor: pointer;
+    min-width: 170px;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.custom-select:hover {
+    background-color: var(--card-hover-bg);
+    border-color: var(--border-hover);
+}
+
+.custom-select:focus {
+    border-color: var(--border-focus);
+    background-color: var(--input-bg);
+}
+
+.sync-control-group {
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.custom-interval-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background-color: var(--input-bg);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 6px 12px;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.custom-interval-wrapper:focus-within {
+    border-color: var(--border-focus);
+}
+
+.custom-input {
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    width: 50px;
+    outline: none;
+    text-align: right;
+}
+
+.input-unit {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+}
+
+.text-input {
+    background-color: var(--input-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    outline: none;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.text-input:focus {
+    border-color: var(--border-focus);
+    background-color: var(--input-bg);
+}
+

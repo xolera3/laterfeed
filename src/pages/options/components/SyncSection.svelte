@@ -51,7 +51,7 @@
     flex: 1;
     justify-content: center;
     padding: 8px 12px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
 }
 
@@ -62,7 +62,7 @@
 
     .sync-btn {
         padding: 8px 10px;
-        font-size: 12.5px;
+        font-size: var(--text-xs);
     }
 }
 </style>

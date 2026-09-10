@@ -263,7 +263,7 @@
     .mode-card-desc {
         grid-column: 1;
         grid-row: 2;
-        font-size: 12.5px;
+        font-size: var(--text-xs);
         color: var(--text-muted);
         line-height: 1.35;
         margin: 0;

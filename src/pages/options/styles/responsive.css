@@ -1,0 +1,97 @@
+/* ==========================================================================
+   Responsive Layout (<600px)
+   ========================================================================== */
+@media (max-width: 600px) {
+    html {
+        width: 380px;
+        max-width: 380px;
+        overflow-x: hidden;
+    }
+
+    body {
+        width: 380px;
+        max-width: 380px;
+        min-height: unset;
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: 12px 14px;
+        margin: 0 auto;
+    }
+
+    .settings-container {
+        gap: 14px;
+    }
+
+    .settings-card {
+        gap: 0;
+    }
+
+    .settings-group {
+        border: none;
+        border-radius: 0;
+        padding: 14px 0;
+        background-color: transparent;
+        border-top: 1px solid var(--border-color);
+        gap: 10px;
+    }
+
+    .settings-group:first-child {
+        border-top: none;
+        padding-top: 4px;
+    }
+
+    .group-header {
+        padding-bottom: 2px;
+        border-bottom: none;
+    }
+
+    .group-header h2 {
+        font-size: var(--text-lg);
+        font-weight: 600;
+        color: var(--text-main);
+        letter-spacing: -0.1px;
+    }
+
+    .section-intro {
+        margin-top: -2px; /* Slight offset adjustment under compact mobile header */
+        margin-bottom: 2px;
+    }
+
+    .setting-item {
+        padding: 0;
+        border-bottom: none;
+        gap: 16px;
+    }
+
+    .setting-info .description {
+        font-size: var(--text-xs);
+    }
+
+    .setting-item.vertical-mobile {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .vertical-mobile .setting-control {
+        width: 100%;
+    }
+
+    .custom-select {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .vertical-mobile .setting-actions {
+        display: flex;
+        width: 100%;
+        gap: 8px;
+    }
+
+    .vertical-mobile .setting-actions .btn {
+        flex: 1;
+        justify-content: center;
+        padding: 8px 12px;
+        font-size: var(--text-xs);
+    }
+}

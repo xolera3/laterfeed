@@ -1,0 +1,79 @@
+/* ==========================================================================
+   Custom Range Slider
+   ========================================================================== */
+.slider-container {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: opacity var(--transition-fast);
+}
+
+.slider-label {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+}
+
+.slider-input {
+    flex: 1;
+    max-width: 200px;
+}
+
+.range-value-label {
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-main);
+    width: 4ch;
+}
+
+.disabled-container {
+    opacity: 0.4;
+}
+
+.custom-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    background-color: var(--border-hover);
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+
+.custom-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: var(--accent-blue);
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+
+.custom-range::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: var(--accent-blue);
+    cursor: pointer;
+    border: none;
+    transition: background-color var(--transition-fast);
+}
+
+.custom-range:hover::-webkit-slider-thumb,
+.custom-range:active::-webkit-slider-thumb,
+.custom-range:hover::-moz-range-thumb,
+.custom-range:active::-moz-range-thumb {
+    background-color: var(--accent-blue-hover);
+}
+
+.custom-range:hover,
+.custom-range:active {
+    background-color: var(--border-hover);
+}
+
+.custom-range:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}

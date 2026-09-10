@@ -1,0 +1,54 @@
+/* ==========================================================================
+   Buttons & Icons
+   ========================================================================== */
+.btn {
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    padding: 8px 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.btn:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.btn:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.btn-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.btn-secondary {
+    background-color: var(--input-bg);
+    color: var(--text-main);
+}
+
+.btn-secondary:hover {
+    background-color: var(--card-hover-bg);
+    border-color: var(--border-hover);
+}
+
+.btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+@keyframes btn-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.btn-icon.spinning {
+    animation: btn-spin 1s linear infinite;
+}

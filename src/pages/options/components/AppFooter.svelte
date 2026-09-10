@@ -109,7 +109,7 @@
   justify-content: center;
   gap: 7px;
   min-height: 32px;
-  color: #d4d4d4;
+  color: var(--text-light);
   text-decoration: none;
   font-size: 13px;
   font-weight: 500;
@@ -165,19 +165,20 @@
   font-weight: 500;
   opacity: 0.75;
   letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
   user-select: none;
   transition: color var(--transition-fast), opacity var(--transition-fast);
 }
 
 .footer-version:hover {
-  color: #d4d4d4;
+  color: var(--text-light);
   opacity: 1;
 }
 
 @media (max-width: 600px) {
   .app-footer {
     padding: 14px 0 12px 0;
-    margin-top: -14px;
+    margin-top: -14px; /* Compensate for reduced vertical gap in mobile layout */
     gap: 6px;
     border-top: 1px solid var(--border-color);
   }
@@ -187,7 +188,7 @@
   }
 
   .footer-link {
-    font-size: 12.5px;
+    font-size: var(--text-xs);
     min-height: 30px;
     padding: 4px 8px;
     gap: 6px;
