@@ -53,6 +53,9 @@ export const DISPLAY_MODE_CARDS: readonly DisplayModeCard[] = [
 
 export const GITHUB_REPO_URL = 'https://github.com/xolera3/yt-watchlater';
 export const GITHUB_ISSUES_URL = 'https://github.com/xolera3/yt-watchlater/issues';
+export const GITHUB_RELEASES_URL = 'https://github.com/xolera3/yt-watchlater/releases';
+export const GITHUB_BUG_URL = 'https://github.com/xolera3/yt-watchlater/issues/new?template=bug_report.md';
+export const GITHUB_FEATURE_URL = 'https://github.com/xolera3/yt-watchlater/issues/new?template=feature_request.md';
 // TODO: Replace 'placeholder-id' with actual extension store IDs before public release
 export const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/placeholder-id';
 export const FIREFOX_STORE_URL = 'https://addons.mozilla.org/firefox/addon/placeholder-id/';
