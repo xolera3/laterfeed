@@ -1,10 +1,17 @@
-import type { CachedVideo, NativeCopiedThemedPalette } from '../../shared/types';
+import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette } from '../../shared/types';
+
+export interface ResetFullFeedOptions {
+  targetId?: string;
+  themedPalette?: NativeCopiedThemedPalette;
+  menuLabels?: ExtractedMenuLabels;
+}
 
 export class FeedSessionManager {
   public targetId: string | undefined;
   public fullFeedOffset: number = 0;
   public fullFeedVideos: CachedVideo[] = [];
   public fullFeedThemedPalette: NativeCopiedThemedPalette | undefined;
+  public fullFeedMenuLabels: ExtractedMenuLabels | undefined;
   /**
    * True when the user is viewing a native topic filter chip (e.g. Music, Gaming).
    * In this state, feed modification is bypassed so native category items are preserved.
@@ -25,18 +32,19 @@ export class FeedSessionManager {
     this.fullFeedOffset = 0;
     this.fullFeedVideos = [];
     this.fullFeedThemedPalette = undefined;
+    this.fullFeedMenuLabels = undefined;
     this.isNativeChipActive = false;
   }
 
   resetFullFeed(
     videos: CachedVideo[],
-    targetId?: string,
-    themedPalette?: NativeCopiedThemedPalette
+    options: ResetFullFeedOptions = {},
   ) {
-    this.targetId = targetId;
+    this.targetId = options.targetId;
     this.fullFeedOffset = 0;
     this.fullFeedVideos = [...videos];
-    this.fullFeedThemedPalette = themedPalette;
+    this.fullFeedThemedPalette = options.themedPalette;
+    this.fullFeedMenuLabels = options.menuLabels;
     this.isNativeChipActive = false;
   }
 

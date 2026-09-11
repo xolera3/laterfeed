@@ -3,10 +3,13 @@
  * Mutates the array in-place for efficiency (YouTube holds the same reference).
  */
 
-import type { CachedVideo, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
-import { createWatchLaterItem } from './cardCreator';
+import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
+import { createWatchLaterItem, type CreateCardOptions } from './cardCreator';
 
 export const FULL_FEED_SYNTHETIC_CONTINUATION = 'ytwl-full-feed-continuation';
+
+/** Default spacing interval between injected Watch Later cards in mixed feeds */
+export const DEFAULT_MIXED_INTERVAL = 4;
 
 type FullFeedContinuationMode = 'finite' | 'loop';
 
@@ -14,11 +17,13 @@ export interface FullFeedPageOptions {
   targetId?: string;
   continuationMode: FullFeedContinuationMode;
   themedPalette?: NativeCopiedThemedPalette;
+  menuLabels?: ExtractedMenuLabels;
   playlistId: string;
 }
 
 export interface InjectOptions {
   themedPalette?: NativeCopiedThemedPalette;
+  menuLabels?: ExtractedMenuLabels;
   playlistId: string;
   interval?: number;
   isContinuation?: boolean;
@@ -38,6 +43,92 @@ export function extractThemedPalette(feedItems: YtFeedItem[]): NativeCopiedTheme
     }
   }
   return undefined;
+}
+
+function asRecord(val: unknown): Record<string, unknown> | undefined {
+  return typeof val === 'object' && val !== null ? (val as Record<string, unknown>) : undefined;
+}
+
+function extractMenuFromItem(item: YtFeedItem) {
+  const content = asRecord(item?.richItemRenderer?.content);
+  const lockup = asRecord(content?.lockupViewModel);
+  const metadata = asRecord(lockup?.metadata);
+  const lockupMetadata = asRecord(metadata?.lockupMetadataViewModel);
+  const menuButton = asRecord(lockupMetadata?.menuButton);
+  const btn = asRecord(menuButton?.buttonViewModel);
+  if (!btn) return null;
+
+  const moreActions = typeof btn.accessibilityText === 'string' ? btn.accessibilityText : undefined;
+  const onTap = asRecord(btn.onTap);
+  const innertubeCommand = asRecord(onTap?.innertubeCommand);
+  const showSheetCommand = asRecord(innertubeCommand?.showSheetCommand);
+  const strategy = asRecord(showSheetCommand?.panelLoadingStrategy);
+  const inlineContent = asRecord(strategy?.inlineContent);
+  const sheetViewModel = asRecord(inlineContent?.sheetViewModel);
+  const contentVm = asRecord(sheetViewModel?.content);
+  const listViewModel = asRecord(contentVm?.listViewModel);
+  const items = listViewModel?.listItems;
+
+  return {
+    moreActions,
+    listItems: Array.isArray(items) ? items : undefined,
+  };
+}
+
+function extractLabelFromListItem(entry: unknown): { iconName?: string; text?: string } | null {
+  const entryRecord = asRecord(entry);
+  const vm = asRecord(entryRecord?.listItemViewModel);
+  if (!vm) return null;
+
+  const leadingImage = asRecord(vm.leadingImage);
+  const sources = leadingImage?.sources;
+  const firstSource = Array.isArray(sources) ? asRecord(sources[0]) : undefined;
+  const clientResource = asRecord(firstSource?.clientResource);
+  const iconName = typeof clientResource?.imageName === 'string' ? clientResource.imageName : undefined;
+
+  const title = asRecord(vm.title);
+  const text = typeof title?.content === 'string' ? title.content : undefined;
+
+  return { iconName, text };
+}
+
+/**
+ * Extracts localized 3-dots menu labels from native YouTube items in the feed.
+ * Aggregates across items until all 4 labels are discovered, or all items scanned.
+ * Returns undefined if no labels were found.
+ */
+export function extractMenuLabels(feedItems: YtFeedItem[]): ExtractedMenuLabels | undefined {
+  const labels: ExtractedMenuLabels = {};
+
+  for (const item of feedItems) {
+    const menu = extractMenuFromItem(item);
+    if (!menu) continue;
+
+    if (!labels.moreActions && menu.moreActions) {
+      labels.moreActions = menu.moreActions;
+    }
+
+    if (menu.listItems) {
+      for (const entry of menu.listItems) {
+        const { iconName, text } = extractLabelFromListItem(entry) ?? {};
+        if (!text) continue;
+
+        if (iconName === 'ADD_TO_QUEUE_TAIL' && !labels.addToQueue) {
+          labels.addToQueue = text;
+        } else if (iconName === 'BOOKMARK_BORDER' && !labels.saveToPlaylist) {
+          labels.saveToPlaylist = text;
+        } else if (iconName === 'SHARE' && !labels.share) {
+          labels.share = text;
+        }
+      }
+    }
+
+    if (labels.moreActions && labels.addToQueue && labels.saveToPlaylist && labels.share) {
+      break;
+    }
+  }
+
+  return Object.keys(labels).length > 0 ? labels : undefined;
 }
 
 export function createSyntheticFullFeedContinuation(targetId: string): YtFeedItem {
@@ -71,7 +162,7 @@ export function buildFullFeedPage(
   const safeOffset = Math.max(0, Math.min(offset, videos.length));
   const page = videos.slice(safeOffset, safeOffset + safePageSize);
   const nextOffset = safeOffset + page.length;
-  const items = createFeedItems(page, options.themedPalette, options.playlistId);
+  const items = createFeedItems(page, options);
 
   if (options.targetId && shouldAppendFullFeedContinuation(videos.length, nextOffset, options)) {
     items.push(createSyntheticFullFeedContinuation(options.targetId));
@@ -105,7 +196,7 @@ export function injectFirstRow(
   if (videos.length === 0 || feedItems.length === 0) return 0;
 
   const count = Math.min(videos.length, columnCount);
-  const cards = createFeedItems(videos.slice(0, count), options.themedPalette, options.playlistId);
+  const cards = createFeedItems(videos.slice(0, count), options);
 
   if (cards.length > 0) {
     feedItems.unshift(...cards);
@@ -125,7 +216,7 @@ export function injectMixed(
   videos: CachedVideo[],
   options: InjectOptions
 ): number {
-  const interval = options.interval ?? 4;
+  const interval = options.interval ?? DEFAULT_MIXED_INTERVAL;
   const isContinuation = options.isContinuation ?? false;
   const startIndex = isContinuation ? interval : Math.floor(Math.random() * interval) + 1;
   return insertMixedItems(feedItems, videos, startIndex, interval, options);
@@ -148,7 +239,7 @@ export function injectFirstRowAndMixed(
 ): number {
   if (videos.length === 0 || feedItems.length === 0) return 0;
 
-  const interval = options.interval ?? 4;
+  const interval = options.interval ?? DEFAULT_MIXED_INTERVAL;
   if (options.isContinuation) {
     return injectMixed(feedItems, videos, options);
   }
@@ -193,10 +284,9 @@ export function injectFullFeed(
 
 function createFeedItems(
   videos: CachedVideo[],
-  themedPalette: NativeCopiedThemedPalette | undefined,
-  playlistId: string = 'WL'
+  options: CreateCardOptions = {},
 ): YtFeedItem[] {
-  return videos.map((video) => createWatchLaterItem(video, themedPalette, playlistId) as YtFeedItem);
+  return videos.map((video) => createWatchLaterItem(video, options));
 }
 
 function insertMixedItems(
@@ -214,7 +304,11 @@ function insertMixedItems(
     i < feedItems.length && videoIndex < videos.length;
     i += interval + 1
   ) {
-    feedItems.splice(i, 0, createWatchLaterItem(videos[videoIndex], options.themedPalette, options.playlistId) as YtFeedItem);
+    feedItems.splice(
+      i,
+      0,
+      createWatchLaterItem(videos[videoIndex], options)
+    );
     videoIndex++;
   }
   return videoIndex;

@@ -20,7 +20,7 @@ const testVideo: CachedVideo = {
 describe('cardCreator', () => {
   describe('createWatchLaterItem', () => {
     it('constructs a valid richItemRenderer with lockupViewModel structure matching CachedVideo data', () => {
-      const result = createWatchLaterItem(testVideo, { darkThemePalette: {} }) as any;
+      const result = createWatchLaterItem(testVideo, { themedPalette: { darkThemePalette: {} } }) as any;
 
       expect(result).not.toBeNull();
       expect(result.richItemRenderer).toBeDefined();
@@ -138,7 +138,7 @@ describe('cardCreator', () => {
     });
 
     it('omits Watch Later toggle for non-WL playlists', () => {
-      const result = createWatchLaterItem(testVideo, undefined, 'PL1234') as any;
+      const result = createWatchLaterItem(testVideo, { playlistId: 'PL1234' }) as any;
       const lvm = result.richItemRenderer.content.lockupViewModel;
 
       const overlays = lvm.contentImage.thumbnailViewModel.overlays;
@@ -234,6 +234,10 @@ describe('cardCreator', () => {
 
       expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.text).toBe('LIVE');
       expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.badgeStyle).toBe('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE');
+
+      const menuItems = result.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel.menuButton.buttonViewModel.onTap.innertubeCommand.showSheetCommand.panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel.listItems;
+      expect(menuItems).toHaveLength(3);
+      expect(menuItems.some((item: any) => 'downloadListItemViewModel' in item)).toBe(false);
     });
 
     it('defaults thumbnailBadgeViewModel badgeStyle to THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT when video.badgeStyle is not provided', () => {
@@ -250,6 +254,37 @@ describe('cardCreator', () => {
 
       expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.text).toBe('10:00');
       expect(bottomOverlay.badges[0].thumbnailBadgeViewModel.badgeStyle).toBe('THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT');
+    });
+
+    it('attaches 3-dots menuButton to lockupMetadataViewModel', () => {
+      const result = createWatchLaterItem(testVideo) as any;
+      const metadata = result.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel;
+
+      expect(metadata.menuButton).toBeDefined();
+      expect(metadata.menuButton.buttonViewModel.iconName).toBe('MORE_VERT');
+      expect(metadata.menuButton.buttonViewModel.style).toBe('BUTTON_VIEW_MODEL_STYLE_MONO');
+
+      const items = metadata.menuButton.buttonViewModel.onTap.innertubeCommand.showSheetCommand
+        .panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel.listItems;
+      expect(items).toHaveLength(4);
+    });
+
+    it('applies custom menuLabels to menuButton when provided', () => {
+      const customLabels = {
+        moreActions: 'Дії',
+        addToQueue: 'У чергу',
+        saveToPlaylist: 'Зберегти',
+        share: 'Поділитись',
+      };
+      const result = createWatchLaterItem(testVideo, { menuLabels: customLabels }) as any;
+      const menuBtn = result.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel.menuButton.buttonViewModel;
+
+      expect(menuBtn.accessibilityText).toBe('Дії');
+      const items = menuBtn.onTap.innertubeCommand.showSheetCommand
+        .panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel.listItems;
+      expect(items[0].listItemViewModel.title.content).toBe('У чергу');
+      expect(items[1].listItemViewModel.title.content).toBe('Зберегти');
+      expect(items[3].listItemViewModel.title.content).toBe('Поділитись');
     });
   });
 });

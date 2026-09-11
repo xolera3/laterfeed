@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   FULL_FEED_SYNTHETIC_CONTINUATION,
   createSyntheticFullFeedContinuation,
+  extractThemedPalette,
+  extractMenuLabels,
   injectFirstRow,
   injectMixed,
   injectFirstRowAndMixed,
   injectFullFeed,
 } from './feedInjector';
-import type { CachedVideo } from '../../shared/types';
+import type { CachedVideo, YtFeedItem } from '../../shared/types';
 
 function makeVideoItem(id: string) {
   return {
@@ -268,5 +270,187 @@ describe('createSyntheticFullFeedContinuation', () => {
       ytwlSyntheticFullFeed: true,
       syntheticContinuationId: FULL_FEED_SYNTHETIC_CONTINUATION,
     });
+  });
+});
+
+describe('extractMenuLabels', () => {
+  it('returns undefined when feed items contain no menuButton', () => {
+    const feed = [makeVideoItem('a'), makeVideoItem('b')];
+    expect(extractMenuLabels(feed as YtFeedItem[])).toBeUndefined();
+  });
+
+  it('correctly extracts localized labels from native menuButton items', () => {
+    const nativeItemWithMenu: YtFeedItem = {
+      richItemRenderer: {
+        content: {
+          lockupViewModel: {
+            contentId: 'native_1',
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: 'Native Title' },
+                menuButton: {
+                  buttonViewModel: {
+                    accessibilityText: 'Дії над відео',
+                    onTap: {
+                      innertubeCommand: {
+                        showSheetCommand: {
+                          panelLoadingStrategy: {
+                            inlineContent: {
+                              sheetViewModel: {
+                                content: {
+                                  listViewModel: {
+                                    listItems: [
+                                      {
+                                        listItemViewModel: {
+                                          title: { content: 'Додати в чергу' },
+                                          leadingImage: { sources: [{ clientResource: { imageName: 'ADD_TO_QUEUE_TAIL' } }] },
+                                        },
+                                      },
+                                      {
+                                        listItemViewModel: {
+                                          title: { content: 'Зберегти у список' },
+                                          leadingImage: { sources: [{ clientResource: { imageName: 'BOOKMARK_BORDER' } }] },
+                                        },
+                                      },
+                                      {
+                                        listItemViewModel: {
+                                          title: { content: 'Поділитись' },
+                                          leadingImage: { sources: [{ clientResource: { imageName: 'SHARE' } }] },
+                                        },
+                                      },
+                                    ],
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const labels = extractMenuLabels([nativeItemWithMenu]);
+    expect(labels).toBeDefined();
+    expect(labels?.moreActions).toBe('Дії над відео');
+    expect(labels?.addToQueue).toBe('Додати в чергу');
+    expect(labels?.saveToPlaylist).toBe('Зберегти у список');
+    expect(labels?.share).toBe('Поділитись');
+  });
+
+  it('aggregates labels across multiple items when individual items have partial menus', () => {
+    const item1: YtFeedItem = {
+      richItemRenderer: {
+        content: {
+          lockupViewModel: {
+            contentId: 'native_partial_1',
+            metadata: {
+              lockupMetadataViewModel: {
+                menuButton: {
+                  buttonViewModel: {
+                    accessibilityText: 'More options',
+                    onTap: {
+                      innertubeCommand: {
+                        showSheetCommand: {
+                          panelLoadingStrategy: {
+                            inlineContent: {
+                              sheetViewModel: {
+                                content: {
+                                  listViewModel: {
+                                    listItems: [
+                                      {
+                                        listItemViewModel: {
+                                          title: { content: 'Share video' },
+                                          leadingImage: { sources: [{ clientResource: { imageName: 'SHARE' } }] },
+                                        },
+                                      },
+                                    ],
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const item2: YtFeedItem = {
+      richItemRenderer: {
+        content: {
+          lockupViewModel: {
+            contentId: 'native_partial_2',
+            metadata: {
+              lockupMetadataViewModel: {
+                menuButton: {
+                  buttonViewModel: {
+                    onTap: {
+                      innertubeCommand: {
+                        showSheetCommand: {
+                          panelLoadingStrategy: {
+                            inlineContent: {
+                              sheetViewModel: {
+                                content: {
+                                  listViewModel: {
+                                    listItems: [
+                                      {
+                                        listItemViewModel: {
+                                          title: { content: 'Queue it' },
+                                          leadingImage: { sources: [{ clientResource: { imageName: 'ADD_TO_QUEUE_TAIL' } }] },
+                                        },
+                                      },
+                                      {
+                                        listItemViewModel: {
+                                          title: { content: 'Save to list' },
+                                          leadingImage: { sources: [{ clientResource: { imageName: 'BOOKMARK_BORDER' } }] },
+                                        },
+                                      },
+                                    ],
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const labels = extractMenuLabels([item1, item2]);
+    expect(labels).toEqual({
+      moreActions: 'More options',
+      share: 'Share video',
+      addToQueue: 'Queue it',
+      saveToPlaylist: 'Save to list',
+    });
+  });
+
+  it('safely skips malformed, null, or ad items without throwing', () => {
+    const malformed = [
+      null as unknown as YtFeedItem,
+      { adSlotRenderer: {} } as unknown as YtFeedItem,
+      { richItemRenderer: { content: {} } } as unknown as YtFeedItem,
+    ];
+    expect(extractMenuLabels(malformed)).toBeUndefined();
   });
 });

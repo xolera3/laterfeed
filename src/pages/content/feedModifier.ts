@@ -7,17 +7,22 @@ import { extractSessionInfoFromYtcfg } from './dispatchSessionInfo';
 import {
   buildFullFeedPage,
   extractThemedPalette,
+  extractMenuLabels,
   injectFirstRow,
   injectFullFeed,
   injectMixed,
   injectFirstRowAndMixed,
+  DEFAULT_MIXED_INTERVAL,
 } from '../../adapters/youtube/feedInjector';
 import { filterAds } from '../../adapters/youtube/adFilter';
 import { WATCH_LATER_PLAYLIST_ID } from '../../adapters/youtube/cardCreator';
 import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
-import type { BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, NativeCopiedThemedPalette, YtWindow } from '../../shared/types';
+import type { BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
 import { logger } from '../../shared/logger';
+
+/** Number of visual card rows per page in full-feed pagination mode */
+const FULL_FEED_ROWS_PER_PAGE = 4;
 
 export interface ModifyContext {
   bridgeData: BridgePayload | null;
@@ -30,7 +35,7 @@ export interface ModifyResult {
   modified: boolean;
 }
 
-import { FeedSessionManager } from './FeedSessionManager';
+import { FeedSessionManager, type ResetFullFeedOptions } from './FeedSessionManager';
 
 function shuffleArray<T>(arr: T[]): T[] {
   const result = [...arr];
@@ -45,10 +50,9 @@ function shuffleArray<T>(arr: T[]): T[] {
 export function resetFullFeedState(
   context: ModifyContext,
   videos: CachedVideo[],
-  targetId?: string,
-  themedPalette?: NativeCopiedThemedPalette,
+  options: ResetFullFeedOptions = {},
 ): void {
-  context.feedSession.resetFullFeed(videos, targetId, themedPalette);
+  context.feedSession.resetFullFeed(videos, options);
 }
 
 
@@ -148,7 +152,11 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
 
   if (context.feedSession.fullFeedVideos.length === 0) {
     const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
-    resetFullFeedState(context, orderedVideos, payload.targetId ?? context.feedSession.targetId, context.feedSession.fullFeedThemedPalette);
+    resetFullFeedState(context, orderedVideos, {
+      targetId: payload.targetId ?? context.feedSession.targetId,
+      themedPalette: context.feedSession.fullFeedThemedPalette,
+      menuLabels: context.feedSession.fullFeedMenuLabels,
+    });
   }
 
   if (context.feedSession.fullFeedOffset >= context.feedSession.fullFeedVideos.length) {
@@ -162,12 +170,13 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
     return true;
   }
 
-  const pageSize = getColumnCount(document.documentElement.clientWidth) * 4;
+  const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
   const playlistId = settings.playlistId ?? WATCH_LATER_PLAYLIST_ID;
   const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
     targetId,
     continuationMode: 'finite',
     themedPalette: context.feedSession.fullFeedThemedPalette,
+    menuLabels: context.feedSession.fullFeedMenuLabels,
     playlistId,
   });
 
@@ -231,6 +240,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
   const cols = () => getColumnCount(document.documentElement.clientWidth, data, !isContinuation);
   const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
   const themedPalette = extractThemedPalette(feedItems);
+  const menuLabels = extractMenuLabels(feedItems);
 
   switch (mode) {
     case 'full-feed': {
@@ -240,10 +250,14 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       // per page render, avoiding the duplicate-first-page bug.
       if (!isContinuation) {
         const targetId = updateActiveFeedTarget(data, context);
-        resetFullFeedState(context, orderedVideos, targetId, themedPalette);
+        resetFullFeedState(context, orderedVideos, { targetId, themedPalette, menuLabels });
       } else if (context.feedSession.fullFeedVideos.length === 0 && orderedVideos.length > 0) {
         // Safety net: continuation arrived before any non-continuation render.
-        resetFullFeedState(context, orderedVideos, context.feedSession.targetId, context.feedSession.fullFeedThemedPalette);
+        resetFullFeedState(context, orderedVideos, {
+          targetId: context.feedSession.targetId,
+          themedPalette: context.feedSession.fullFeedThemedPalette,
+          menuLabels: context.feedSession.fullFeedMenuLabels,
+        });
       }
 
       if (!context.feedSession.targetId) {
@@ -254,12 +268,13 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       const nextOffset = injectFullFeed(
         feedItems,
         context.feedSession.fullFeedVideos,
-        cols() * 4,
+        cols() * FULL_FEED_ROWS_PER_PAGE,
         context.feedSession.fullFeedOffset,
         {
           targetId: context.feedSession.targetId,
           continuationMode: 'finite',
           themedPalette,
+          menuLabels: context.feedSession.fullFeedMenuLabels ?? menuLabels,
           playlistId,
         }
       );
@@ -267,11 +282,11 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       return context.feedSession.fullFeedOffset !== previousOffset;
     }
     case 'mixed':
-      return injectMixed(feedItems, orderedVideos, { interval: 4, isContinuation, themedPalette, playlistId }) > 0;
+      return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     case 'first-row-and-mixed':
-      return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: 4, isContinuation, themedPalette, playlistId }) > 0;
+      return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     default:
-      return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, playlistId }) > 0;
+      return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, menuLabels, playlistId }) > 0;
   }
 }
 

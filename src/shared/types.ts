@@ -28,6 +28,13 @@ export interface CachedVideo {
 
 export type NativeCopiedThemedPalette = unknown;
 
+export interface ExtractedMenuLabels {
+  moreActions?: string;
+  addToQueue?: string;
+  saveToPlaylist?: string;
+  share?: string;
+}
+
 export type SyncType = 'quick' | 'full';
 
 /**

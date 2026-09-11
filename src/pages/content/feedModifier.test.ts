@@ -173,6 +173,23 @@ describe('populateSyntheticFullFeedContinuation', () => {
     // no continuation token — shuffle mode is finite, stops once all videos are shown
     expect(firstItems.some((item) => Boolean((item as YtFeedItem).continuationItemRenderer))).toBe(false);
   });
+
+  it('preserves fullFeedMenuLabels when resetting fullFeedVideos on first synthetic continuation', () => {
+    sessionManager.reset();
+    sessionManager.fullFeedMenuLabels = { share: 'Поділитися' };
+    const context = { bridgeData: makeBridgeData('full-feed', 5), currentPage: 'home' as const, feedSession: sessionManager };
+    const action = {
+      appendContinuationItemsAction: {
+        targetId: 'rich-grid-target',
+        continuationItems: [],
+        ytwlSyntheticFullFeed: true,
+      },
+    };
+
+    const handled = populateSyntheticFullFeedContinuation(action, context);
+    expect(handled).toBe(true);
+    expect(sessionManager.fullFeedMenuLabels).toEqual({ share: 'Поділитися' });
+  });
 });
 
 
