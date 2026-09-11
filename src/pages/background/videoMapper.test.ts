@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Helpers, YTNodes } from 'youtubei.js/web';
 import { mapLockupView, mapPageVideos, mapPlaylistVideo, mapToCachedVideo } from './videoMapper';
+import { BADGE_STYLE_SPECIAL } from '../../shared/types';
 
 // Mirrors YTNode.prototype.is() so plain fixture objects satisfy ObservedArray's
 // firstOfType/filterType (both call node.is(...) internally) without needing full
@@ -111,7 +112,6 @@ describe('videoMapper', () => {
       thumbnailWidth: 686,
       thumbnailHeight: 386,
       durationText: '1:05:36',
-      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
       authorName: 'Evgeny Razinkov',
       authorUrl: '/@razinkov',
       authorId: 'UCcY6LFZNgZHR2skk4K_-PKw',
@@ -144,7 +144,6 @@ describe('videoMapper', () => {
       thumbnailWidth: 320,
       thumbnailHeight: 180,
       durationText: '10:00',
-      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
       authorName: 'Test Author',
       authorUrl: '/@test',
       authorId: 'UC123',
@@ -178,7 +177,6 @@ describe('videoMapper', () => {
       title: 'Runs Video',
       thumbnailUrl: 'http://example.com/thumb.jpg',
       durationText: '12:34',
-      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
       authorName: 'Channel Name',
       viewCountText: '26K views',
       publishedTimeText: '5 days ago',
@@ -202,7 +200,6 @@ describe('videoMapper', () => {
       title: 'Empty Info Video',
       thumbnailUrl: 'http://example.com/thumb.jpg',
       durationText: '5:00',
-      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
       authorName: 'Channel Name',
     });
   });
@@ -261,6 +258,66 @@ describe('videoMapper', () => {
     expect(cached?.publishedTimeText).toBeUndefined();
   });
 
+  it('maps PlaylistVideo with SPECIAL badge style preserving BADGE_STYLE_SPECIAL', () => {
+    const specialVideo = {
+      id: 'v_special',
+      title: { text: 'Special Event Video' },
+      thumbnails: [{ url: 'https://i.ytimg.com/vi/v_special/default.jpg' }],
+      duration: { text: '1:00:00' },
+      author: { name: 'Channel' },
+      thumbnail_overlays: {
+        firstOfType: () => ({
+          style: 'SPECIAL',
+          text: 'SPECIAL',
+        }),
+      },
+    } as any;
+
+    const cached = mapPlaylistVideo(specialVideo);
+    expect(cached?.badgeStyle).toBe(BADGE_STYLE_SPECIAL);
+    expect(cached?.durationText).toBe('1:00:00');
+  });
+
+  it('maps PlaylistVideo where duration.text is missing or N/A by falling back to overlayText', () => {
+    const fallbackVideo = {
+      id: 'v_fallback',
+      title: { text: 'Fallback Duration Video' },
+      thumbnails: [{ url: 'https://i.ytimg.com/vi/v_fallback/default.jpg' }],
+      duration: { text: 'N/A' },
+      author: { name: 'Channel' },
+      thumbnail_overlays: {
+        firstOfType: () => ({
+          style: 'DEFAULT',
+          text: '42:15',
+        }),
+      },
+    } as any;
+
+    const cached = mapPlaylistVideo(fallbackVideo);
+    expect(cached?.durationText).toBe('42:15');
+    expect(cached?.badgeStyle).toBeUndefined();
+  });
+
+  it('maps PlaylistVideo with UPCOMING status to default badgeStyle while preserving premiere/schedule text', () => {
+    const upcomingVideo = {
+      id: 'v_upcoming',
+      title: { text: 'Upcoming Premiere Video' },
+      thumbnails: [{ url: 'https://i.ytimg.com/vi/v_upcoming/default.jpg' }],
+      duration: { text: 'N/A' },
+      author: { name: 'Channel' },
+      thumbnail_overlays: {
+        firstOfType: () => ({
+          style: 'UPCOMING',
+          text: '12.09, 18:00',
+        }),
+      },
+    } as any;
+
+    const cached = mapPlaylistVideo(upcomingVideo);
+    expect(cached?.durationText).toBe('12.09, 18:00');
+    expect(cached?.badgeStyle).toBeUndefined();
+  });
+
   it('maps movie / film PlaylistVideo with empty video_info and channel endpoint fallback', () => {
     const movieVideo = {
       id: 'o_qN5u_V7l8',
@@ -288,13 +345,38 @@ describe('videoMapper', () => {
       title: 'Interstellar',
       thumbnailUrl: 'https://i.ytimg.com/vi/o_qN5u_V7l8/hqdefault.jpg',
       durationText: '2:49:04',
-      badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT',
       authorName: 'YouTube Movies',
       authorId: 'UClgRkhTL3_hImCAmdLfDE4g',
     });
     expect(cached?.authorUrl).toBeUndefined();
     expect(cached?.viewCountText).toBeUndefined();
     expect(cached?.publishedTimeText).toBeUndefined();
+  });
+
+  it('maps LockupView with non-default badgeStyle (e.g. LIVE) preserving badgeStyle', () => {
+    const liveLockupOverlays = Helpers.observe([
+      fakeNode('ThumbnailBottomOverlayView', {
+        badges: [
+          {
+            type: 'ThumbnailBadgeView',
+            text: 'LIVE',
+            badge_style: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE',
+          },
+        ],
+      }),
+    ] as any);
+
+    const liveLockup = fakeNode('LockupView', {
+      ...lockupViewSample,
+      content_image: {
+        ...lockupViewSample.content_image,
+        overlays: liveLockupOverlays,
+      },
+    });
+
+    const cached = mapLockupView(liveLockup as any);
+    expect(cached?.badgeStyle).toBe('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE');
+    expect(cached?.durationText).toBe('LIVE');
   });
 
   it('maps LockupView with single stats part correctly (views only)', () => {

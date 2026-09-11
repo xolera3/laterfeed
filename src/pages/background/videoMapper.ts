@@ -1,8 +1,18 @@
 /** Video mapping adapter module for normalizing YouTube playlist items (PlaylistVideo & LockupView) into CachedVideo. */
 
 import { YTNodes, type YT, type Misc } from 'youtubei.js/web';
-import type { CachedVideo } from '../../shared/types';
+import { BADGE_STYLE_DEFAULT, BADGE_STYLE_LIVE, BADGE_STYLE_SPECIAL, type CachedVideo } from '../../shared/types';
 import { logger } from '../../shared/logger';
+
+/**
+ * Maps InnerTube ThumbnailOverlayTimeStatus.style values to Desktop Kevlar thumbnailBadgeViewModel badgeStyle.
+ * Only styles with dedicated visual rendering in YouTube Kevlar (LIVE, SPECIAL) are mapped.
+ * Standard styles (DEFAULT, UPCOMING, etc.) evaluate to undefined and are omitted from storage.
+ */
+const PLAYLIST_STYLE_TO_BADGE_STYLE: Readonly<Record<string, string>> = {
+  LIVE: BADGE_STYLE_LIVE,
+  SPECIAL: BADGE_STYLE_SPECIAL,
+};
 
 // ============================================================================
 // Text Parsing & Extraction Helpers
@@ -97,21 +107,24 @@ export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null
 
   const resumeOverlay = raw.thumbnail_overlays.firstOfType(YTNodes.ThumbnailOverlayResumePlayback);
   const timeStatus = raw.thumbnail_overlays.firstOfType(YTNodes.ThumbnailOverlayTimeStatus);
-  const isLive = Boolean(raw.is_live || timeStatus?.style === 'LIVE');
-
-  let durationText: string | undefined;
-  let badgeStyle: string | undefined;
+  const style = timeStatus?.style;
 
   // NOTE: The YouTube API never returns the string 'N/A'.
   // 'N/A' is synthesized exclusively by youtubei.js (Text.toString() -> this.text || 'N/A')
   // when an expected text field is missing (e.g. live streams omit duration.lengthText).
-  if (isLive) {
-    durationText = (timeStatus?.text && timeStatus.text !== 'N/A') ? timeStatus.text : 'LIVE';
-    badgeStyle = 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE';
-  } else if (raw.duration?.text && raw.duration.text !== 'N/A') {
-    durationText = raw.duration.text;
-    badgeStyle = 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT';
-  }
+  const rawDuration = (raw.duration?.text && raw.duration.text !== 'N/A') ? raw.duration.text : undefined;
+  const overlayText = (timeStatus?.text && timeStatus.text !== 'N/A') ? timeStatus.text : undefined;
+
+  // For live streams, timeStatus overlay text contains "LIVE" (or localized equivalent).
+  // For regular videos, premieres, or scheduled streams, prefer rawDuration and fall back to overlayText.
+  const durationText = style === 'LIVE'
+    ? (overlayText ?? 'LIVE')
+    : (rawDuration ?? overlayText);
+
+  // BADGE_STYLE_DEFAULT is deliberately omitted from storage for standard videos to save
+  // quota and IPC serialization overhead; cardCreator defaults missing badgeStyle to BADGE_STYLE_DEFAULT.
+  // Styles without explicit custom rendering in YouTube Kevlar (e.g. UPCOMING, DEFAULT) evaluate to undefined.
+  const badgeStyle = style ? PLAYLIST_STYLE_TO_BADGE_STYLE[style] : undefined;
 
   return {
     id,
@@ -171,7 +184,9 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
   const bottomOverlay = thumbnailView?.overlays.firstOfType(YTNodes.ThumbnailBottomOverlayView);
   const badge = bottomOverlay?.badges[0];
   const durationText = (badge?.text && badge.text !== 'N/A') ? badge.text : undefined;
-  const badgeStyle = badge?.badge_style;
+  const rawBadgeStyle = badge?.badge_style;
+  // Omit BADGE_STYLE_DEFAULT to save storage quota; cardCreator defaults missing badgeStyle.
+  const badgeStyle = rawBadgeStyle && rawBadgeStyle !== BADGE_STYLE_DEFAULT ? rawBadgeStyle : undefined;
   const percentDurationWatched = bottomOverlay?.progress_bar?.start_percent;
 
   const metadataRows = raw.metadata?.metadata?.metadata_rows ?? [];

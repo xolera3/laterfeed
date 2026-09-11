@@ -5,6 +5,10 @@ export type { AppSettings, DisplayMode, VideoOrder, SessionInfo, LogEntry } from
 
 import type { AppSettings, LogEntry, SessionInfo } from './schemas';
 
+export const BADGE_STYLE_DEFAULT = 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT';
+export const BADGE_STYLE_LIVE = 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE';
+export const BADGE_STYLE_SPECIAL = 'THUMBNAIL_OVERLAY_BADGE_STYLE_SPECIAL';
+
 export interface CachedVideo {
   id: string;
   title: string;

@@ -168,6 +168,7 @@ interface CachedVideo {
   publishedTimeText: string;
   percentDurationWatched?: number;
   setVideoId?: string;
+  badgeStyle?: string;
 }
 
 interface AppSettings {

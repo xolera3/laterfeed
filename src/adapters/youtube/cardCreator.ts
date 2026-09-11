@@ -1,4 +1,4 @@
-import type { CachedVideo, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
+import { BADGE_STYLE_DEFAULT, type CachedVideo, type NativeCopiedThemedPalette, type YtFeedItem } from '../../shared/types';
 
 /** Fallback thumbnail dimensions matching native YouTube LockupView 16:9 ratio */
 const DEFAULT_THUMBNAIL_WIDTH = 686;
@@ -176,7 +176,7 @@ function buildProgressOverlay(video: CachedVideo) {
     return null;
   }
 
-  const badgeStyle = video.badgeStyle ?? 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT';
+  const badgeStyle = video.badgeStyle ?? BADGE_STYLE_DEFAULT;
 
   return {
     thumbnailBottomOverlayViewModel: {
