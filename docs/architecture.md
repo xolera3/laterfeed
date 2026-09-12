@@ -138,6 +138,12 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
   - `filterAds`: Filters promotional renderers (`AD_CONTENT_KEYS`) and logs warnings for unrecognized ad-like keys.
 - **Event Debugger (`window.__ytDebug`)**: Dev-only runtime controller (tree-shaken from production builds) for inspecting YouTube action bus events (`enable`, `disable`, `configure`, `status`).
 
+#### 2.3.1 Note: Kevlar & Wiz Runtime Coexistence
+
+> YouTube currently operates in a hybrid state where the legacy **Polymer (Kevlar)** outer shell (`<ytd-app>`) hosts modern **Wiz (Components on Web / CoW)** view models (such as `<yt-lockup-view-model>`). The extension's three-tier interception pipeline hooks into this outer Polymer lifecycle (`onYtPageDataFetched`, `onYtActionBoundListener_`), while its injected video cards already output native Wiz `lockupViewModel` structures.
+> 
+> For an empirical analysis of the YouTube runtime, transport mechanics, and serialization protocols, see [`docs/youtube/runtime-transport-and-wiz-migration.md`](./youtube/runtime-transport-and-wiz-migration.md).
+
 ---
 
 ### 2.4 Options Page & Popup (`src/pages/options/`)
