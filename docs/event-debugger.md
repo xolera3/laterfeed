@@ -67,8 +67,9 @@ The controller exposed on `window.__ytDebug` implements `YtEventDebuggerControll
 | `enabled` | `boolean` (getter/setter) | Enable or disable logging dynamically (persisted). |
 | `filter` | `Pattern` (getter/setter) | Set the inclusion filter (persisted). |
 | `exclude` | `Pattern` (getter/setter) | Set the exclusion filter (persisted). |
-| `logObject` | `boolean` (getter/setter) | When `true`, logs the full `Event` object; when `false`, logs a compact `{ eventName, actionName }` summary (persisted). |
+| `logObject` | `boolean` (getter/setter) | When `true`, logs the full `Event` or command object; when `false`, logs a compact summary (persisted). |
 | `eventTypes` | `string[]` (getter/setter) | List of DOM event types to listen for. Re-binds listeners automatically on assignment. |
+| `hookCommands` | `boolean` (getter/setter) | Intercept and log InnerTube commands via Kevlar Command Routers (`default_kevlar_base`) and `ytd-app.resolveCommand` (default: `true`, persisted). |
 
 ---
 
@@ -76,9 +77,10 @@ The controller exposed on `window.__ytDebug` implements `YtEventDebuggerControll
 
 Filters can be specified as a `string`, `string[]`, `RegExp`, or a custom predicate function `(eventName, detail, evt) => boolean`.
 
-The matching logic inspects both:
+The matching logic inspects:
 1. The DOM event name (e.g., `'yt-action'`, `'yt-navigate-finish'`).
 2. The action name from custom event payload (`evt.detail.actionName`, e.g., `'yt-append-continuation-items-action'`).
+3. The command name and payload from `resolveCommand` (e.g., `'playlistEditEndpoint'`, payload containing `'WL'`).
 
 ### Filter Types
 
@@ -149,18 +151,36 @@ __ytDebug.status();
 ```
 
 ### 5.7 Listening to Additional Custom Event Types
-If YouTube introduces new Polymer/Kevlar event types:
+If YouTube introduces new Polymer/Kevlar event types (or you want to listen for player/UI events):
 ```javascript
 __ytDebug.configure({
   eventTypes: [
     ...__ytDebug.eventTypes,
-    'yt-guide-toggle',
-    'yt-playlist-data-updated'
+    'yt-player-updated',
+    'yt-toggle-button'
   ]
 });
 ```
 
-### 5.8 Disabling, Clearing Storage, and Clean Up
+### 5.8 Monitor Command Resolver (`resolveCommand`)
+Track declarative InnerTube UI commands dispatched upon user clicks (e.g. adding/removing from Watch Later, opening toasts/dialogs). Automatically intercepts internal Kevlar Command Routers in `window.default_kevlar_base` (`.instance` / `.prototype`) and legacy `ytd-app.resolveCommand`:
+```javascript
+// Filter specifically for playlist edit commands
+__ytDebug.enable('playlistEdit');
+
+// Or monitor all commands and events without exclusions
+__ytDebug.enable('', []);
+```
+*Outputs: `[YT-DEBUG] command (playlistEditEndpoint): { command: { ... }, context: { ... } }`*
+
+> [!NOTE]
+> **Command Resolution vs. DOM Network Events:**
+> User button clicks (e.g. adding or removing videos from Watch Later) dispatch commands directly through the Command Router (`resolveCommand`) to the internal `fetch` transport. They do **not** emit DOM events like `yt-service-request-sent` or `yt-service-request-completed` (which are used only by legacy forms/feedback).
+> The visible UI outcomes are emitted as `yt-action` DOM events:
+> - `yt-open-popup-action`: toast snackbar displayed upon video removal.
+> - `yt-refresh-playlist-command`: UI refresh action emitted upon video addition.
+
+### 5.9 Disabling, Clearing Storage, and Clean Up
 ```javascript
 // Temporarily pause (saves enabled: false to localStorage)
 __ytDebug.disable();
@@ -181,8 +201,9 @@ By default, the debugger automatically persists its configuration in the browser
 ### What gets saved automatically:
 - `enabled`: active/inactive status (so `__ytDebug.enable()` stays active across page refreshes and navigations).
 - `filter`: current inclusion pattern (strings, string arrays, and RegExp patterns are preserved).
-- `exclude`: list of excluded events.
+- `exclude`: list of excluded events and commands.
 - `logObject`: compact vs. detailed logging mode.
+- `hookCommands`: whether `resolveCommand` interception is active.
 
 ### Note on Functions:
 If you pass a custom predicate function (e.g. `(name, detail) => boolean`), functions cannot be serialized to JSON and will only apply to the current page session. After a hard reload, it reverts to the baseline filter unless cleared or updated.
@@ -196,15 +217,17 @@ YouTube dispatches hundreds of telemetry and internal maintenance events per min
 - `yt-user-activity` (user cursor movement / interaction ticks)
 - `yt-pause-active-page-context`, `yt-prepare-page-dispose`
 - `yt-visibility-refresh`
-- `yt-service-request-sent`, `yt-service-request-completed` (raw network telemetry)
 - `yt-report-interaction`, `yt-set-client-context`
 - `yt-open-video-preview-action`, `yt-terminate-video-preview-action` (hover preview clips)
-- `yt-show-reload-ui-command`
 - `yt-rich-grid-resize-observed`, `ytd-update-elements-per-row-action`, `ytd-update-grid-state-action`
 - `yt-forward-redux-action-to-live-chat-iframe`
-- `yt-store-grafted-ve-action`, `ytd-log-youthere-nav`, `yt-stop-old-player`, `ytd-update-active-endpoint-action`
+- `yt-store-grafted-ve-action`, `ytd-log-youthere-nav`, `yt-stop-old-player`
 
 To override or clear the exclusion list, pass an empty array:
 ```javascript
 __ytDebug.enable('', []); // Caution: will log all noisy events
 ```
+
+> [!NOTE]
+> `__ytDebug.enable('', [])` clears the exclusion filter and shows all events **for the currently registered `eventTypes`** (primarily unsuppressing noisy Redux actions like `ytd-update-elements-per-row-action` and telemetry like `yt-user-activity`). It does **not** register listeners for unlisted DOM event types (e.g. `yt-player-updated` or standard browser events). To capture additional DOM event types, add them to `eventTypes` via `configure()` (§5.7).
+

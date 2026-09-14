@@ -2,6 +2,12 @@
 
 This document tracks deferred refactoring tasks, architectural improvements, and temporary code workarounds.
 
+> [!IMPORTANT]
+> ### ⚠️ AI Agent Directive: Current Runtime is Kevlar
+> **We are currently building for and interacting with YouTube's live Kevlar runtime.**
+> - Do **NOT** preemptively refactor, break, or refuse to use working Kevlar APIs (such as `ytd-app.resolveCommand`, `default_kevlar_base`, or Kevlar Action Bus) on the grounds of future Wiz deprecation.
+> - Ignore speculative future compatibility unless the user **explicitly asks** to work on forward-compatibility or address specific items in this registry.
+
 ---
 
 ## Template (Flexible)

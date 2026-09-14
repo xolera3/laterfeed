@@ -4,6 +4,13 @@ This document provides a normative, evidence-based reference on the YouTube web 
 
 It defines the architectural roadmap, risks, and technical requirements for preserving `yt-watchlater` functionality across YouTube's temporally uncertain frontend platform transitions.
 
+> [!IMPORTANT]
+> ### ⚠️ AI Agent & Developer Directive: Scope & Current Runtime Focus
+> **This document is an architectural research reference and future roadmap, NOT an immediate implementation mandate.**
+> - **Current Production Runtime is Kevlar:** YouTube actively runs on the Kevlar / CoW hybrid platform. The extension actively and stably interacts with Kevlar APIs, `default_kevlar_base`, `<ytd-app>` facades (such as `notifier.ts`), and Kevlar JSON payloads.
+> - **Agent Constraint:** **We are working with Kevlar.** Do **NOT** alter existing code, break working Kevlar functionality, or force speculative "Pure Wiz" refactoring unless the user **explicitly asks** for future compatibility.
+> - Strictly distinguish between `[FACT / CURRENT STATE]` (what works in production Kevlar today) and `[PROJECTION / FORECAST]` (hypothetical future deprecations). Never use future projections to justify removing or refusing to use functioning Kevlar code today.
+
 ---
 
 ## Epistemological Classification Framework
@@ -59,11 +66,11 @@ Because Google rolls out Wiz via gradual A/B experimentation (`VISITOR_INFO1_LIV
 * In Wiz, execution routes through Google's internal Closure DI container:
   * In Chrome: `_.QF().resolve(_.I5).resolveCommand(command, context)`
   * In Firefox: `_.zp().resolve(_.q_).resolveCommand(command, context)`
-* Element-level facade: In the hybrid state, `<ytd-app>` exposes a convenience method `ytdApp.resolveCommand(command)`.
+* Inbound Facade (Kevlar Hybrid): `<ytd-app>` exposes `ytdApp.resolveCommand(command)` via Polymer's `YtComponentBehavior` (delegating to `_.wi` -> `_.Dl.instance.resolveCommand`). This works stably for external callers (such as extension toasts via `notifier.ts`). However, internal YouTube UI components (such as watch later buttons or menus) bypass `<ytd-app>` entirely and invoke the DI command router instance (`_.Dl.instance` / `_.Yi.instance`) directly.
 
 #### `[FACT / CURRENT STATE]`
 * **DI Tokens are unstable**: Identifiers like `_.I5` or `_.q_` are minified build-time symbols that change on every weekly deployment.
-* `<ytd-app>` is a Polymer element. When the outer shell is rewritten in Wiz, `ytdApp.resolveCommand` will disappear.
+* `<ytd-app>` is a Polymer element. When the outer shell is rewritten in Wiz, `ytdApp.resolveCommand` will disappear (triggering the fallback `<ytwl-toast>` specified in DEBT-0003).
 
 #### `[CONJECTURE / DEBUNKED SPECULATION]`
 * *Past assumption*: "We can hook the DI container command token to intercept all user actions before dispatch."
@@ -218,7 +225,7 @@ The following audit maps every integration point in `yt-watchlater` against the 
 | **`attached` DOM Listener** | [`mainWorld.iife.ts:313`](../../src/pages/content/mainWorld.iife.ts#L313) | ❌ **Dead** | Polymer-specific event. Never fires in Wiz; initialization completely stalls. |
 | **`ytdApp.onYtPageDataFetched` (Tier 2)** | [`mainWorld.iife.ts:208`](../../src/pages/content/mainWorld.iife.ts#L208) | ❌ **Dead** | Polymer prototype method on `<ytd-app>`. Disappears; cold-load and SPA homepage feed injection completely halts. |
 | **`ytdApp.onYtActionBoundListener_` (Tier 3)** | [`mainWorld.iife.ts:278`](../../src/pages/content/mainWorld.iife.ts#L278) | ❌ **Dead** | Polymer Action Bus (`yt-append-continuation-items-action`). Infinite scroll (synthetic continuation & mixed mode) fails. |
-| **`ytd-app.resolveCommand`** | [`notifier.ts:125`](../../src/adapters/youtube/notifier.ts#L125) | ❌ **Dead** | Polymer element method. Toasts fail silently. |
+| **`ytd-app.resolveCommand`** | [`notifier.ts:125`](../../src/adapters/youtube/notifier.ts#L125) | 🟡 **Active in Kevlar** / ❌ **Dead in Pure Wiz** | In current Kevlar hybrid, actively functions as an inbound facade for native toasts. In Pure Wiz, `<ytd-app>` will be removed, requiring the autonomous Shadow DOM toast fallback (`<ytwl-toast>`). |
 | **Hardcoded `richGridRenderer` Path** | [`feedExtractor.ts:40`](../../src/adapters/youtube/feedExtractor.ts#L40) | ⚠️ **Fragile** | If the grid container transitions to `richGridViewModel`, direct path lookup returns `undefined`. |
 | **Background Sync Engine** | [`background/*.ts`](../../src/pages/background/) | 🟢 **100% Stable** | Communicates with MWEB InnerTube API via `youtubei.js`. Completely decoupled from desktop frontend architecture. |
 | **Storage & Bridging** | [`content.ts`](../../src/pages/content/content.ts), `chrome.storage.local` | 🟢 **100% Stable** | Platform WebExtension APIs. Zero dependence on YouTube runtime. |

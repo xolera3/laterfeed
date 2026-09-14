@@ -5,6 +5,9 @@ import {
   DEFAULT_DEBUGGER_OPTIONS,
   DEFAULT_EXCLUDE_FILTER,
   matchesPattern,
+  extractCommandName,
+  matchesCommandPattern,
+  isCommandMatchingFilter,
 } from './eventDebugger';
 import { logger } from '../../shared/logger';
 
@@ -130,6 +133,40 @@ describe('eventDebugger', () => {
       target.dispatchEvent(normalEvt);
       expect(debugSpy).toHaveBeenCalledTimes(1);
       expect(debugSpy).toHaveBeenCalledWith('[YT-DEBUG] yt-navigate-finish:', normalEvt);
+
+      controller.destroy();
+      debugSpy.mockRestore();
+    });
+
+    it('captures key Kevlar lifecycle events by default', () => {
+      const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+      const target = new EventTarget();
+
+      const controller = initYtEventDebugger({ target, enabled: true });
+
+      const eventsToTest = [
+        'yt-navigate',
+        'yt-navigate-error',
+        'yt-guide-toggle',
+        'yt-playlist-data-updated',
+        'yt-load-next-continuation',
+        'yt-service-request-sent',
+        'yt-service-request-completed',
+        'yt-service-request-error',
+      ];
+
+      eventsToTest.forEach(type => {
+        target.dispatchEvent(new CustomEvent(type));
+      });
+
+      expect(debugSpy).toHaveBeenCalledTimes(eventsToTest.length);
+      eventsToTest.forEach(type => {
+        expect(debugSpy).toHaveBeenCalledWith(`[YT-DEBUG] ${type}:`, expect.any(CustomEvent));
+      });
+
+      // Also ensure yt-show-reload-ui-command action is not excluded by default
+      target.dispatchEvent(new CustomEvent('yt-action', { detail: { actionName: 'yt-show-reload-ui-command' } }));
+      expect(debugSpy).toHaveBeenCalledWith('[YT-DEBUG] yt-action (yt-show-reload-ui-command):', expect.any(CustomEvent));
 
       controller.destroy();
       debugSpy.mockRestore();
@@ -293,6 +330,181 @@ describe('eventDebugger', () => {
       expect(localStorage.getItem('test_yt_debug_disabled')).toBeNull();
 
       controller.destroy();
+    });
+  });
+
+  describe('Command Resolver (resolveCommand) interception', () => {
+    describe('extractCommandName', () => {
+      it('returns primary non-metadata key from command', () => {
+        expect(extractCommandName({
+          commandMetadata: { webCommandMetadata: {} },
+          playlistEditEndpoint: { playlistId: 'WL' },
+        })).toBe('playlistEditEndpoint');
+
+        expect(extractCommandName({
+          openPopupAction: { popupType: 'TOAST' },
+        })).toBe('openPopupAction');
+      });
+
+      it('falls back to "command" for empty or non-object values', () => {
+        expect(extractCommandName(null)).toBe('command');
+        expect(extractCommandName({})).toBe('command');
+        expect(extractCommandName({ commandMetadata: {} })).toBe('command');
+      });
+    });
+
+    describe('isCommandMatchingFilter', () => {
+      it('matches by commandName and by JSON content', () => {
+        const cmd = {
+          playlistEditEndpoint: {
+            playlistId: 'WL',
+            actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'xyz123' }],
+          },
+        };
+
+        expect(isCommandMatchingFilter('playlistEditEndpoint', cmd, 'playlistEdit')).toBe(true);
+        expect(isCommandMatchingFilter('playlistEditEndpoint', cmd, 'xyz123')).toBe(true);
+        expect(isCommandMatchingFilter('playlistEditEndpoint', cmd, 'other')).toBe(false);
+        expect(isCommandMatchingFilter('playlistEditEndpoint', cmd, '')).toBe(true);
+      });
+
+      it('respects exclude filter for commands', () => {
+        const cmd = { signalAction: { signal: 'SOFT_RELOAD_PAGE' } };
+        expect(isCommandMatchingFilter('signalAction', cmd, '', ['signalAction'])).toBe(false);
+        expect(isCommandMatchingFilter('signalAction', cmd, '', ['other'])).toBe(true);
+      });
+    });
+
+    it('intercepts and logs resolveCommand calls when enabled', () => {
+      const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+      const mockOrigResolve = vi.fn().mockReturnValue({ handled: true });
+      const mockApp = { resolveCommand: mockOrigResolve };
+
+      const controller = initYtEventDebugger({
+        appElement: mockApp,
+        enabled: true,
+        persist: false,
+      });
+
+      expect(controller.hookCommands).toBe(true);
+
+      const command = {
+        playlistEditEndpoint: {
+          playlistId: 'WL',
+          actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'video_123' }],
+        },
+      };
+      const context = { form: { element: {} } };
+
+      const result = mockApp.resolveCommand(command, context);
+
+      expect(result).toEqual({ handled: true });
+      expect(mockOrigResolve).toHaveBeenCalledWith(command, context);
+      expect(debugSpy).toHaveBeenCalledTimes(1);
+      expect(debugSpy).toHaveBeenCalledWith('[YT-DEBUG] command (playlistEditEndpoint):', { command, context });
+
+      controller.destroy();
+      debugSpy.mockRestore();
+    });
+
+    it('does not log resolveCommand when disabled, but passes call through', () => {
+      const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+      const mockOrigResolve = vi.fn().mockReturnValue(42);
+      const mockApp = { resolveCommand: mockOrigResolve };
+
+      const controller = initYtEventDebugger({
+        appElement: mockApp,
+        enabled: false,
+        persist: false,
+      });
+
+      const res = mockApp.resolveCommand({ someCommand: true });
+      expect(res).toBe(42);
+      expect(mockOrigResolve).toHaveBeenCalled();
+      expect(debugSpy).not.toHaveBeenCalled();
+
+      controller.destroy();
+      debugSpy.mockRestore();
+    });
+
+    it('restores original resolveCommand on destroy()', () => {
+      const mockOrigResolve = vi.fn();
+      const mockApp = { resolveCommand: mockOrigResolve };
+
+      const controller = initYtEventDebugger({
+        appElement: mockApp,
+        enabled: true,
+        persist: false,
+      });
+
+      expect(mockApp.resolveCommand).not.toBe(mockOrigResolve);
+
+      controller.destroy();
+
+      expect(mockApp.resolveCommand).toBe(mockOrigResolve);
+    });
+
+    it('respects hookCommands = false configuration', () => {
+      const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+      const mockOrigResolve = vi.fn();
+      const mockApp = { resolveCommand: mockOrigResolve };
+
+      const controller = initYtEventDebugger({
+        appElement: mockApp,
+        enabled: true,
+        hookCommands: false,
+        persist: false,
+      });
+
+      expect(mockApp.resolveCommand).toBe(mockOrigResolve);
+
+      controller.hookCommands = true;
+      expect(mockApp.resolveCommand).not.toBe(mockOrigResolve);
+
+      mockApp.resolveCommand({ test: 1 });
+      expect(debugSpy).toHaveBeenCalledTimes(1);
+
+      controller.hookCommands = false;
+      expect(mockApp.resolveCommand).toBe(mockOrigResolve);
+
+      controller.destroy();
+      debugSpy.mockRestore();
+    });
+
+    it('hooks Kevlar command router instances and prototypes on window.default_kevlar_base', () => {
+      const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+      const origInstanceResolve = vi.fn().mockReturnValue(true);
+      const origProtoResolve = vi.fn().mockReturnValue(true);
+
+      class MockRouter {
+        resolveCommand = origProtoResolve;
+        static instance = { resolveCommand: origInstanceResolve };
+      }
+
+      (window as unknown as { default_kevlar_base: Record<string, unknown> }).default_kevlar_base = {
+        Yi: MockRouter,
+      };
+
+      const controller = initYtEventDebugger({
+        enabled: true,
+        persist: false,
+      });
+
+      expect(MockRouter.instance.resolveCommand).not.toBe(origInstanceResolve);
+
+      const command = { playlistEditEndpoint: { playlistId: 'WL' } };
+      MockRouter.instance.resolveCommand(command);
+
+      expect(origInstanceResolve).toHaveBeenCalledWith(command, undefined);
+      expect(debugSpy).toHaveBeenCalledWith('[YT-DEBUG] command (playlistEditEndpoint):', {
+        command,
+        context: undefined,
+      });
+
+      controller.destroy();
+      expect(MockRouter.instance.resolveCommand).toBe(origInstanceResolve);
+      delete (window as unknown as { default_kevlar_base?: Record<string, unknown> }).default_kevlar_base;
+      debugSpy.mockRestore();
     });
   });
 });

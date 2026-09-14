@@ -391,6 +391,10 @@ function dispatchCommand(command: Record<string, unknown>): boolean {
 }
 ```
 
+> [!NOTE]
+> `ytd-app.resolveCommand` serves as an **inbound facade** provided by Polymer's `YtComponentBehavior`. It delegates internally to YouTube's Closure DI command router (`_.Dl.instance` / `_.Yi.instance`), reliably rendering native toasts (`openPopupAction`) in the current Kevlar hybrid runtime.
+> Note that native YouTube buttons execute commands through the DI router directly rather than routing through `ytd-app`. If `<ytd-app>` is ever decommissioned in a future "Pure Wiz" rewrite, the extension will fall back to an autonomous Shadow DOM toast (`<ytwl-toast>`).
+
 ### 4.2 Secondary Method: Event Bus (`CustomEvent`)
 
 If `resolveCommand` is unavailable during early initialization, dispatch directly through the DOM:
