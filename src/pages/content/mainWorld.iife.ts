@@ -10,7 +10,7 @@
  * Page-aware: injection only runs on pages listed in pageRouter (currently homepage only).
  */
 
-import { LOG_EVENT, EXPERIMENTS_REQUEST_EVENT, EXPERIMENTS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
+import { LOG_EVENT, EXPERIMENTS_REQUEST_EVENT, EXPERIMENTS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
 
 import { resolvePageType, isActivePage } from '../../shared/pageRouter';
 import type { BridgePayload, YtWindow, YtdAppElement, PageDataDetail, YtActionEvent, YtPageType } from '../../shared/types';
@@ -274,13 +274,36 @@ function deferUntilBridgeData(): Promise<void> {
 }
 
 
-/** Tier 3: Intercepts continuation items loaded via infinite scroll and topic chip selection. */
+function handleWatchLaterRemovalAction(evt: YtActionEvent): void {
+  const targetId = bridgeData?.settings?.playlistId;
+  if (!targetId) return;
+
+  const endpoint = evt?.detail?.args?.[0]?.openPopupAction?.popup?.notificationActionRenderer?.actionButton?.buttonRenderer?.command?.playlistEditEndpoint;
+  if (endpoint?.playlistId !== targetId) return;
+
+  const removedId = endpoint.actions?.[0]?.addedVideoId;
+  if (typeof removedId === 'string' && removedId) {
+    if (bridgeData?.videos) {
+      bridgeData.videos = bridgeData.videos.filter((v) => v.id !== removedId);
+    }
+    sessionManager.removeVideo(removedId);
+    emit(REMOVE_CACHED_VIDEO_EVENT, { videoId: removedId });
+    logger.debug(`[MainWorld] Removed video ${removedId} from cache.`);
+  }
+}
+
+/** Tier 3: Intercepts continuation items and Watch Later popup actions. */
 function hookContinuationActions(ytdApp: YtdAppElement): void {
   const original = ytdApp.onYtActionBoundListener_;
   if (!original) return; // todo
 
   const hooked = function (this: YtdAppElement, evt: YtActionEvent) {
     const actionName = evt?.detail?.actionName;
+
+    if (actionName === 'yt-open-popup-action') {
+      handleWatchLaterRemovalAction(evt);
+    }
+
     // We intercept both 'append' (standard scroll) and 'reload' (e.g., filter chips) continuations.
     const isContinuationAction = actionName === 'yt-append-continuation-items-action' || actionName === 'yt-reload-continuation-items-command';
     if (isContinuationAction && isActivePage(currentPage)) {

@@ -3,6 +3,7 @@ import {
   loadSessionInfo,
   loadSettings,
   loadSyncMeta,
+  removeCachedVideo,
 } from '../../shared/storage';
 import * as v from 'valibot';
 import { SessionInfoSchema } from '../../shared/schemas';
@@ -14,6 +15,7 @@ import {
   TOAST_EVENT,
   CLOSE_TOAST_EVENT,
   MAIN_WORLD_READY_EVENT,
+  REMOVE_CACHED_VIDEO_EVENT,
   dispatchDataViaPostMessage,
   emit,
   on,
@@ -192,6 +194,20 @@ function listenForLogs(): void {
   });
 }
 
+function listenForVideoRemovals(): void {
+  on<{ videoId: string }>(REMOVE_CACHED_VIDEO_EVENT, async ({ videoId }) => {
+    if (!videoId || typeof videoId !== 'string') return;
+    try {
+      const removed = await removeCachedVideo(videoId);
+      if (removed) {
+        logger.info(`[ContentScript] Removed video ${videoId} from persistent storage.`);
+      }
+    } catch (err) {
+      logger.error(`[ContentScript] Failed to remove video ${videoId} from storage:`, err);
+    }
+  });
+}
+
 function requestLiveExperiments(): Promise<Record<string, boolean | number | string>> {
   return new Promise((resolve) => {
     let resolved = false;
@@ -284,6 +300,7 @@ function listenForTabMessages(): void {
 
 listenForSessionInfo();
 listenForLogs();
+listenForVideoRemovals();
 initStorageBridgeSync();
 initOpportunisticSync();
 listenForTabMessages();

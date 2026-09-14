@@ -13,6 +13,8 @@ export const EXPERIMENTS_RESPONSE_EVENT = 'YTWL_EXPERIMENTS_RESPONSE';
 /** Relay channel: isolated content script → MAIN world toast dispatch. */
 export const TOAST_EVENT = 'YTWL_TOAST_COMMAND';
 export const CLOSE_TOAST_EVENT = 'YTWL_CLOSE_TOAST_COMMAND';
+/** Relay channel: MAIN world → isolated content script cache removal. */
+export const REMOVE_CACHED_VIDEO_EVENT = 'YTWL_REMOVE_CACHED_VIDEO';
 
 function isValidBridgePayload(data: unknown): data is BridgePayload {
   if (!data || typeof data !== 'object') return false;

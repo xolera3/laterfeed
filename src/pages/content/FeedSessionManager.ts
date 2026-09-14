@@ -52,6 +52,21 @@ export class FeedSessionManager {
     this.fullFeedOffset = nextOffset;
   }
 
+  /**
+   * Removes a video from fullFeedVideos by ID.
+   * If the removed video was already rendered (index < fullFeedOffset),
+   * decrements fullFeedOffset to maintain pagination alignment and prevent skipping items.
+   */
+  removeVideo(videoId: string): boolean {
+    const index = this.fullFeedVideos.findIndex((v) => v.id === videoId);
+    if (index === -1) return false;
+    this.fullFeedVideos.splice(index, 1);
+    if (index < this.fullFeedOffset) {
+      this.fullFeedOffset = Math.max(0, this.fullFeedOffset - 1);
+    }
+    return true;
+  }
+
   updateTargetIfChanged(targetId: string | undefined): string | undefined {
     if (targetId && targetId !== this.targetId) {
       this.reset(targetId);

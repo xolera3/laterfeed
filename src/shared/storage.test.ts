@@ -5,6 +5,7 @@ import {
   loadCachedVideos,
   saveCachedVideos,
   saveSyncResult,
+  removeCachedVideo,
   clearAccountData,
   loadSyncLogs,
   appendSyncLog,
@@ -155,6 +156,34 @@ describe('saveSyncResult', () => {
 
     expect(await loadCachedVideos()).toEqual(videos);
     expect(await loadSyncMeta()).toEqual(meta);
+  });
+});
+
+describe('removeCachedVideo', () => {
+  it('removes a video and updates syncMeta cachedVideoCount', async () => {
+    const v1: CachedVideo = { id: 'v1', title: 'Video 1', thumbnailUrl: 'https://img/1' };
+    const v2: CachedVideo = { id: 'v2', title: 'Video 2', thumbnailUrl: 'https://img/2' };
+    await saveSyncResult([v1, v2], { cachedVideoCount: 2, lastQuickSyncTime: 5000 });
+
+    const result = await removeCachedVideo('v1');
+    expect(result).toBe(true);
+
+    const remaining = await loadCachedVideos();
+    expect(remaining).toEqual([v2]);
+    const meta = await loadSyncMeta();
+    expect(meta.cachedVideoCount).toBe(1);
+    expect(meta.lastQuickSyncTime).toBe(5000);
+  });
+
+  it('returns false and does not mutate storage if video is not found', async () => {
+    const v1: CachedVideo = { id: 'v1', title: 'Video 1', thumbnailUrl: 'https://img/1' };
+    await saveSyncResult([v1], { cachedVideoCount: 1 });
+
+    const result = await removeCachedVideo('non-existent');
+    expect(result).toBe(false);
+
+    expect(await loadCachedVideos()).toEqual([v1]);
+    expect((await loadSyncMeta()).cachedVideoCount).toBe(1);
   });
 });
 

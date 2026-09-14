@@ -112,6 +112,7 @@ Passive sensor and bridge between `chrome.storage` and the MAIN world context:
   - `visibilitychange`: Dispatches `OPPORTUNISTIC_SYNC` to background if cache is stale past `syncInterval`.
   - `SESSION_INFO_EVENT`: Relays detected session info to background via `REPORT_SESSION`.
   - `TOAST_EVENT` / `CLOSE_TOAST_EVENT`: Relays isolated world notifications to MAIN world for native toast rendering.
+  - `REMOVE_CACHED_VIDEO_EVENT`: Relays immediate video deletions from MAIN world to update `chrome.storage.local` atomically via `removeCachedVideo`.
   - `GET_TAB_DIAGNOSTICS`: Responds to options page diagnostic queries with runtime tab state.
 
 ---
@@ -129,6 +130,7 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
   3. **Tier 3 (`ytd-app.onYtActionBoundListener_`)**: Action bus hook.
      - *Topic Chip Click (`yt-reload-continuation-items-command`)*: Sets `isNativeChipActive = true`, shielding category feeds from modification.
      - *Infinite Scroll (`yt-append-continuation-items-action`)*: Injects synthetic continuation pages (Full Feed) or mutates continuation items in-place (Mixed).
+     - *Watch Later Removal (`yt-open-popup-action`)*: Intercepts Undo toast notifications across all YouTube pages, extracts the removed video's ID, immediately purges in-memory arrays (`bridgeData.videos`, `FeedSessionManager.fullFeedVideos` with offset adjustment), and relays `YTWL_REMOVE_CACHED_VIDEO` to `content.ts` for atomic deletion from `chrome.storage.local`.
 - **Feed State Management (`FeedSessionManager.ts`)**: Tracks grid `targetId`, `fullFeedOffset`, `fullFeedVideos`, `isNativeChipActive`, and `patchedResponses` (`WeakSet`).
 - **Feed Injection Modes (`feedInjector.ts` & `feedModifier.ts`)**:
   - `first-row`: Prepends N cards (`feedItems.unshift(...cards)`) calculated from dynamic columns.

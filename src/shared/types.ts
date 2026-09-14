@@ -191,6 +191,22 @@ export interface YtActionEvent {
         targetId?: string;
         continuationItems?: unknown[];
       };
+      openPopupAction?: {
+        popup?: {
+          notificationActionRenderer?: {
+            actionButton?: {
+              buttonRenderer?: {
+                command?: {
+                  playlistEditEndpoint?: {
+                    playlistId?: string;
+                    actions?: Array<{ addedVideoId?: string }>;
+                  };
+                };
+              };
+            };
+          };
+        };
+      };
       [key: string]: unknown;
     }>;
   };

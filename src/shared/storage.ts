@@ -72,6 +72,23 @@ export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Pro
 }
 
 /**
+ * Removes a video from the cache by its ID and updates sync metadata.
+ */
+export async function removeCachedVideo(videoId: string): Promise<boolean> {
+  const [videos, meta] = await Promise.all([loadCachedVideos(), loadSyncMeta()]);
+  const filtered = videos.filter((v) => v.id !== videoId);
+  if (filtered.length === videos.length) {
+    return false;
+  }
+  const updatedMeta: SyncMeta = {
+    ...meta,
+    cachedVideoCount: filtered.length,
+  };
+  await saveSyncResult(filtered, updatedMeta);
+  return true;
+}
+
+/**
  * Atomically clears the video cache and resets sync metadata.
  *
  * WHY single set(): two separate set() calls could leave storage in an
