@@ -102,7 +102,7 @@
         >
           <div class="setting-info">
             <span class="nav-tile-title">
-              <span class="info-prefix" aria-hidden="true">[i]</span>
+<!--              <span class="info-prefix" aria-hidden="true">[i]</span>-->
               <span>Help & FAQ</span>
             </span>
             <span class="description">Playlist sorting rules, common questions, and support</span>
@@ -174,9 +174,9 @@
     letter-spacing: -0.1px;
   }
 
-  .info-prefix {
+  /* .info-prefix {
     font-size: 12.5px;
-  }
+  } */
 }
 
 .nav-tile-title {
@@ -190,7 +190,7 @@
   line-height: 1.3;
 }
 
-.info-prefix {
+/* .info-prefix {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13.5px;
   font-weight: 600;
@@ -199,7 +199,7 @@
   user-select: none;
   line-height: 1;
   transform: translateY(0.5px);
-}
+} */
 
 .nav-row-chevron {
   color: var(--text-muted);

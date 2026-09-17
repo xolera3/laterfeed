@@ -45,7 +45,7 @@
   <details class="advanced-settings">
     <summary class="advanced-summary">
       <div class="summary-info">
-        <h2>Advanced</h2>
+        <h2>Advanced Settings</h2>
         <span class="description">Playlist ID, sync cadence, and cache limits</span>
       </div>
       <svg

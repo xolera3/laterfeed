@@ -13,17 +13,19 @@
     storeInfo?: StoreInfo;
   }
 
-  const { version, storeInfo: propStoreInfo }: Props = $props();
+  const { version: _version, storeInfo: propStoreInfo }: Props = $props();
 
+  /*
   // Safely support both Firefox 'browser' and Chromium 'chrome' runtimes
   const extApi = (typeof chrome !== 'undefined' ? chrome : null)
     ?? ((globalThis as unknown as { browser?: typeof chrome }).browser ?? null);
 
   const manifestVersion = $derived(
-    version ?? (extApi?.runtime?.getManifest?.()?.version
+    _version ?? (extApi?.runtime?.getManifest?.()?.version
       ? `v${extApi.runtime.getManifest().version}`
       : '')
   );
+  */
 
   const resolvedStore = $derived(propStoreInfo ?? getStoreInfo());
 </script>
@@ -68,6 +70,7 @@
     </a>
   </div>
 
+  <!--
   <div class="footer-meta">
     <span class="footer-product-name">Watch Later Feed for YouTube™</span>
     {#if manifestVersion}
@@ -80,6 +83,7 @@
       </span>
     {/if}
   </div>
+  -->
 </footer>
 
 <style>
@@ -89,9 +93,10 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 24px 0 16px 0;
+  padding: 16px 0 4px 0;
   width: 100%;
-  border-top: 1px solid var(--border-color);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid color-mix(in srgb, var(--border-color) 50%, transparent);
   margin-top: -8px;
 }
 
@@ -146,6 +151,7 @@
   opacity: 0.8;
 }
 
+/*
 .footer-meta {
   display: flex;
   align-items: center;
@@ -174,13 +180,13 @@
   color: var(--text-light);
   opacity: 1;
 }
+*/
 
 @media (max-width: 600px) {
   .app-footer {
-    padding: 14px 0 12px 0;
+    padding: 10px 0 2px 0;
     margin-top: -14px; /* Compensate for reduced vertical gap in mobile layout */
     gap: 6px;
-    border-top: 1px solid var(--border-color);
   }
 
   .footer-links {
@@ -192,11 +198,6 @@
     min-height: 30px;
     padding: 4px 8px;
     gap: 6px;
-  }
-
-  .footer-meta {
-    font-size: 11.5px;
-    gap: 5px;
   }
 }
 </style>

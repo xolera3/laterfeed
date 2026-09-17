@@ -28,6 +28,9 @@
 }
 
 html {
+    background-color: var(--bg-color);
+    color-scheme: dark;
+    min-height: 100vh;
     overflow-x: hidden;
 }
 

@@ -9,12 +9,13 @@ import {
 } from '../constants';
 
 describe('AppFooter', () => {
-  it('renders GitHub, Report Issue, Rate us, and version without mailto', () => {
+  it('renders GitHub, Report Issue, Rate us without mailto', () => {
     render(AppFooter, { version: 'v1.4.0' });
 
-    const versionElem = screen.getByText('v1.4.0');
-    expect(versionElem).toBeDefined();
-    expect(versionElem.id).toBe('footer-version');
+    // Version and product name temporarily commented out in UI
+    // const versionElem = screen.getByText('v1.4.0');
+    // expect(versionElem).toBeDefined();
+    // expect(versionElem.id).toBe('footer-version');
 
     const links = screen.getAllByRole('link');
     expect(links.length).toBe(3);
@@ -32,7 +33,7 @@ describe('AppFooter', () => {
     expect(rateLink.getAttribute('href')).toBe(CHROME_STORE_URL);
     expect(rateLink.getAttribute('target')).toBe('_blank');
 
-    expect(screen.getByText('Watch Later Feed for YouTube™')).toBeDefined();
+    // expect(screen.getByText('Watch Later Feed for YouTube™')).toBeDefined();
     // Mailto is intentionally omitted for clean UX
     expect(screen.queryByRole('link', { name: /contact/i })).toBeNull();
   });
