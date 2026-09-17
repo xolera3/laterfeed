@@ -56,6 +56,7 @@
       <DisplayModeSection />
       <FiltersSection />
       <SyncSection />
+      <AdvancedSection />
 
       <!-- Help & FAQ -->
       <section class="settings-group nav-group">
@@ -87,8 +88,6 @@
           </svg>
         </button>
       </section>
-
-      <AdvancedSection />
 
       <!-- Diagnostics & Export: hidden per user request, preserved for debugging -->
       {#if false}

@@ -43,8 +43,25 @@
 
 <section class="settings-group">
   <details class="advanced-settings">
-    <summary>
-      <h2>Advanced Settings</h2>
+    <summary class="advanced-summary">
+      <div class="summary-info">
+        <h2>Advanced</h2>
+        <span class="description">Playlist ID, sync cadence, and cache limits</span>
+      </div>
+      <svg
+        class="disclosure-chevron"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M6 9l6 6 6-6" />
+      </svg>
     </summary>
     <div class="advanced-settings-content">
       <div class="setting-item vertical-mobile">
@@ -126,43 +143,108 @@
 <style>
 .advanced-settings summary {
     cursor: pointer;
-    color: var(--text-muted);
     user-select: none;
+    list-style: none;
 }
 
-.advanced-settings summary:focus:not(:focus-visible) {
-    outline: none;
+.advanced-settings summary::-webkit-details-marker {
+    display: none;
 }
 
-.advanced-settings summary:focus-visible {
-    outline: 2px solid var(--border-focus);
-    outline-offset: 3px;
+.advanced-settings summary::marker {
+    display: none;
+}
+
+.advanced-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    padding: 0;
+    background: transparent;
     border-radius: var(--radius-sm);
 }
 
-.advanced-settings summary h2 {
-    display: inline-block;
-    font-size: 16px;
+.advanced-summary:focus:not(:focus-visible) {
+    outline: none;
+}
+
+.advanced-summary:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 4px;
+}
+
+.summary-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-align: left;
+}
+
+.summary-info h2 {
+    font-size: var(--text-xl);
     font-weight: 600;
     letter-spacing: -0.15px;
     margin: 0;
     color: var(--text-main);
+    line-height: 1.3;
 }
 
-.advanced-settings[open] summary {
+.summary-info .description {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    line-height: 1.4;
+    text-wrap: pretty;
+}
+
+.disclosure-chevron {
+    color: var(--text-muted);
+    opacity: 0.7;
+    flex-shrink: 0;
+    transition:
+        color var(--transition-fast),
+        opacity var(--transition-fast),
+        transform var(--transition-smooth);
+}
+
+.advanced-summary:hover .disclosure-chevron {
+    color: var(--text-main);
+    opacity: 1;
+    transform: translateY(2px);
+}
+
+.advanced-settings[open] .disclosure-chevron {
+    transform: rotate(180deg);
+}
+
+.advanced-settings[open] .advanced-summary:hover .disclosure-chevron {
+    transform: rotate(180deg) translateY(-2px);
+}
+
+.advanced-settings[open] .advanced-summary {
     border-bottom: 1px solid var(--border-color);
     padding-bottom: 10px;
     margin-bottom: 12px;
 }
 
 @media (max-width: 600px) {
-    .advanced-settings summary h2 {
-        font-size: 15px;
+    .summary-info h2 {
+        font-size: var(--text-lg);
+        letter-spacing: -0.1px;
     }
 
-    .advanced-settings[open] summary {
+    .summary-info .description {
+        font-size: var(--text-xs);
+    }
+
+    .advanced-settings[open] .advanced-summary {
         padding-bottom: 8px;
         margin-bottom: 10px;
+    }
+
+    .playlist-id-input {
+        width: 100%;
     }
 }
 

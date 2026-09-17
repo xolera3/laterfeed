@@ -18,6 +18,11 @@
         margin: 0 auto;
     }
 
+    #app {
+        width: 100%;
+        max-width: 100%;
+    }
+
     .settings-container {
         gap: 14px;
     }
@@ -50,6 +55,7 @@
         font-weight: 600;
         color: var(--text-main);
         letter-spacing: -0.1px;
+        line-height: 1.3;
     }
 
     .section-intro {
