@@ -7,7 +7,6 @@
   import SyncSection from './components/SyncSection.svelte';
   import FiltersSection from './components/FiltersSection.svelte';
   import AdvancedSection from './components/AdvancedSection.svelte';
-  import DiagnosticsSection from './components/DiagnosticsSection.svelte';
   import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
   import StatusBanner from './components/StatusBanner.svelte';
@@ -17,22 +16,58 @@
 
   let currentView = $state<'settings' | 'about'>('settings');
 
+  function navigateTo(view: 'settings' | 'about') {
+    if (view === 'about') {
+      if (window.location.hash !== '#help') {
+        window.location.hash = 'help';
+      }
+    } else {
+      if (window.location.hash) {
+        history.back();
+        setTimeout(() => {
+          if (window.location.hash) {
+            window.location.hash = '';
+          }
+        }, 50);
+      } else {
+        currentView = 'settings';
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+    }
+  }
+
   onMount(() => {
     void store.loadAll();
     store.setupStorageListeners();
 
+    function syncViewFromHash() {
+      const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+      const targetView = (rawHash === 'about' || rawHash === 'help' || rawHash === 'faq') ? 'about' : 'settings';
+      if (currentView !== targetView) {
+        currentView = targetView;
+      }
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+
+    if (window.location.hash) {
+      syncViewFromHash();
+    }
+
+    window.addEventListener('hashchange', syncViewFromHash);
+
     return () => {
       store.destroy();
+      window.removeEventListener('hashchange', syncViewFromHash);
     };
   });
 </script>
 
 <div class="settings-container">
-  <AppHeader {currentView} onNavigate={(v) => { currentView = v; }} />
+  <AppHeader />
 
   <main class="settings-card">
     {#if currentView === 'about'}
-      <AboutPage />
+      <AboutPage onBack={() => navigateTo('settings')} />
     {:else}
       <!-- Session Onboarding / Logged Out Warnings -->
       {#if store.needsYouTubeVisit}
@@ -63,14 +98,14 @@
         <button
           type="button"
           class="nav-row-btn"
-          onclick={() => { currentView = 'about'; }}
+          onclick={() => navigateTo('about')}
         >
           <div class="setting-info">
             <span class="nav-tile-title">
               <span class="info-prefix" aria-hidden="true">[i]</span>
               <span>Help & FAQ</span>
             </span>
-            <span class="description">Keyboard controls, sorting rules, and guides</span>
+            <span class="description">Playlist sorting rules, common questions, and support</span>
           </div>
           <svg
             class="nav-row-chevron"
@@ -88,11 +123,6 @@
           </svg>
         </button>
       </section>
-
-      <!-- Diagnostics & Export: hidden per user request, preserved for debugging -->
-      {#if false}
-        <DiagnosticsSection />
-      {/if}
     {/if}
   </main>
 

@@ -1,15 +1,7 @@
 <script lang="ts">
   import { getSettingsContext } from '../stores/settings.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
-  import ArrowLeftIcon from '../icons/ArrowLeftIcon.svelte';
   import { logger } from '../../../shared/logger';
-
-  interface Props {
-    currentView: 'settings' | 'about';
-    onNavigate: (view: 'settings' | 'about') => void;
-  }
-
-  const { currentView, onNavigate }: Props = $props();
 
   const store = getSettingsContext();
 
@@ -33,10 +25,6 @@
       window.open(chrome.runtime.getURL('src/pages/options/index.html'));
     }
   }
-
-  function toggleAbout() {
-    onNavigate(currentView === 'about' ? 'settings' : 'about');
-  }
 </script>
 
 <header class="app-header">
@@ -47,26 +35,15 @@
     <div class="brand-text">
       <div class="title-row">
         <h1>Watch Later Feed</h1>
-        {#if currentView === 'about'}
-          <button
-            class="nav-btn nav-btn--back"
-            title="Back to Settings"
-            aria-label="Back to Settings"
-            onclick={toggleAbout}
-          >
-            <ArrowLeftIcon size={16} />
-          </button>
-        {:else}
-          <button
-            id="open-tab-btn"
-            class="open-tab-inline-btn"
-            title="Open options in new tab"
-            aria-label="Open options in new tab"
-            onclick={openInTab}
-          >
-            <ExternalLinkIcon />
-          </button>
-        {/if}
+        <button
+          id="open-tab-btn"
+          class="open-tab-inline-btn"
+          title="Open options in new tab"
+          aria-label="Open options in new tab"
+          onclick={openInTab}
+        >
+          <ExternalLinkIcon />
+        </button>
       </div>
       <p class="subtitle">Customize your YouTube feed</p>
     </div>
@@ -160,35 +137,6 @@ h1 {
 .open-tab-inline-btn :global(svg) {
     width: 16px;
     height: 16px;
-}
-
-.nav-btn {
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 20px;
-    width: 20px;
-    opacity: 0.7;
-    transition: color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-}
-
-.nav-btn:hover {
-    color: var(--text-main);
-    opacity: 1;
-}
-
-.nav-btn:active {
-    transform: scale(0.9);
-}
-
-.nav-btn--back {
-    opacity: 0.85;
-    color: var(--text-light);
 }
 
 .header-actions {
