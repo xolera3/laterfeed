@@ -11,8 +11,6 @@
   import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
   import StatusBanner from './components/StatusBanner.svelte';
-  import VideoCardIcon from './icons/VideoCardIcon.svelte';
-  import ListIcon from './icons/ListIcon.svelte';
 
   const store = new SettingsStore();
   setSettingsContext(store);
@@ -59,29 +57,43 @@
       <FiltersSection />
       <SyncSection />
 
-      <!-- Section 4: Operating Notes (static, no store needed) -->
-      <section class="settings-group info-group">
-        <div class="group-header"><h2>Operating Notes</h2></div>
-        <div class="info-card">
-          <div class="info-item">
-            <VideoCardIcon class="info-item-icon" />
-            <div>
-              <strong>Thumbnail Hover Previews</strong>
-              <p>Animated hover playback is disabled on injected cards due to YouTube API restrictions.</p>
-            </div>
+      <!-- Help & FAQ -->
+      <section class="settings-group nav-group">
+        <button
+          type="button"
+          class="nav-row-btn"
+          onclick={() => { currentView = 'about'; }}
+        >
+          <div class="setting-info">
+            <span class="nav-tile-title">
+              <span class="info-prefix" aria-hidden="true">[i]</span>
+              <span>Help & FAQ</span>
+            </span>
+            <span class="description">Keyboard controls, sorting rules, and guides</span>
           </div>
-          <div class="info-item">
-            <ListIcon class="info-item-icon" />
-            <div>
-              <strong>Playlist Sorting</strong>
-              <p>Videos are fetched using the sort order currently active on your YouTube playlist.</p>
-            </div>
-          </div>
-        </div>
+          <svg
+            class="nav-row-chevron"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
       </section>
 
       <AdvancedSection />
-      <DiagnosticsSection />
+
+      <!-- Diagnostics & Export: hidden per user request, preserved for debugging -->
+      {#if false}
+        <DiagnosticsSection />
+      {/if}
     {/if}
   </main>
 
@@ -91,38 +103,88 @@
 </div>
 
 <style>
-.info-card {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+.nav-group {
+  padding: 0;
+  transition: border-color var(--transition-fast);
 }
 
-.info-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
+.nav-group:hover {
+  border-color: var(--border-hover);
 }
 
-.info-item :global(.info-item-icon) {
-    width: 16px;
-    height: 16px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-    margin-top: 2px;
+.nav-row-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 18px 22px;
+  margin: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
 }
 
-.info-item strong {
-    font-size: 13.5px;
-    font-weight: 500;
-    color: var(--text-main);
-    display: block;
-    margin-bottom: 2px;
+.nav-row-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
-.info-item p {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    line-height: 1.4;
-    text-wrap: pretty;
+@media (max-width: 600px) {
+  .nav-group .nav-row-btn {
+    padding: 14px 0;
+    border-radius: 0;
+  }
+
+  .nav-tile-title {
+    font-size: var(--text-lg);
+    letter-spacing: -0.1px;
+  }
+
+  .info-prefix {
+    font-size: 12.5px;
+  }
+}
+
+.nav-tile-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.15px;
+  color: var(--text-main);
+  line-height: 1.3;
+}
+
+.info-prefix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: -0.2px;
+  user-select: none;
+  line-height: 1;
+  transform: translateY(0.5px);
+}
+
+.nav-row-chevron {
+  color: var(--text-muted);
+  opacity: 0.7;
+  flex-shrink: 0;
+  transition:
+    color var(--transition-fast),
+    opacity var(--transition-fast),
+    transform var(--transition-smooth);
+}
+
+.nav-row-btn:hover .nav-row-chevron {
+  color: var(--text-main);
+  opacity: 1;
+  transform: translateX(2px);
 }
 </style>

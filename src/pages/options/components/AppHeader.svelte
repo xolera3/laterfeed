@@ -1,7 +1,6 @@
 <script lang="ts">
   import { getSettingsContext } from '../stores/settings.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
-  import InfoCircleIcon from '../icons/InfoCircleIcon.svelte';
   import ArrowLeftIcon from '../icons/ArrowLeftIcon.svelte';
   import { logger } from '../../../shared/logger';
 
@@ -66,14 +65,6 @@
             onclick={openInTab}
           >
             <ExternalLinkIcon />
-          </button>
-          <button
-            class="nav-btn nav-btn--about"
-            title="About"
-            aria-label="About Watch Later Feed"
-            onclick={toggleAbout}
-          >
-            <InfoCircleIcon size={16} />
           </button>
         {/if}
       </div>
