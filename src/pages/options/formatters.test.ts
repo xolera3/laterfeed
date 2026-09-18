@@ -184,10 +184,16 @@ describe('formatters', () => {
       expect(getPlaylistDisplayName('custom_id')).toBe('Custom Playlist');
     });
 
-    it('prefers non-empty customTitle when provided', () => {
+    it('prefers non-empty customTitle for custom playlists', () => {
       expect(getPlaylistDisplayName('PL12345', 'My Rock Favorites')).toBe('My Rock Favorites');
-      expect(getPlaylistDisplayName('WL', 'Custom Watch Later Title')).toBe('Custom Watch Later Title');
-      expect(getPlaylistDisplayName('LL', 'Liked Tracks')).toBe('Liked Tracks');
+      expect(getPlaylistDisplayName('RD12345', 'Radio Mix')).toBe('Radio Mix');
+    });
+
+    it('always preserves canonical names for system playlists (WL, LL, LM) even if customTitle is provided', () => {
+      expect(getPlaylistDisplayName('WL', 'Переглянути пізніше')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('wl', 'Смотреть позже')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('LL', 'Вподобані відео')).toBe('Liked Videos');
+      expect(getPlaylistDisplayName('LM', 'Вподобані треки')).toBe('Liked Music');
     });
 
     it('ignores whitespace-only or empty customTitle and uses standard fallback', () => {

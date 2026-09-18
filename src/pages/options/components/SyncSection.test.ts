@@ -27,39 +27,48 @@ describe('SyncSection', () => {
       lastFullSyncTime: Date.now() - 3600000,
     };
 
+    const settings = {
+      ...defaultSettings,
+      ...(overrides?.settings ?? {}),
+    };
+
+    const updateSetting = vi.fn((key: string, value: unknown) => {
+      (settings as Record<string, unknown>)[key] = value;
+    });
+
     return {
-      settings: {
-        ...defaultSettings,
-        ...(overrides?.settings ?? {}),
-      },
-      syncMeta: {
-        ...defaultSyncMeta,
-        ...(overrides?.syncMeta ?? {}),
-      },
       syncProgress: null,
       syncStatus: 'idle',
       syncStatusPrimary: '',
       syncStatusSecondary: '',
       isSyncing: false,
       syncingType: null,
-      updateSetting: vi.fn(),
       save: vi.fn(() => Promise.resolve()),
       triggerSync: vi.fn(),
       ...overrides,
+      settings,
+      syncMeta: {
+        ...defaultSyncMeta,
+        ...(overrides?.syncMeta ?? {}),
+      },
+      updateSetting,
     } as unknown as SettingsStore;
   }
 
-  it('renders default Watch Later state correctly', () => {
+  it('renders default Watch Later state correctly in View Mode', () => {
     const store = createMockStore();
     render(SyncSection, { store });
 
     expect(screen.getByText('Watch Later')).toBeDefined();
-    const input = screen.getByRole('textbox') as HTMLInputElement;
-    expect(input.value).toBe('');
-    expect(input.placeholder).toBe(DEFAULT_PLAYLIST_ID);
+    expect(screen.getByText('|')).toBeDefined();
+    expect(screen.getByText('WL')).toBeDefined();
+    expect(screen.queryByRole('textbox')).toBeNull();
 
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
     expect(link.href).toBe('https://www.youtube.com/playlist?list=WL');
+
+    const editBtn = screen.getByTitle('Edit playlist') as HTMLButtonElement;
+    expect(editBtn).toBeDefined();
 
     const quickSyncBtn = screen.getByRole('button', { name: /quick sync/i }) as HTMLButtonElement;
     expect(quickSyncBtn.disabled).toBe(false);
@@ -82,8 +91,9 @@ describe('SyncSection', () => {
     render(SyncSection, { store });
 
     expect(screen.getByText('Custom Playlist')).toBeDefined();
-    const input = screen.getByRole('textbox') as HTMLInputElement;
-    expect(input.value).toBe('PL4_custom_123');
+    expect(screen.getByText('|')).toBeDefined();
+    expect(screen.getByText('PL4_custom_123')).toBeDefined();
+    expect(screen.queryByRole('textbox')).toBeNull();
 
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
     expect(link.href).toBe('https://www.youtube.com/playlist?list=PL4_custom_123');
@@ -106,11 +116,36 @@ describe('SyncSection', () => {
     render(SyncSection, { store });
 
     expect(screen.getByText('Synthwave Mix')).toBeDefined();
+    expect(screen.getByText('|')).toBeDefined();
+    expect(screen.getByText('PL4_custom_123')).toBeDefined();
     const prefix = screen.getByText('Synthwave Mix');
     expect(prefix.getAttribute('title')).toBe('Synthwave Mix');
   });
 
-  it('detects playlist change when input differs from synced target', async () => {
+  it('enters edit mode, allows cancelling with Escape, and leaves settings unchanged', async () => {
+    const store = createMockStore({
+      settings: {
+        playlistId: DEFAULT_PLAYLIST_ID,
+      } as any,
+    });
+    render(SyncSection, { store });
+
+    const editBtn = screen.getByTitle('Edit playlist');
+    await fireEvent.click(editBtn);
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input).toBeDefined();
+    expect(input.placeholder).toBe(DEFAULT_PLAYLIST_ID);
+
+    await fireEvent.input(input, { target: { value: 'PL_temporary_test' } });
+    await fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Watch Later')).toBeDefined();
+    expect(store.updateSetting).not.toHaveBeenCalled();
+  });
+
+  it('detects playlist change when new ID is saved on Enter', async () => {
     const store = createMockStore({
       settings: {
         playlistId: DEFAULT_PLAYLIST_ID,
@@ -122,10 +157,16 @@ describe('SyncSection', () => {
     });
     render(SyncSection, { store });
 
+    const editBtn = screen.getByTitle('Edit playlist');
+    await fireEvent.click(editBtn);
+
     const input = screen.getByRole('textbox') as HTMLInputElement;
-    input.focus();
-    input.value = 'PL_new_list';
-    await fireEvent.input(input);
+    await fireEvent.input(input, { target: { value: 'PL_new_list' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PL_new_list');
+    expect(store.save).toHaveBeenCalled();
+    expect(screen.queryByRole('textbox')).toBeNull();
 
     // Status bar shows playlist changed
     expect(screen.getByText('Playlist changed')).toBeDefined();
@@ -139,17 +180,35 @@ describe('SyncSection', () => {
     const fullSyncBtn = screen.getByRole('button', { name: /full sync/i }) as HTMLButtonElement;
     expect(fullSyncBtn.classList.contains('btn-primary')).toBe(true);
 
-    // External link points to the new playlist (not malformed)
+    // External link points to the new playlist
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
     expect(link.href).toBe('https://www.youtube.com/playlist?list=PL_new_list');
   });
 
-  it('correctly handles pasting a full YouTube URL without URL duplication', async () => {
+  it('saves changes automatically on blur', async () => {
     const store = createMockStore();
     render(SyncSection, { store });
 
+    const card = screen.getByRole('button', { name: /watch later/i });
+    await fireEvent.click(card);
+
     const input = screen.getByRole('textbox') as HTMLInputElement;
-    input.focus();
+    await fireEvent.input(input, { target: { value: 'PL_blur_saved' } });
+    await fireEvent.blur(input);
+
+    expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PL_blur_saved');
+    expect(store.save).toHaveBeenCalled();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('correctly handles pasting a full YouTube URL in edit mode', async () => {
+    const store = createMockStore();
+    render(SyncSection, { store });
+
+    const editBtn = screen.getByTitle('Edit playlist');
+    await fireEvent.click(editBtn);
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(pasteEvent, 'clipboardData', {
       value: {

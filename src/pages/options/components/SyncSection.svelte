@@ -6,6 +6,7 @@
   import QuickSyncIcon from '../icons/QuickSyncIcon.svelte';
   import FullSyncIcon from '../icons/FullSyncIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
+  import EditIcon from '../icons/EditIcon.svelte';
 
   interface Props {
     store?: SettingsStore;
@@ -20,13 +21,17 @@
   }
 
   let localPlaylistId = $state(getInitialPlaylistId());
+  let isEditing = $state(false);
+  let draftPlaylistId = $state(getInitialPlaylistId());
+  let inputRef = $state<HTMLInputElement | null>(null);
 
   $effect(() => {
     // Keep local input in sync if store changes from storage (e.g. sync between tabs)
     const normalized =
       store.settings.playlistId === DEFAULT_PLAYLIST_ID ? '' : store.settings.playlistId;
-    if (localPlaylistId !== normalized && document.activeElement?.id !== 'playlist-id') {
+    if (!isEditing && localPlaylistId !== normalized) {
       localPlaylistId = normalized;
+      draftPlaylistId = normalized;
     }
   });
 
@@ -34,6 +39,7 @@
     const extracted = extractPlaylistId(raw);
     const finalVal = extracted === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
     localPlaylistId = finalVal === DEFAULT_PLAYLIST_ID ? '' : finalVal;
+    draftPlaylistId = localPlaylistId;
 
     if (store.settings.playlistId !== finalVal) {
       store.updateSetting('playlistId', finalVal);
@@ -41,15 +47,60 @@
     }
   }
 
-  function handlePlaylistIdChange() {
-    void applyPlaylistId(localPlaylistId);
+  function startEditing() {
+    draftPlaylistId = localPlaylistId;
+    isEditing = true;
+    queueMicrotask(() => {
+      inputRef?.focus();
+      inputRef?.select();
+    });
+  }
+
+  function cancelEditing() {
+    draftPlaylistId = localPlaylistId;
+    isEditing = false;
+  }
+
+  async function saveEditing() {
+    if (!isEditing) return;
+    await applyPlaylistId(draftPlaylistId);
+    isEditing = false;
+  }
+
+  function handleBlur() {
+    void saveEditing();
+  }
+
+  function handleKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void saveEditing();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelEditing();
+    }
+  }
+
+  function handleCardClick() {
+    if (!isEditing) {
+      startEditing();
+    }
+  }
+
+  function handleCardKeyDown(e: KeyboardEvent) {
+    if (!isEditing && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      startEditing();
+    }
   }
 
   function handlePlaylistIdPaste(e: ClipboardEvent) {
     const pasted = e.clipboardData?.getData('text');
     if (pasted && /[?&]list=/i.test(pasted)) {
       e.preventDefault();
-      void applyPlaylistId(pasted);
+      void applyPlaylistId(pasted).then(() => {
+        isEditing = false;
+      });
     }
   }
 
@@ -65,12 +116,20 @@
   const playlistUrl = $derived(`https://www.youtube.com/playlist?list=${currentTargetId}`);
 
   async function handleQuickSync() {
-    await applyPlaylistId(localPlaylistId);
+    if (isEditing) {
+      await saveEditing();
+    } else {
+      await applyPlaylistId(localPlaylistId);
+    }
     store.triggerSync('MANUAL_SYNC');
   }
 
   async function handleFullSync() {
-    await applyPlaylistId(localPlaylistId);
+    if (isEditing) {
+      await saveEditing();
+    } else {
+      await applyPlaylistId(localPlaylistId);
+    }
     store.triggerSync('FULL_SYNC');
   }
 </script>
@@ -79,38 +138,68 @@
   <div class="group-header">
     <h2>Synchronization</h2>
   </div>
-  <p class="section-intro">Paste a playlist URL or ID to populate your homepage feed.</p>
+  <p class="section-intro">Target playlist used to populate your YouTube feed.</p>
 
-  <div class="playlist-input-container">
-    <label for="playlist-id" class="playlist-prefix" title={playlistDisplayName}>
-      {playlistDisplayName}
-    </label>
-    <span class="prefix-divider" aria-hidden="true"></span>
-    <input
-      type="text"
-      id="playlist-id"
-      placeholder={DEFAULT_PLAYLIST_ID}
-      class="playlist-inline-input"
-      autocomplete="off"
-      spellcheck="false"
-      title={localPlaylistId ? `Playlist ID: ${localPlaylistId}` : `Target playlist ID or YouTube URL (Default: ${DEFAULT_PLAYLIST_ID})`}
-      bind:value={localPlaylistId}
-      onchange={handlePlaylistIdChange}
-      onpaste={handlePlaylistIdPaste}
-      onkeydown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-      }}
-    />
-    <a
-      href={playlistUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="playlist-link-btn"
-      aria-label="Open playlist on YouTube"
-      title="Open playlist on YouTube"
-    >
-      <ExternalLinkIcon size={13} />
-    </a>
+  <!-- Living Input Container / Card -->
+  <div
+    class="playlist-card {isEditing ? 'editing' : ''}"
+    role="button"
+    tabindex={isEditing ? -1 : 0}
+    onclick={handleCardClick}
+    onkeydown={handleCardKeyDown}
+    title={isEditing ? '' : 'Click to change playlist ID or URL'}
+  >
+    {#if !isEditing}
+      <div class="playlist-meta">
+        <span class="playlist-title" title={playlistDisplayName}>
+          {playlistDisplayName}
+        </span>
+        <span class="playlist-separator" aria-hidden="true">|</span>
+        <span class="playlist-id" title={`Playlist ID: ${currentTargetId}`}>
+          {currentTargetId}
+        </span>
+      </div>
+
+      <div class="playlist-actions">
+        <a
+          href={playlistUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="ghost-icon-btn"
+          title="Open playlist on YouTube"
+          aria-label="Open playlist on YouTube"
+          onclick={(e) => e.stopPropagation()}
+        >
+          <ExternalLinkIcon size={14} />
+        </a>
+        <button
+          type="button"
+          class="ghost-icon-btn"
+          title="Edit playlist"
+          aria-label="Edit playlist"
+          onclick={(e) => {
+            e.stopPropagation();
+            startEditing();
+          }}
+        >
+          <EditIcon size={14} />
+        </button>
+      </div>
+    {:else}
+      <input
+        bind:this={inputRef}
+        type="text"
+        id="playlist-id"
+        placeholder={DEFAULT_PLAYLIST_ID}
+        class="playlist-inline-input"
+        autocomplete="off"
+        spellcheck="false"
+        bind:value={draftPlaylistId}
+        onblur={handleBlur}
+        onkeydown={handleKeyDown}
+        onpaste={handlePlaylistIdPaste}
+      />
+    {/if}
   </div>
 
   <SyncStatusBar store={store} {isPlaylistChanged} />
@@ -141,95 +230,140 @@
 </section>
 
 <style>
-.playlist-input-container {
+.playlist-card {
     display: flex;
     align-items: center;
-    background-color: var(--bg-color);
+    justify-content: space-between;
+    width: 100%;
+    height: 42px;
+    padding: 0 8px 0 14px;
+    background-color: var(--input-bg);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
-    width: 100%;
-    min-height: 38px;
-    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    cursor: pointer;
+    transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
-.playlist-input-container:hover {
+.playlist-card:hover {
     border-color: var(--border-hover);
 }
 
-.playlist-input-container:focus-within {
-    border-color: var(--border-focus);
+.playlist-card:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
 }
 
-.playlist-prefix {
-    font-size: var(--text-sm);
-    font-weight: 500;
-    color: var(--text-muted);
-    padding: 0 4px 0 12px;
+.playlist-card.editing {
+    border-color: var(--border-focus);
+    cursor: text;
+}
+
+.playlist-meta {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    flex: 1;
     user-select: none;
-    cursor: pointer;
+}
+
+.playlist-title {
+    font-size: var(--text-md); /* 14px */
+    font-weight: 500;
+    color: var(--text-main);
+    line-height: 1.4;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 240px;
-    line-height: 1.4;
+    min-width: 0;
+    flex: 0 0 auto;
+    max-width: 60%;
+}
+
+.playlist-separator {
+    color: var(--text-muted);
+    opacity: 0.75;
+    font-size: var(--text-sm); /* 13px */
+    font-weight: 300;
+    margin: 0 10px;
+    user-select: none;
     flex-shrink: 0;
 }
 
-.prefix-divider {
-    width: 1px;
-    height: 14px;
-    background-color: var(--border-color);
-    margin: 0 4px;
+.playlist-id {
+    font-size: var(--text-sm); /* 13px */
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex: 0 1 auto;
+}
+
+.playlist-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
     flex-shrink: 0;
+    margin-left: 8px;
+}
+
+.ghost-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    text-decoration: none;
+    padding: 0;
+    transition:
+        color var(--transition-fast),
+        border-color var(--transition-fast),
+        background-color var(--transition-fast);
+}
+
+.ghost-icon-btn:hover {
+    color: var(--text-main);
+    border-color: var(--border-color);
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.ghost-icon-btn:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
+    color: var(--text-main);
+}
+
+.ghost-icon-btn :global(svg) {
+    transition: transform var(--transition-smooth);
+}
+
+a.ghost-icon-btn:hover :global(svg) {
+    transform: translate(1px, -1px);
 }
 
 .playlist-inline-input {
-    flex: 1;
-    min-width: 80px;
+    width: 100%;
+    height: 100%;
     background: transparent;
     border: none;
     outline: none;
-    color: var(--text-main);
     font-family: inherit;
     font-size: var(--text-sm);
-    line-height: 1.4;
-    padding: 8px 6px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-main);
+    padding: 0;
 }
 
 .playlist-inline-input::placeholder {
     color: var(--text-muted);
     opacity: 0.5;
-    font-family: inherit;
-    font-size: inherit;
-}
-
-.playlist-link-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
-    background: transparent;
-    border: none;
-    padding: 4px;
-    margin-right: 8px;
-    border-radius: var(--radius-sm);
-    text-decoration: none;
-    opacity: 0.6;
-    flex-shrink: 0;
-    transition: opacity var(--transition-fast), color var(--transition-fast), transform var(--transition-smooth);
-}
-
-.playlist-link-btn:hover {
-    opacity: 1;
-    color: var(--text-main);
-    transform: translate(1px, -1px);
-}
-
-.playlist-link-btn:focus-visible {
-    outline: 2px solid var(--border-focus);
-    outline-offset: 1px;
-    opacity: 1;
-    color: var(--text-main);
 }
 
 .sync-actions-row {
@@ -247,15 +381,13 @@
 }
 
 @media (max-width: 600px) {
-    .playlist-prefix {
-        max-width: 160px;
-        padding: 0 2px 0 10px;
-        font-size: var(--text-xs);
+    .playlist-card {
+        height: 40px;
+        padding: 0 6px 0 12px;
     }
 
-    .playlist-inline-input {
-        font-size: var(--text-xs);
-        padding: 8px 4px;
+    .playlist-separator {
+        margin: 0 8px;
     }
 
     .sync-actions-row {
