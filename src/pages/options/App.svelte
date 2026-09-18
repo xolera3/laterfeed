@@ -101,10 +101,7 @@
           onclick={() => navigateTo('about')}
         >
           <div class="setting-info">
-            <span class="nav-tile-title">
-<!--              <span class="info-prefix" aria-hidden="true">[i]</span>-->
-              <span>Help & FAQ</span>
-            </span>
+            <span class="nav-tile-title">Help & FAQ</span>
             <span class="description">Playlist sorting rules, common questions, and support</span>
           </div>
           <svg
@@ -147,7 +144,7 @@
   align-items: center;
   gap: 16px;
   width: 100%;
-  padding: 18px 22px;
+  padding: 20px 22px;
   margin: 0;
   background: transparent;
   border: none;
@@ -163,43 +160,15 @@
   outline-offset: -2px;
 }
 
-@media (max-width: 600px) {
-  .nav-group .nav-row-btn {
-    padding: 14px 0;
-    border-radius: 0;
-  }
-
-  .nav-tile-title {
-    font-size: var(--text-lg);
-    letter-spacing: -0.1px;
-  }
-
-  /* .info-prefix {
-    font-size: 12.5px;
-  } */
-}
-
 .nav-tile-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   font-size: var(--text-xl);
   font-weight: 600;
   letter-spacing: -0.15px;
   color: var(--text-main);
   line-height: 1.3;
 }
-
-/* .info-prefix {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: -0.2px;
-  user-select: none;
-  line-height: 1;
-  transform: translateY(0.5px);
-} */
 
 .nav-row-chevron {
   color: var(--text-muted);
@@ -215,5 +184,17 @@
   color: var(--text-main);
   opacity: 1;
   transform: translateX(2px);
+}
+
+@media (max-width: 600px) {
+  .nav-group .nav-row-btn {
+    padding: 14px 0;
+    border-radius: 0;
+  }
+
+  .nav-tile-title {
+    font-size: var(--text-lg);
+    letter-spacing: -0.1px;
+  }
 }
 </style>

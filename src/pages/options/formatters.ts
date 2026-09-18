@@ -1,24 +1,31 @@
-/** Formatting and numeric normalization utilities for options page. */
+import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
 
-// Used internally by clampSyncInterval
+// Sync interval limits (minutes)
+export const MIN_SYNC_INTERVAL = 1;
+export const MAX_SYNC_INTERVAL = 1440;
 const DEFAULT_SYNC_INTERVAL = '30';
-const MIN_SYNC_INTERVAL = 1;
-const MAX_SYNC_INTERVAL = 1440;
 
-// Used internally by clampMaxVideos
+// Video cache limits
+export const MIN_MAX_VIDEOS = 20;
+export const MAX_MAX_VIDEOS = 5000;
 const DEFAULT_MAX_VIDEOS = 500;
-const MIN_MAX_VIDEOS = 20;
-const MAX_MAX_VIDEOS = 5000;
 
-// Used internally by clampWatchedThreshold
-const DEFAULT_WATCHED_THRESHOLD = 80;
+// Watched video filtering threshold limits (percent)
 const MIN_WATCHED_THRESHOLD = 1;
 const MAX_WATCHED_THRESHOLD = 100;
+const DEFAULT_WATCHED_THRESHOLD = 80;
 
-// Used internally by clampFullSyncInterval
+// Full sync interval limits (minutes)
+export const MIN_FULL_SYNC_INTERVAL = 15;
+export const MAX_FULL_SYNC_INTERVAL = 10080;
 const DEFAULT_FULL_SYNC_INTERVAL = '1440';
-const MIN_FULL_SYNC_INTERVAL = 15;
-const MAX_FULL_SYNC_INTERVAL = 10080;
+
+/** Parses and clamps a numeric input within [min, max], falling back to a default on invalid input. */
+function clampNumber(value: string | number, min: number, max: number, fallback: number): number {
+  const parsed = typeof value === 'number' ? value : parseInt(value, 10);
+  const safe = Number.isFinite(parsed) ? parsed : fallback;
+  return Math.max(min, Math.min(max, safe));
+}
 
 /** Formats a timestamp into a human-readable relative time string. */
 export function formatRelativeTime(timestamp?: number, now: number = Date.now()): string {
@@ -37,33 +44,23 @@ export function formatRelativeTime(timestamp?: number, now: number = Date.now())
 
 /** Parses and clamps sync interval within [1, 1440] minutes. */
 export function clampSyncInterval(value: string | number): string {
-  const parsed = typeof value === 'number' ? value : parseInt(value, 10);
-  const safe = Number.isFinite(parsed) ? parsed : parseInt(DEFAULT_SYNC_INTERVAL, 10);
-  return String(Math.max(MIN_SYNC_INTERVAL, Math.min(MAX_SYNC_INTERVAL, safe)));
+  return String(clampNumber(value, MIN_SYNC_INTERVAL, MAX_SYNC_INTERVAL, parseInt(DEFAULT_SYNC_INTERVAL, 10)));
 }
 
 /** Parses and clamps full sync interval within [15, 10080] minutes. */
 export function clampFullSyncInterval(value: string | number): string {
-  const parsed = typeof value === 'number' ? value : parseInt(value, 10);
-  const safe = Number.isFinite(parsed) ? parsed : parseInt(DEFAULT_FULL_SYNC_INTERVAL, 10);
-  return String(Math.max(MIN_FULL_SYNC_INTERVAL, Math.min(MAX_FULL_SYNC_INTERVAL, safe)));
+  return String(clampNumber(value, MIN_FULL_SYNC_INTERVAL, MAX_FULL_SYNC_INTERVAL, parseInt(DEFAULT_FULL_SYNC_INTERVAL, 10)));
 }
 
 /** Parses and clamps max cached videos within [20, 5000]. */
 export function clampMaxVideos(value: string | number): number {
-  const parsed = typeof value === 'number' ? value : parseInt(value, 10);
-  const safe = Number.isFinite(parsed) ? parsed : DEFAULT_MAX_VIDEOS;
-  return Math.max(MIN_MAX_VIDEOS, Math.min(MAX_MAX_VIDEOS, safe));
+  return clampNumber(value, MIN_MAX_VIDEOS, MAX_MAX_VIDEOS, DEFAULT_MAX_VIDEOS);
 }
 
 /** Parses and clamps watched threshold within [1, 100] percent. */
 export function clampWatchedThreshold(value: string | number): number {
-  const parsed = typeof value === 'number' ? value : parseInt(value, 10);
-  const safe = Number.isFinite(parsed) ? parsed : DEFAULT_WATCHED_THRESHOLD;
-  return Math.max(MIN_WATCHED_THRESHOLD, Math.min(MAX_WATCHED_THRESHOLD, safe));
+  return clampNumber(value, MIN_WATCHED_THRESHOLD, MAX_WATCHED_THRESHOLD, DEFAULT_WATCHED_THRESHOLD);
 }
-
-import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
 
 /** Extracts a normalized playlist ID from a raw ID or YouTube playlist/video URL. */
 export function extractPlaylistId(input?: string): string {

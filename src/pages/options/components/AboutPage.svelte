@@ -291,4 +291,15 @@
   color: var(--text-muted);
   opacity: 0.7;
 }
+
+@media (max-width: 600px) {
+  .subview-title {
+    font-size: var(--text-lg);
+    letter-spacing: -0.1px;
+  }
+
+  .subview-subtitle {
+    font-size: var(--text-xs);
+  }
+}
 </style>

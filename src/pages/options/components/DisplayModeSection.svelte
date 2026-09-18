@@ -56,7 +56,7 @@
     {/each}
   </div>
 
-  <div class="shuffle-option-card">
+  <div class="setting-item shuffle-option-row">
     <div class="setting-info">
       <label for="shuffle-mode">Shuffle Video Order</label>
       <span class="description">Randomize video order across all display modes</span>
@@ -191,27 +191,8 @@
     text-wrap: pretty;
 }
 
-.shuffle-option-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: transparent;
-    border: none;
-    padding: 0;
+.shuffle-option-row {
     margin-top: 6px;
-}
-
-.shuffle-option-card .setting-info {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.shuffle-option-card label {
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--text-main);
-    cursor: pointer;
 }
 
 @media (max-width: 600px) {

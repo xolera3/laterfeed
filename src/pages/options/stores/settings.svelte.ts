@@ -1,3 +1,4 @@
+import { setContext, getContext } from 'svelte';
 import * as v from 'valibot';
 
 import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
@@ -186,8 +187,6 @@ export class SettingsStore {
 export function createSettingsStore(): SettingsStore {
   return new SettingsStore();
 }
-
-import { setContext, getContext } from 'svelte';
 
 const SETTINGS_KEY = Symbol('settings');
 

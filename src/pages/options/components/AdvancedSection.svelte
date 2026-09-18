@@ -1,6 +1,16 @@
 <script lang="ts">
   import { getSettingsContext } from '../stores/settings.svelte';
-  import { clampMaxVideos, clampSyncInterval, clampFullSyncInterval } from '../formatters';
+  import {
+    clampMaxVideos,
+    clampSyncInterval,
+    clampFullSyncInterval,
+    MIN_SYNC_INTERVAL,
+    MAX_SYNC_INTERVAL,
+    MIN_FULL_SYNC_INTERVAL,
+    MAX_FULL_SYNC_INTERVAL,
+    MIN_MAX_VIDEOS,
+    MAX_MAX_VIDEOS,
+  } from '../formatters';
   import { MAX_VIDEOS_PRESETS, SYNC_INTERVAL_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
 
@@ -25,7 +35,7 @@
 <section class="settings-group">
   <details class="advanced-settings">
     <summary class="advanced-summary">
-      <div class="summary-info">
+      <div class="setting-info">
         <h2>Advanced Settings</h2>
         <span class="description">Sync cadence and cache limits</span>
       </div>
@@ -55,8 +65,8 @@
         presets={SYNC_INTERVAL_PRESETS}
         allowCustom={true}
         customUnit="min"
-        customMin={1}
-        customMax={1440}
+        customMin={MIN_SYNC_INTERVAL}
+        customMax={MAX_SYNC_INTERVAL}
         customPlaceholder="Min…"
         customInputId="custom-sync-interval"
         clampCustom={clampSyncInterval}
@@ -71,8 +81,8 @@
         presets={FULL_SYNC_INTERVAL_PRESETS}
         allowCustom={true}
         customUnit="min"
-        customMin={15}
-        customMax={10080}
+        customMin={MIN_FULL_SYNC_INTERVAL}
+        customMax={MAX_FULL_SYNC_INTERVAL}
         customPlaceholder="Min…"
         customInputId="custom-full-sync-interval"
         clampCustom={clampFullSyncInterval}
@@ -87,8 +97,8 @@
         presets={MAX_VIDEOS_PRESETS}
         allowCustom={true}
         customUnit="videos"
-        customMin={20}
-        customMax={5000}
+        customMin={MIN_MAX_VIDEOS}
+        customMax={MAX_MAX_VIDEOS}
         customPlaceholder="500"
         customInputId="max-videos"
         clampCustom={clampMaxVideos}
@@ -130,30 +140,16 @@
 
 .advanced-summary:focus-visible {
     outline: 2px solid var(--border-focus);
-    outline-offset: 4px;
+    outline-offset: 2px;
 }
 
-.summary-info {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    text-align: left;
-}
-
-.summary-info h2 {
+.advanced-summary h2 {
     font-size: var(--text-xl);
     font-weight: 600;
     letter-spacing: -0.15px;
     margin: 0;
     color: var(--text-main);
     line-height: 1.3;
-}
-
-.summary-info .description {
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-    line-height: 1.4;
-    text-wrap: pretty;
 }
 
 .disclosure-chevron {
@@ -187,13 +183,9 @@
 }
 
 @media (max-width: 600px) {
-    .summary-info h2 {
+    .advanced-summary h2 {
         font-size: var(--text-lg);
         letter-spacing: -0.1px;
-    }
-
-    .summary-info .description {
-        font-size: var(--text-xs);
     }
 
     .advanced-settings[open] .advanced-summary {
