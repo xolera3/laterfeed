@@ -92,6 +92,24 @@ describe('SyncSection', () => {
     expect(quickSyncBtn.disabled).toBe(false);
   });
 
+  it('renders syncedPlaylistTitle in the prefix label when available', () => {
+    const store = createMockStore({
+      settings: {
+        playlistId: 'PL4_custom_123',
+      } as any,
+      syncMeta: {
+        cachedVideoCount: 100,
+        syncedPlaylistId: 'PL4_custom_123',
+        syncedPlaylistTitle: 'Synthwave Mix',
+      },
+    });
+    render(SyncSection, { store });
+
+    expect(screen.getByText('Synthwave Mix')).toBeDefined();
+    const prefix = screen.getByText('Synthwave Mix');
+    expect(prefix.getAttribute('title')).toBe('Synthwave Mix');
+  });
+
   it('detects playlist change when input differs from synced target', async () => {
     const store = createMockStore({
       settings: {

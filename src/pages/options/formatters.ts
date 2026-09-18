@@ -79,7 +79,12 @@ export function extractPlaylistId(input?: string): string {
 }
 
 /** Returns a human-friendly display name for standard YouTube system playlists or fallback for custom ones. */
-export function getPlaylistDisplayName(playlistId?: string): string {
+export function getPlaylistDisplayName(playlistId?: string, customTitle?: string): string {
+  const trimmedTitle = customTitle?.trim();
+  if (trimmedTitle) {
+    return trimmedTitle;
+  }
+
   const normalized = (playlistId || '').trim().toUpperCase();
   if (!normalized || normalized === DEFAULT_PLAYLIST_ID) {
     return 'Watch Later';

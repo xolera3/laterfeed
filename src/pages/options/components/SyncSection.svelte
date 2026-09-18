@@ -54,10 +54,15 @@
   }
 
   const currentTargetId = $derived(extractPlaylistId(localPlaylistId));
-  const playlistDisplayName = $derived(getPlaylistDisplayName(currentTargetId));
-  const playlistUrl = $derived(`https://www.youtube.com/playlist?list=${currentTargetId}`);
   const syncedTargetId = $derived(store.syncMeta.syncedPlaylistId);
   const isPlaylistChanged = $derived(currentTargetId !== syncedTargetId);
+  const activePlaylistTitle = $derived(
+    !isPlaylistChanged ? store.syncMeta.syncedPlaylistTitle : undefined
+  );
+  const playlistDisplayName = $derived(
+    getPlaylistDisplayName(currentTargetId, activePlaylistTitle)
+  );
+  const playlistUrl = $derived(`https://www.youtube.com/playlist?list=${currentTargetId}`);
 
   async function handleQuickSync() {
     await applyPlaylistId(localPlaylistId);
@@ -139,12 +144,12 @@
 .playlist-input-container {
     display: flex;
     align-items: center;
-    background-color: var(--input-bg);
+    background-color: var(--bg-color);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     width: 100%;
     min-height: 38px;
-    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .playlist-input-container:hover {
@@ -153,40 +158,29 @@
 
 .playlist-input-container:focus-within {
     border-color: var(--border-focus);
-    background-color: var(--input-bg);
-}
-
-.playlist-input-container:hover .prefix-divider,
-.playlist-input-container:focus-within .prefix-divider {
-    background-color: var(--border-hover);
 }
 
 .playlist-prefix {
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: 500;
-    color: var(--text-light);
-    padding: 0 8px 0 10px;
+    color: var(--text-muted);
+    padding: 0 4px 0 12px;
     user-select: none;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 300px;
-    line-height: 1;
+    max-width: 240px;
+    line-height: 1.4;
     flex-shrink: 0;
-    transition: color var(--transition-fast);
-}
-
-.playlist-prefix:hover {
-    color: var(--text-main);
 }
 
 .prefix-divider {
     width: 1px;
     height: 14px;
     background-color: var(--border-color);
+    margin: 0 4px;
     flex-shrink: 0;
-    transition: background-color var(--transition-fast);
 }
 
 .playlist-inline-input {
@@ -196,16 +190,17 @@
     border: none;
     outline: none;
     color: var(--text-main);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 12px;
-    letter-spacing: -0.2px;
-    padding: 8px 6px 8px 8px;
+    font-family: inherit;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    padding: 8px 6px;
 }
 
 .playlist-inline-input::placeholder {
     color: var(--text-muted);
-    opacity: 0.65;
+    opacity: 0.5;
     font-family: inherit;
+    font-size: inherit;
 }
 
 .playlist-link-btn {
@@ -215,18 +210,19 @@
     color: var(--text-muted);
     background: transparent;
     border: none;
-    padding: 3px;
-    margin-right: 6px;
+    padding: 4px;
+    margin-right: 8px;
     border-radius: var(--radius-sm);
     text-decoration: none;
-    opacity: 0.55;
+    opacity: 0.6;
     flex-shrink: 0;
-    transition: opacity var(--transition-fast), color var(--transition-fast);
+    transition: opacity var(--transition-fast), color var(--transition-fast), transform var(--transition-smooth);
 }
 
 .playlist-link-btn:hover {
     opacity: 1;
     color: var(--text-main);
+    transform: translate(1px, -1px);
 }
 
 .playlist-link-btn:focus-visible {
@@ -252,13 +248,14 @@
 
 @media (max-width: 600px) {
     .playlist-prefix {
-        max-width: 195px;
-        padding: 0 6px 0 8px;
+        max-width: 160px;
+        padding: 0 2px 0 10px;
+        font-size: var(--text-xs);
     }
 
     .playlist-inline-input {
-        font-size: 11.5px;
-        padding: 8px 4px 8px 6px;
+        font-size: var(--text-xs);
+        padding: 8px 4px;
     }
 
     .sync-actions-row {

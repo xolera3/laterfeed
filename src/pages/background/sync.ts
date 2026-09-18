@@ -64,11 +64,15 @@ async function collectVideos(
   syncType: SyncType,
   startedAt: number,
   onProgress: ProgressReporter | undefined
-): Promise<{ videos: CachedVideo[]; page: number }> {
+): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string }> {
   const videos: CachedVideo[] = [];
   let page = 1;
+  let playlistTitle: string | undefined;
 
   for await (const pageData of fetchPlaylistPages(client, playlistId)) {
+    if (!playlistTitle && pageData.playlistTitle) {
+      playlistTitle = pageData.playlistTitle;
+    }
     const remainingSlots = maxVideos - videos.length;
     videos.push(...pageData.videos.slice(0, remainingSlots));
 
@@ -88,7 +92,7 @@ async function collectVideos(
     }
   }
 
-  return { videos, page };
+  return { videos, page, playlistTitle };
 }
 
 export async function syncWatchLaterQuick(
@@ -122,7 +126,7 @@ export async function syncWatchLaterQuick(
     options.signal
   );
 
-  const { videos, page } = await collectVideos(
+  const { videos, page, playlistTitle } = await collectVideos(
     client,
     settings.playlistId,
     QUICK_SYNC_PAGE_SIZE,
@@ -157,6 +161,7 @@ export async function syncWatchLaterQuick(
     lastQuickSyncTime: Date.now(),
     cachedVideoCount: nextCache.length,
     syncedPlaylistId: meta.syncedPlaylistId,
+    syncedPlaylistTitle: playlistTitle ?? meta.syncedPlaylistTitle,
   });
 
   return {
@@ -174,13 +179,20 @@ export async function syncWatchLaterQuick(
  * in chrome.storage.local; this function acts as a migration by simply not
  * copying them forward.
  */
-function buildFullSyncMeta(meta: SyncMeta, videoCount: number, playlistId: string): SyncMeta {
+function buildFullSyncMeta(
+  meta: SyncMeta,
+  videoCount: number,
+  playlistId: string,
+  playlistTitle?: string,
+): SyncMeta {
   return {
     lastQuickSyncTime: meta.lastQuickSyncTime,
     lastFullSyncTime: Date.now(),
     cachedVideoCount: videoCount,
     fullSyncFailureCount: 0,
     syncedPlaylistId: playlistId,
+    syncedPlaylistTitle:
+      playlistTitle ?? (playlistId === meta.syncedPlaylistId ? meta.syncedPlaylistTitle : undefined),
   };
 }
 
@@ -217,7 +229,7 @@ export async function syncWatchLaterFull(
       options.signal
     );
 
-    const { videos, page } = await collectVideos(
+    const { videos, page, playlistTitle } = await collectVideos(
       client,
       settings.playlistId,
       maxVideos,
@@ -246,7 +258,10 @@ export async function syncWatchLaterFull(
     // WHY loadSyncMeta here (after fetch): reads the freshest metadata
     // immediately before writing, minimising the stale-read window.
     const previousMeta = await loadSyncMeta();
-    await saveSyncResult(videos, buildFullSyncMeta(previousMeta, videos.length, settings.playlistId));
+    await saveSyncResult(
+      videos,
+      buildFullSyncMeta(previousMeta, videos.length, settings.playlistId, playlistTitle),
+    );
     return { videoCount: videos.length };
   });
 }

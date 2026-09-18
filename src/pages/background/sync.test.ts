@@ -103,6 +103,130 @@ describe('fetchPlaylistPages / mapPageVideos', () => {
       }
     }).rejects.toThrow();
   });
+
+  function fakeNode<T extends object>(type: string, data: T) {
+    return {
+      type,
+      ...data,
+      is: (...types: { type: string }[]) => types.some((t) => t.type === type),
+    };
+  }
+
+  it('yields playlistTitle extracted from modern PageHeader.page_title', async () => {
+    const mockPlaylist = {
+      has_continuation: false,
+      getContinuation: async () => mockPlaylist,
+      videos: { filterType: () => [] },
+      messages: [{ text: 'No videos' }],
+      page: {
+        header: {
+          item: () =>
+            fakeNode('PageHeader', {
+              page_title: 'Задачи IT-собеседований',
+            }),
+        },
+      },
+    };
+
+    const mockClient = {
+      getPlaylist: async () => mockPlaylist,
+    } as unknown as Innertube;
+
+    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+    const pages = [];
+    for await (const page of generator) {
+      pages.push(page);
+    }
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].playlistTitle).toBe('Задачи IT-собеседований');
+  });
+
+  it('yields playlistTitle extracted from legacy PlaylistHeader.title', async () => {
+    const mockPlaylist = {
+      has_continuation: false,
+      getContinuation: async () => mockPlaylist,
+      videos: { filterType: () => [] },
+      messages: [{ text: 'No videos' }],
+      page: {
+        header: {
+          item: () =>
+            fakeNode('PlaylistHeader', {
+              title: { text: 'Переглянути пізніше' },
+            }),
+        },
+      },
+    };
+
+    const mockClient = {
+      getPlaylist: async () => mockPlaylist,
+    } as unknown as Innertube;
+
+    const generator = fetchPlaylistPages(mockClient, 'WL');
+    const pages = [];
+    for await (const page of generator) {
+      pages.push(page);
+    }
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].playlistTitle).toBe('Переглянути пізніше');
+  });
+
+  it('yields undefined playlistTitle when header has no recognized title', async () => {
+    const mockPlaylist = {
+      has_continuation: false,
+      getContinuation: async () => mockPlaylist,
+      videos: { filterType: () => [] },
+      messages: [{ text: 'No videos' }],
+      page: {
+        header: {
+          item: () => fakeNode('UnknownHeader', {}),
+        },
+      },
+    };
+
+    const mockClient = {
+      getPlaylist: async () => mockPlaylist,
+    } as unknown as Innertube;
+
+    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+    const pages = [];
+    for await (const page of generator) {
+      pages.push(page);
+    }
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].playlistTitle).toBeUndefined();
+  });
+
+  it('handles header extraction error gracefully without throwing', async () => {
+    const mockPlaylist = {
+      has_continuation: false,
+      getContinuation: async () => mockPlaylist,
+      videos: { filterType: () => [] },
+      messages: [{ text: 'No videos' }],
+      page: {
+        header: {
+          item: () => {
+            throw new Error('Malformed header structure');
+          },
+        },
+      },
+    };
+
+    const mockClient = {
+      getPlaylist: async () => mockPlaylist,
+    } as unknown as Innertube;
+
+    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+    const pages = [];
+    for await (const page of generator) {
+      pages.push(page);
+    }
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].playlistTitle).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------

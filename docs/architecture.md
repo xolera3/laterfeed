@@ -199,6 +199,7 @@ interface SyncMeta {
   cachedVideoCount: number;
   fullSyncFailureCount?: number;
   syncedPlaylistId: string;
+  syncedPlaylistTitle?: string;
 }
 
 interface LogEntry {

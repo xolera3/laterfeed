@@ -21,12 +21,12 @@ const PLAYLIST_STYLE_TO_BADGE_STYLE: Readonly<Record<string, string>> = {
 // Text.text is always populated by the library's own constructor (joined from `runs`,
 // or `simpleText` directly) — read it directly rather than Text.toString(), which falls
 // back to the literal string 'N/A' and would masquerade as real data.
-function textOf(value: Misc.Text | null | undefined): string | undefined {
+export function textOf(value: Misc.Text | null | undefined): string | undefined {
   const text = value?.text?.trim();
   return text ? text : undefined;
 }
 
-function readNonEmptyString(value: string | undefined): string | undefined {
+export function readNonEmptyString(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
 }

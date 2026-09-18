@@ -183,6 +183,18 @@ describe('formatters', () => {
       expect(getPlaylistDisplayName('RD12345')).toBe('Custom Playlist');
       expect(getPlaylistDisplayName('custom_id')).toBe('Custom Playlist');
     });
+
+    it('prefers non-empty customTitle when provided', () => {
+      expect(getPlaylistDisplayName('PL12345', 'My Rock Favorites')).toBe('My Rock Favorites');
+      expect(getPlaylistDisplayName('WL', 'Custom Watch Later Title')).toBe('Custom Watch Later Title');
+      expect(getPlaylistDisplayName('LL', 'Liked Tracks')).toBe('Liked Tracks');
+    });
+
+    it('ignores whitespace-only or empty customTitle and uses standard fallback', () => {
+      expect(getPlaylistDisplayName('PL12345', '')).toBe('Custom Playlist');
+      expect(getPlaylistDisplayName('PL12345', '   ')).toBe('Custom Playlist');
+      expect(getPlaylistDisplayName('WL', '   ')).toBe('Watch Later');
+    });
   });
 });
 
