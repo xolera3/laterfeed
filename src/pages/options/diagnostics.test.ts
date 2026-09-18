@@ -30,6 +30,7 @@ describe('diagnostics', () => {
       lastQuickSyncTime: 1_700_000_000_000,
       lastFullSyncTime: 1_699_990_000_000,
       cachedVideoCount: 42,
+      syncedPlaylistId: 'WL',
     });
     vi.mocked(storage.loadSyncLogs).mockResolvedValue([]);
     vi.mocked(storage.loadCachedVideos).mockResolvedValue([

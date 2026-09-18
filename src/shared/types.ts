@@ -79,7 +79,7 @@ export interface SyncMeta {
   lastFullSyncTime?: number;
   cachedVideoCount: number;
   fullSyncFailureCount?: number;
-  syncedPlaylistId?: string;
+  syncedPlaylistId: string;
 }
 
 export interface StorageSchema {

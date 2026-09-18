@@ -24,7 +24,7 @@ const TOAST_DURATION_ERROR_MS = 5_000;
 export async function handleToggleMode(): Promise<void> {
   const settings = await loadSettings();
   let nextDisplayMode: DisplayMode;
-  let nextPreviousMode = settings.previousDisplayMode ?? 'first-row';
+  let nextPreviousMode = settings.previousDisplayMode;
 
   if (settings.displayMode === 'full-feed') {
     nextDisplayMode = nextPreviousMode;

@@ -9,7 +9,7 @@ import {
   saveSyncMeta,
   saveSyncProgress,
 } from '../../shared/storage';
-import { DEFAULT_PLAYLIST_ID, type SyncResult, type SyncType } from '../../shared/types';
+import type { SyncResult, SyncType } from '../../shared/types';
 import { getSessionSyncBlockReason } from '../../shared/session';
 import { bgLogger } from './backgroundLogger';
 import { setupFullSyncAlarm, setupQuickSyncAlarm } from './alarms';
@@ -47,9 +47,7 @@ async function canRunSync(syncType: SyncType, trigger: string): Promise<string |
 
   if (syncType === 'quick') {
     const meta = await loadSyncMeta();
-    const syncedId = (meta?.syncedPlaylistId || '').trim() || DEFAULT_PLAYLIST_ID;
-    const targetId = (settings.playlistId || '').trim() || DEFAULT_PLAYLIST_ID;
-    if (targetId !== syncedId) {
+    if (settings.playlistId !== meta.syncedPlaylistId) {
       return 'Sync skipped: Playlist changed, full sync required';
     }
   }

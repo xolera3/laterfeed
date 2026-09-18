@@ -4,7 +4,7 @@ import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
 import { isSessionAnonymous, isSessionUninitialized } from '../../../shared/session';
 import type { AppSettings } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
-import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProgress } from '../../../shared/storage';
+import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProgress, DEFAULT_SYNC_META } from '../../../shared/storage';
 import { logger } from '../../../shared/logger';
 
 const SYNC_SUCCESS_RESET_DELAY_MS = 3500;
@@ -13,7 +13,7 @@ const TOAST_DISPLAY_DURATION_MS = 2200;
 
 export class SettingsStore {
   settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
-  syncMeta = $state<SyncMeta>({ cachedVideoCount: 0 });
+  syncMeta = $state<SyncMeta>({ ...DEFAULT_SYNC_META });
   syncProgress = $state<SyncProgress | null>(null);
   syncStatus = $state<'idle' | 'syncing' | 'success' | 'error'>('idle');
   syncStatusPrimary = $state('');

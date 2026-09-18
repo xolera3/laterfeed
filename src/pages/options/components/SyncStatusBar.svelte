@@ -63,7 +63,7 @@
           <span class="sync-stat-item">Run Full Sync to load videos</span>
         </span>
       {:else}
-        <span class="sync-primary-row"><strong>{store.syncMeta.cachedVideoCount ?? 0}</strong> videos cached</span>
+        <span class="sync-primary-row"><strong>{store.syncMeta.cachedVideoCount}</strong> videos cached</span>
         <span class="sync-secondary-row">
           <span class="sync-stat-item">Quick sync: <strong>{idleSecondaryQuick}</strong></span>
           <span class="sync-stat-divider">•</span>

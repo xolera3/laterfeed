@@ -2,7 +2,7 @@
 
 import type { AppSettings, CachedVideo, SessionInfo, StorageSchema, LogEntry, SyncMeta, SyncProgress } from './types';
 import * as v from 'valibot';
-import { SessionInfoSchema, DEFAULT_SETTINGS } from './schemas';
+import { SessionInfoSchema, DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from './schemas';
 import { logger } from './logger';
 
 type StorageResult = Partial<StorageSchema>;
@@ -216,11 +216,11 @@ export async function loadSessionInfo(): Promise<SessionInfo> {
 // Sync Metadata (persistent — survives browser restart)
 // ---------------------------------------------------------------------------
 
-const DEFAULT_SYNC_META: SyncMeta = { cachedVideoCount: 0 };
+export const DEFAULT_SYNC_META: SyncMeta = { cachedVideoCount: 0, syncedPlaylistId: DEFAULT_PLAYLIST_ID };
 
 export async function loadSyncMeta(): Promise<SyncMeta> {
   const result = await get(['syncMeta']);
-  return result.syncMeta ?? DEFAULT_SYNC_META;
+  return { ...DEFAULT_SYNC_META, ...(result.syncMeta || {}) };
 }
 
 export async function saveSyncMeta(meta: SyncMeta): Promise<void> {

@@ -56,7 +56,7 @@
   const currentTargetId = $derived(extractPlaylistId(localPlaylistId));
   const playlistDisplayName = $derived(getPlaylistDisplayName(currentTargetId));
   const playlistUrl = $derived(`https://www.youtube.com/playlist?list=${currentTargetId}`);
-  const syncedTargetId = $derived((store.syncMeta.syncedPlaylistId || '').trim() || DEFAULT_PLAYLIST_ID);
+  const syncedTargetId = $derived(store.syncMeta.syncedPlaylistId);
   const isPlaylistChanged = $derived(currentTargetId !== syncedTargetId);
 
   async function handleQuickSync() {

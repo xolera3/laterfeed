@@ -14,6 +14,7 @@ vi.mock('../../../shared/storage', () => ({
   loadSyncMeta: vi.fn(),
   loadSessionInfo: vi.fn(),
   loadSyncProgress: vi.fn(),
+  DEFAULT_SYNC_META: { cachedVideoCount: 0, syncedPlaylistId: 'WL' },
 }));
 
 describe('SettingsStore', () => {
@@ -22,7 +23,7 @@ describe('SettingsStore', () => {
     vi.useFakeTimers();
 
     vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS, maxVideos: 200 });
-    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 42, lastQuickSyncTime: 1000 });
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 42, lastQuickSyncTime: 1000, syncedPlaylistId: 'WL' });
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
     vi.mocked(storage.loadSyncProgress).mockResolvedValue(null);
     vi.mocked(storage.saveSettings).mockResolvedValue();
@@ -36,7 +37,7 @@ describe('SettingsStore', () => {
   it('initializes with default state', () => {
     const store = new SettingsStore();
     expect(store.settings).toEqual(DEFAULT_SETTINGS);
-    expect(store.syncMeta).toEqual({ cachedVideoCount: 0 });
+    expect(store.syncMeta).toEqual({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
     expect(store.syncStatus).toBe('idle');
     expect(store.isSyncing).toBe(false);
     expect(store.toastMessage).toBeNull();

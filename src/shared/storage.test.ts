@@ -19,7 +19,9 @@ import {
   loadSyncProgress,
   resetAccountSession,
 } from './storage';
+import * as v from 'valibot';
 import { DEFAULT_SETTINGS } from './types';
+import { AppSettingsSchema } from './schemas';
 import type { AppSettings, CachedVideo, LogEntry, SyncMeta, SyncProgress } from './types';
 
 let store: Record<string, unknown>;
@@ -103,6 +105,13 @@ describe('loadSettings / saveSettings', () => {
     expect(loaded.filterAds).toBe(false);
     expect(loaded.previousDisplayMode).toBe('first-row');
   });
+
+  it('normalizes playlistId with defaults and trimming via AppSettingsSchema', () => {
+    expect(v.parse(AppSettingsSchema, {}).playlistId).toBe('WL');
+    expect(v.parse(AppSettingsSchema, { playlistId: '' }).playlistId).toBe('WL');
+    expect(v.parse(AppSettingsSchema, { playlistId: '   ' }).playlistId).toBe('WL');
+    expect(v.parse(AppSettingsSchema, { playlistId: '  PLcustom  ' }).playlistId).toBe('PLcustom');
+  });
 });
 
 describe('loadCachedVideos / saveCachedVideos', () => {
@@ -150,6 +159,7 @@ describe('saveSyncResult', () => {
     const meta: SyncMeta = {
       lastQuickSyncTime: 1000,
       cachedVideoCount: 1,
+      syncedPlaylistId: 'WL',
     };
 
     await saveSyncResult(videos, meta);
@@ -163,7 +173,7 @@ describe('removeCachedVideo', () => {
   it('removes a video and updates syncMeta cachedVideoCount', async () => {
     const v1: CachedVideo = { id: 'v1', title: 'Video 1', thumbnailUrl: 'https://img/1' };
     const v2: CachedVideo = { id: 'v2', title: 'Video 2', thumbnailUrl: 'https://img/2' };
-    await saveSyncResult([v1, v2], { cachedVideoCount: 2, lastQuickSyncTime: 5000 });
+    await saveSyncResult([v1, v2], { cachedVideoCount: 2, lastQuickSyncTime: 5000, syncedPlaylistId: 'WL' });
 
     const result = await removeCachedVideo('v1');
     expect(result).toBe(true);
@@ -177,7 +187,7 @@ describe('removeCachedVideo', () => {
 
   it('returns false and does not mutate storage if video is not found', async () => {
     const v1: CachedVideo = { id: 'v1', title: 'Video 1', thumbnailUrl: 'https://img/1' };
-    await saveSyncResult([v1], { cachedVideoCount: 1 });
+    await saveSyncResult([v1], { cachedVideoCount: 1, syncedPlaylistId: 'WL' });
 
     const result = await removeCachedVideo('non-existent');
     expect(result).toBe(false);
@@ -288,7 +298,7 @@ describe('loadSessionInfo / saveSessionInfo', () => {
 describe('loadSyncMeta / saveSyncMeta', () => {
   it('returns default meta when storage is empty', async () => {
     const meta = await loadSyncMeta();
-    expect(meta).toEqual({ cachedVideoCount: 0 });
+    expect(meta).toEqual({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
   });
 
   it('persists and loads sync metadata', async () => {
@@ -296,6 +306,7 @@ describe('loadSyncMeta / saveSyncMeta', () => {
       lastQuickSyncTime: 1000,
       lastFullSyncTime: 2000,
       cachedVideoCount: 200,
+      syncedPlaylistId: 'WL',
     };
     await saveSyncMeta(meta);
     expect(await loadSyncMeta()).toEqual(meta);
@@ -345,6 +356,7 @@ describe('clearAccountData', () => {
       cachedVideoCount: 1,
       lastQuickSyncTime: Date.now(),
       lastFullSyncTime: Date.now(),
+      syncedPlaylistId: 'WL',
     };
 
     await saveCachedVideos([video]);

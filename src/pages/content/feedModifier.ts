@@ -15,7 +15,6 @@ import {
   DEFAULT_MIXED_INTERVAL,
 } from '../../adapters/youtube/feedInjector';
 import { filterAds } from '../../adapters/youtube/adFilter';
-import { WATCH_LATER_PLAYLIST_ID } from '../../adapters/youtube/cardCreator';
 import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
 import type { BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
@@ -171,7 +170,7 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
   }
 
   const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
-  const playlistId = settings.playlistId ?? WATCH_LATER_PLAYLIST_ID;
+  const playlistId = settings.playlistId;
   const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
     targetId,
     continuationMode: 'finite',
@@ -231,7 +230,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
   if (!context.bridgeData) return false;
   const { settings } = context.bridgeData;
   const mode = settings.displayMode;
-  const playlistId = settings.playlistId ?? WATCH_LATER_PLAYLIST_ID;
+  const playlistId = settings.playlistId;
 
   if (mode === 'first-row' && isContinuation) {
     return false;

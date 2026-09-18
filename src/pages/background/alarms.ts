@@ -26,7 +26,7 @@ export async function setupQuickSyncAlarm(
 
     if (!resolvedSettings.enabled) return;
 
-    const quickPeriod = parseInt(resolvedSettings.syncInterval, 10) || 30;
+    const quickPeriod = parseInt(resolvedSettings.syncInterval, 10);
     const delayInMinutes = options.immediate ? 0.1 : quickPeriod;
 
     await chrome.alarms.create(QUICK_ALARM_NAME, {
@@ -47,7 +47,7 @@ export async function setupFullSyncAlarm(settings?: AppSettings): Promise<void> 
 
     if (!resolvedSettings.enabled) return;
 
-    const basePeriod = parseInt(resolvedSettings.fullSyncInterval, 10) || 1440;
+    const basePeriod = parseInt(resolvedSettings.fullSyncInterval, 10);
     const fullPeriod = await computeFullSyncPeriodMinutes(basePeriod);
 
     await chrome.alarms.create(FULL_ALARM_NAME, {

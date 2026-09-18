@@ -21,9 +21,6 @@ const DEFAULT_THUMBNAIL_HEIGHT = 386;
 /** API route for modifying playlists (add/remove Watch Later videos) */
 const API_URL_EDIT_PLAYLIST = '/youtubei/v1/browse/edit_playlist';
 
-/** System playlist ID for Watch Later */
-export { WATCH_LATER_PLAYLIST_ID };
-
 /** InnerTube action name to add a video to a playlist */
 const ACTION_ADD_VIDEO = 'ACTION_ADD_VIDEO';
 
