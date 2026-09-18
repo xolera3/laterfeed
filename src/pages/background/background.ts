@@ -113,7 +113,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
   if (changes.settings) {
     bgLogger.info('Alarms', 'Settings updated, rescheduling alarms.');
-    void setupAlarms({ immediateQuick: true });
+    void setupAlarms();
   }
 });
 

@@ -5,7 +5,10 @@ import {
   clampFullSyncInterval,
   clampMaxVideos,
   clampWatchedThreshold,
+  extractPlaylistId,
+  getPlaylistDisplayName,
 } from './formatters';
+import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
 
 describe('formatters', () => {
   describe('formatRelativeTime', () => {
@@ -117,4 +120,70 @@ describe('formatters', () => {
       expect(clampWatchedThreshold(90)).toBe(90);
     });
   });
+
+  describe('extractPlaylistId', () => {
+    it('returns DEFAULT_PLAYLIST_ID for undefined, empty or whitespace inputs', () => {
+      expect(extractPlaylistId(undefined)).toBe(DEFAULT_PLAYLIST_ID);
+      expect(extractPlaylistId('')).toBe(DEFAULT_PLAYLIST_ID);
+      expect(extractPlaylistId('   ')).toBe(DEFAULT_PLAYLIST_ID);
+    });
+
+    it('returns DEFAULT_PLAYLIST_ID for DEFAULT_PLAYLIST_ID or case-insensitive "wl"', () => {
+      expect(extractPlaylistId(DEFAULT_PLAYLIST_ID)).toBe(DEFAULT_PLAYLIST_ID);
+      expect(extractPlaylistId('wl')).toBe(DEFAULT_PLAYLIST_ID);
+      expect(extractPlaylistId('  wl  ')).toBe(DEFAULT_PLAYLIST_ID);
+    });
+
+    it('extracts playlist ID from standard youtube.com/playlist?list= URLs', () => {
+      expect(extractPlaylistId('https://www.youtube.com/playlist?list=PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau')).toBe(
+        'PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau'
+      );
+      expect(extractPlaylistId('https://youtube.com/playlist?list=PLxyz_123-abc&si=track123')).toBe('PLxyz_123-abc');
+    });
+
+    it('extracts playlist ID from watch URLs with list parameter', () => {
+      expect(extractPlaylistId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123456&index=1')).toBe('PL123456');
+      expect(extractPlaylistId('https://youtu.be/dQw4w9WgXcQ?list=PL123456')).toBe('PL123456');
+    });
+
+    it('normalizes extracted list=WL to uppercase "WL"', () => {
+      expect(extractPlaylistId('https://www.youtube.com/playlist?list=wl')).toBe('WL');
+      expect(extractPlaylistId('https://www.youtube.com/watch?v=abc&list=WL')).toBe('WL');
+    });
+
+    it('preserves raw alphanumeric playlist IDs', () => {
+      expect(extractPlaylistId('PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau')).toBe('PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau');
+      expect(extractPlaylistId('LL')).toBe('LL');
+      expect(extractPlaylistId('RD12345')).toBe('RD12345');
+    });
+  });
+
+  describe('getPlaylistDisplayName', () => {
+    it('returns "Watch Later" for empty, undefined, whitespace, or WL/wl', () => {
+      expect(getPlaylistDisplayName(undefined)).toBe('Watch Later');
+      expect(getPlaylistDisplayName('')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('   ')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('WL')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('wl')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('  wl  ')).toBe('Watch Later');
+    });
+
+    it('returns "Liked Videos" for LL/ll', () => {
+      expect(getPlaylistDisplayName('LL')).toBe('Liked Videos');
+      expect(getPlaylistDisplayName('ll')).toBe('Liked Videos');
+    });
+
+    it('returns "Liked Music" for LM/lm', () => {
+      expect(getPlaylistDisplayName('LM')).toBe('Liked Music');
+      expect(getPlaylistDisplayName('lm')).toBe('Liked Music');
+    });
+
+    it('returns fallback stub "Custom Playlist" for custom IDs', () => {
+      expect(getPlaylistDisplayName('PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau')).toBe('Custom Playlist');
+      expect(getPlaylistDisplayName('RD12345')).toBe('Custom Playlist');
+      expect(getPlaylistDisplayName('custom_id')).toBe('Custom Playlist');
+    });
+  });
 });
+
+

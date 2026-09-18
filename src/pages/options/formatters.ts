@@ -62,3 +62,38 @@ export function clampWatchedThreshold(value: string | number): number {
   const safe = Number.isFinite(parsed) ? parsed : DEFAULT_WATCHED_THRESHOLD;
   return Math.max(MIN_WATCHED_THRESHOLD, Math.min(MAX_WATCHED_THRESHOLD, safe));
 }
+
+import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
+
+/** Extracts a normalized playlist ID from a raw ID or YouTube playlist/video URL. */
+export function extractPlaylistId(input?: string): string {
+  const trimmed = (input ?? '').trim();
+  if (!trimmed || trimmed.toUpperCase() === DEFAULT_PLAYLIST_ID) {
+    return DEFAULT_PLAYLIST_ID;
+  }
+
+  const listMatch = /[?&]list=([a-zA-Z0-9_-]+)/i.exec(trimmed);
+  if (listMatch?.[1]) {
+    const extracted = listMatch[1];
+    return extracted.toUpperCase() === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
+  }
+
+  return trimmed;
+}
+
+/** Returns a human-friendly display name for standard YouTube system playlists or fallback for custom ones. */
+export function getPlaylistDisplayName(playlistId?: string): string {
+  const normalized = (playlistId || '').trim().toUpperCase();
+  if (!normalized || normalized === DEFAULT_PLAYLIST_ID) {
+    return 'Watch Later';
+  }
+  if (normalized === 'LL') {
+    return 'Liked Videos';
+  }
+  if (normalized === 'LM') {
+    return 'Liked Music';
+  }
+  return 'Custom Playlist';
+}
+
+

@@ -1,9 +1,12 @@
 /** Canonical shared types used across all extension layers. */
 
-export { DEFAULT_SETTINGS } from './schemas';
+export { DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from './schemas';
 export type { AppSettings, DisplayMode, VideoOrder, SessionInfo, LogEntry } from './schemas';
 
+import { DEFAULT_PLAYLIST_ID } from './schemas';
 import type { AppSettings, LogEntry, SessionInfo } from './schemas';
+
+export const WATCH_LATER_PLAYLIST_ID = DEFAULT_PLAYLIST_ID;
 
 export const BADGE_STYLE_DEFAULT = 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT';
 export const BADGE_STYLE_LIVE = 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE';
@@ -76,6 +79,7 @@ export interface SyncMeta {
   lastFullSyncTime?: number;
   cachedVideoCount: number;
   fullSyncFailureCount?: number;
+  syncedPlaylistId?: string;
 }
 
 export interface StorageSchema {

@@ -52,6 +52,7 @@ describe('syncRunner cancellation', () => {
     vi.clearAllMocks();
     vi.mocked(storage.loadSettings).mockResolvedValue(settings);
     vi.mocked(storage.loadSessionInfo).mockResolvedValue(signedInSession);
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
   });
 
   it('creates and forwards a controller signal for every sync run', async () => {
@@ -104,5 +105,18 @@ describe('syncRunner cancellation', () => {
       syncType: 'quick',
       error: 'Sync aborted: You are not logged into YouTube.',
     });
+  });
+
+  it('skips quick sync when playlistId does not match syncedPlaylistId', async () => {
+    vi.mocked(storage.loadSettings).mockResolvedValue({ ...settings, playlistId: 'PL_custom' });
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 10, syncedPlaylistId: 'WL' });
+
+    const result = await runSingleSync('quick', 'manual');
+    expect(result).toEqual({
+      ok: false,
+      syncType: 'quick',
+      error: 'Sync skipped: Playlist changed, full sync required',
+    });
+    expect(sync.syncWatchLaterQuick).not.toHaveBeenCalled();
   });
 });

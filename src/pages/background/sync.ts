@@ -5,11 +5,12 @@ import {
   loadSessionInfo,
   loadSettings,
 } from '../../shared/storage';
-import type {
-  SyncProgress,
-  CachedVideo,
-  SyncMeta,
-  SyncType,
+import {
+  DEFAULT_PLAYLIST_ID,
+  type SyncProgress,
+  type CachedVideo,
+  type SyncMeta,
+  type SyncType,
 } from '../../shared/types';
 import { buildSapisidCookie, createWatchLaterClient } from './innertubeClient';
 import { fetchPlaylistPages } from './playlistFetcher';
@@ -156,6 +157,7 @@ export async function syncWatchLaterQuick(
     ...meta,
     lastQuickSyncTime: Date.now(),
     cachedVideoCount: nextCache.length,
+    syncedPlaylistId: (meta.syncedPlaylistId || '').trim() || (settings.playlistId || '').trim() || DEFAULT_PLAYLIST_ID,
   });
 
   return {
@@ -173,12 +175,13 @@ export async function syncWatchLaterQuick(
  * in chrome.storage.local; this function acts as a migration by simply not
  * copying them forward.
  */
-function buildFullSyncMeta(meta: SyncMeta, videoCount: number): SyncMeta {
+function buildFullSyncMeta(meta: SyncMeta, videoCount: number, playlistId?: string): SyncMeta {
   return {
     lastQuickSyncTime: meta.lastQuickSyncTime,
     lastFullSyncTime: Date.now(),
     cachedVideoCount: videoCount,
     fullSyncFailureCount: 0,
+    syncedPlaylistId: (playlistId || '').trim() || DEFAULT_PLAYLIST_ID,
   };
 }
 
@@ -244,7 +247,7 @@ export async function syncWatchLaterFull(
     // WHY loadSyncMeta here (after fetch): reads the freshest metadata
     // immediately before writing, minimising the stale-read window.
     const previousMeta = await loadSyncMeta();
-    await saveSyncResult(videos, buildFullSyncMeta(previousMeta, videos.length));
+    await saveSyncResult(videos, buildFullSyncMeta(previousMeta, videos.length, settings.playlistId));
     return { videoCount: videos.length };
   });
 }

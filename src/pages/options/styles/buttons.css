@@ -44,6 +44,23 @@
     cursor: not-allowed;
 }
 
+.btn-primary {
+    background-color: rgba(var(--accent-blue-rgb), 0.12);
+    color: var(--accent-blue-hover);
+    border-color: rgba(var(--accent-blue-rgb), 0.45);
+}
+
+.btn-primary:hover {
+    background-color: rgba(var(--accent-blue-rgb), 0.22);
+    border-color: var(--accent-blue);
+    color: #ffffff;
+}
+
+.btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 @keyframes btn-spin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }

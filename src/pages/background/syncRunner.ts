@@ -9,7 +9,7 @@ import {
   saveSyncMeta,
   saveSyncProgress,
 } from '../../shared/storage';
-import type { SyncResult, SyncType } from '../../shared/types';
+import { DEFAULT_PLAYLIST_ID, type SyncResult, type SyncType } from '../../shared/types';
 import { getSessionSyncBlockReason } from '../../shared/session';
 import { bgLogger } from './backgroundLogger';
 import { setupFullSyncAlarm, setupQuickSyncAlarm } from './alarms';
@@ -35,7 +35,7 @@ function logSyncOutcome(trigger: string, syncType: SyncType, videoCount: number)
 }
 
 /** Pure guard: returns a reason string if sync cannot proceed, null if it can. No side effects. */
-async function canRunSync(trigger: string): Promise<string | null> {
+async function canRunSync(syncType: SyncType, trigger: string): Promise<string | null> {
   const settings = await loadSettings();
   if (!settings.enabled) return 'Extension is disabled';
 
@@ -43,6 +43,15 @@ async function canRunSync(trigger: string): Promise<string | null> {
   const sessionBlockReason = getSessionSyncBlockReason(sessionInfo);
   if (sessionBlockReason) {
     return `Sync aborted: ${sessionBlockReason}`;
+  }
+
+  if (syncType === 'quick') {
+    const meta = await loadSyncMeta();
+    const syncedId = (meta?.syncedPlaylistId || '').trim() || DEFAULT_PLAYLIST_ID;
+    const targetId = (settings.playlistId || '').trim() || DEFAULT_PLAYLIST_ID;
+    if (targetId !== syncedId) {
+      return 'Sync skipped: Playlist changed, full sync required';
+    }
   }
 
   // Periodic Sync Filter: Skip background quick-syncs if the user isn't actively using YouTube.
@@ -138,7 +147,7 @@ export function runSingleSync(
   activeSyncController = controller;
 
   const runningSync = (async (): Promise<SyncResult> => {
-    const blockedReason = await canRunSync(trigger);
+    const blockedReason = await canRunSync(syncType, trigger);
     if (blockedReason) {
       bgLogger.info('Sync', `Sync aborted (${trigger}): ${blockedReason}`);
       return { ok: false, syncType, error: blockedReason };

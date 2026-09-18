@@ -2,6 +2,8 @@
 
 import * as v from 'valibot';
 
+export const DEFAULT_PLAYLIST_ID = 'WL';
+
 export const AppSettingsSchema = v.object({
   enabled: v.optional(v.boolean(), true),
   syncInterval: v.optional(v.pipe(v.string(), v.regex(/^\d+$/)), '30'),
@@ -13,7 +15,7 @@ export const AppSettingsSchema = v.object({
   filterAds: v.optional(v.boolean(), false),
   filterWatched: v.optional(v.boolean(), false),
   filterWatchedThreshold: v.optional(v.pipe(v.number(), v.minValue(1), v.maxValue(100)), 80),
-  playlistId: v.optional(v.string(), 'WL'),
+  playlistId: v.optional(v.string(), DEFAULT_PLAYLIST_ID),
 });
 
 export type AppSettings = v.InferOutput<typeof AppSettingsSchema>;

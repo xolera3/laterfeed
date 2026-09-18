@@ -4,9 +4,10 @@
 
   interface Props {
     store?: SettingsStore;
+    isPlaylistChanged?: boolean;
   }
 
-  const { store: propStore }: Props = $props();
+  const { store: propStore, isPlaylistChanged = false }: Props = $props();
   const store = $derived(propStore ?? getSettingsContext());
 
   const effectiveStatus = $derived.by(() => {
@@ -20,6 +21,7 @@
     effectiveStatus === 'syncing' ? 'status-dot warning spinning' :
     effectiveStatus === 'error' ? 'status-dot error' :
     effectiveStatus === 'success' ? 'status-dot success' :
+    isPlaylistChanged ? 'status-dot warning' :
     'status-dot idle'
   );
 
@@ -55,12 +57,19 @@
   <span class="status-dot {dotClass}" aria-hidden="true"></span>
   <span class="sync-info-text" id="sync-info-content">
     {#if effectiveStatus === 'idle'}
-      <span class="sync-primary-row"><strong>{store.syncMeta.cachedVideoCount ?? 0}</strong> videos cached</span>
-      <span class="sync-secondary-row">
-        <span class="sync-stat-item">Quick sync: <strong>{idleSecondaryQuick}</strong></span>
-        <span class="sync-stat-divider">•</span>
-        <span class="sync-stat-item">Full sync: <strong>{idleSecondaryFull}</strong></span>
-      </span>
+      {#if isPlaylistChanged}
+        <span class="sync-primary-row">Playlist changed</span>
+        <span class="sync-secondary-row">
+          <span class="sync-stat-item">Run Full Sync to load videos</span>
+        </span>
+      {:else}
+        <span class="sync-primary-row"><strong>{store.syncMeta.cachedVideoCount ?? 0}</strong> videos cached</span>
+        <span class="sync-secondary-row">
+          <span class="sync-stat-item">Quick sync: <strong>{idleSecondaryQuick}</strong></span>
+          <span class="sync-stat-divider">•</span>
+          <span class="sync-stat-item">Full sync: <strong>{idleSecondaryFull}</strong></span>
+        </span>
+      {/if}
     {:else}
       <span class="sync-primary-row">
         {#if displayStatus.isError}<span class="sync-error-text">{displayStatus.primary}</span>

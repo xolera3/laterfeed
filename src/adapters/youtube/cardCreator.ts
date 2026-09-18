@@ -1,5 +1,6 @@
 import {
   BADGE_STYLE_DEFAULT,
+  WATCH_LATER_PLAYLIST_ID,
   type CachedVideo,
   type ExtractedMenuLabels,
   type NativeCopiedThemedPalette,
@@ -21,7 +22,7 @@ const DEFAULT_THUMBNAIL_HEIGHT = 386;
 const API_URL_EDIT_PLAYLIST = '/youtubei/v1/browse/edit_playlist';
 
 /** System playlist ID for Watch Later */
-export const WATCH_LATER_PLAYLIST_ID = 'WL';
+export { WATCH_LATER_PLAYLIST_ID };
 
 /** InnerTube action name to add a video to a playlist */
 const ACTION_ADD_VIDEO = 'ACTION_ADD_VIDEO';

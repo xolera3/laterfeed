@@ -35,4 +35,60 @@ describe('SyncStatusBar', () => {
     expect(dot?.classList.contains('warning')).toBe(true);
     expect(dot?.classList.contains('spinning')).toBe(true);
   });
+
+  it('renders playlist changed state with warning dot and action hint', () => {
+    const mockStore = {
+      syncStatus: 'idle',
+      syncMeta: { cachedVideoCount: 42, syncedPlaylistId: 'WL' },
+      syncProgress: null,
+    } as unknown as SettingsStore;
+
+    const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
+
+    expect(screen.getByText('Playlist changed')).toBeDefined();
+    expect(screen.getByText('Run Full Sync to load videos')).toBeDefined();
+
+    const dot = container.querySelector('.status-dot');
+    expect(dot?.classList.contains('warning')).toBe(true);
+    expect(dot?.classList.contains('spinning')).toBe(false);
+  });
+
+  it('syncing state takes precedence over isPlaylistChanged: true', () => {
+    const mockStore = {
+      syncStatus: 'syncing',
+      syncStatusPrimary: 'Syncing…',
+      syncStatusSecondary: 'Full sync',
+      syncMeta: { cachedVideoCount: 42, syncedPlaylistId: 'WL' },
+      syncProgress: null,
+    } as unknown as SettingsStore;
+
+    const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
+
+    expect(screen.getByText('Syncing…')).toBeDefined();
+    expect(screen.getByText('Full sync')).toBeDefined();
+    expect(screen.queryByText('Playlist changed')).toBeNull();
+
+    const dot = container.querySelector('.status-dot');
+    expect(dot?.classList.contains('warning')).toBe(true);
+    expect(dot?.classList.contains('spinning')).toBe(true);
+  });
+
+  it('error state takes precedence over isPlaylistChanged: true', () => {
+    const mockStore = {
+      syncStatus: 'error',
+      syncStatusPrimary: 'Sync failed',
+      syncStatusSecondary: 'Network error',
+      syncMeta: { cachedVideoCount: 42, syncedPlaylistId: 'WL' },
+      syncProgress: null,
+    } as unknown as SettingsStore;
+
+    const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
+
+    expect(screen.getByText('Sync failed')).toBeDefined();
+    expect(screen.getByText('Network error')).toBeDefined();
+    expect(screen.queryByText('Playlist changed')).toBeNull();
+
+    const dot = container.querySelector('.status-dot');
+    expect(dot?.classList.contains('error')).toBe(true);
+  });
 });
