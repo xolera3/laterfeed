@@ -138,7 +138,7 @@
   <div class="group-header">
     <h2>Synchronization</h2>
   </div>
-  <p class="section-intro">Target playlist used to populate your YouTube feed.</p>
+  <p class="section-intro">Paste a playlist URL or ID to sync and display.</p>
 
   <!-- Living Input Container / Card -->
   <div

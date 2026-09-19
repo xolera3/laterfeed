@@ -92,6 +92,11 @@ export interface StorageSchema {
   delegatedSessionId?: string;
 }
 
+export interface SessionStorageSchema {
+  syncProgress?: SyncProgress;
+  lastSyncAttemptTime?: number;
+}
+
 /** Payload sent from Isolated content script to MAIN world via CustomEvent. */
 export interface BridgePayload {
   videos: CachedVideo[];

@@ -1,6 +1,15 @@
 /** Typed wrappers over chrome.storage.local for all storage operations. */
 
-import type { AppSettings, CachedVideo, SessionInfo, StorageSchema, LogEntry, SyncMeta, SyncProgress } from './types';
+import type {
+  AppSettings,
+  CachedVideo,
+  SessionInfo,
+  StorageSchema,
+  SessionStorageSchema,
+  LogEntry,
+  SyncMeta,
+  SyncProgress,
+} from './types';
 import * as v from 'valibot';
 import { SessionInfoSchema, DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from './schemas';
 import { logger } from './logger';
@@ -13,6 +22,16 @@ function get(keys: (keyof StorageSchema)[]): Promise<StorageResult> {
 
 function set(data: Partial<StorageSchema>): Promise<void> {
   return chrome.storage.local.set(data);
+}
+
+type SessionStorageResult = Partial<SessionStorageSchema>;
+
+function getSession(keys: (keyof SessionStorageSchema)[]): Promise<SessionStorageResult> {
+  return chrome.storage.session.get(keys) as Promise<SessionStorageResult>;
+}
+
+function setSession(data: Partial<SessionStorageSchema>): Promise<void> {
+  return chrome.storage.session.set(data);
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +253,7 @@ export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function saveSyncProgress(progress: SyncProgress): Promise<void> {
-  await chrome.storage.session.set({ syncProgress: progress });
+  await setSession({ syncProgress: progress });
 }
 
 export async function clearSyncProgress(): Promise<void> {
@@ -242,6 +261,20 @@ export async function clearSyncProgress(): Promise<void> {
 }
 
 export async function loadSyncProgress(): Promise<SyncProgress | null> {
-  const result = await chrome.storage.session.get('syncProgress');
-  return (result.syncProgress as SyncProgress) ?? null;
+  const result = await getSession(['syncProgress']);
+  return result.syncProgress ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// Sync Attempt Timestamp (volatile — chrome.storage.session, cooldown guard)
+// ---------------------------------------------------------------------------
+
+export async function loadLastSyncAttemptTime(): Promise<number | null> {
+  const result = await getSession(['lastSyncAttemptTime']);
+  return typeof result.lastSyncAttemptTime === 'number' ? result.lastSyncAttemptTime : null;
+}
+
+export async function saveLastSyncAttemptTime(timestamp: number): Promise<void> {
+  await setSession({ lastSyncAttemptTime: timestamp });
+}
+

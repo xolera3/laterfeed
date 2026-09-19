@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, SessionInfo } from '../../shared/types';
 import * as storage from '../../shared/storage';
 import * as sync from './sync';
+import * as alarms from './alarms';
 import { cancelActiveSync, runSingleSync } from './syncRunner';
 
 vi.mock('./sync', () => ({
@@ -29,6 +30,9 @@ vi.mock('./backgroundLogger', () => ({
 vi.mock('./alarms', () => ({
   setupFullSyncAlarm: vi.fn(() => Promise.resolve()),
   setupQuickSyncAlarm: vi.fn(() => Promise.resolve()),
+  scheduleFullSyncRetry: vi.fn(() => Promise.resolve(true)),
+  clearFullSyncRetryAlarm: vi.fn(() => Promise.resolve()),
+  MAX_TRANSIENT_RETRIES: 3,
 }));
 
 const settings: AppSettings = {
@@ -171,3 +175,110 @@ describe('syncRunner cancellation', () => {
     await fullResult;
   });
 });
+
+describe('syncRunner full sync error classification and retry handling', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(storage.loadSettings).mockResolvedValue(settings);
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue(signedInSession);
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
+  });
+
+  it('schedules transient retry on network drop (TypeError Failed to fetch)', async () => {
+    vi.mocked(sync.syncWatchLaterFull).mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const result = await runSingleSync('full', 'manual');
+
+    expect(result).toEqual({ ok: false, syncType: 'full', error: 'Failed to fetch' });
+    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ fullSyncFailureCount: 1 }),
+    );
+    expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(1);
+    expect(alarms.clearFullSyncRetryAlarm).not.toHaveBeenCalled();
+  });
+
+  it('schedules transient retry on HTTP 429 Too Many Requests', async () => {
+    vi.mocked(sync.syncWatchLaterFull).mockRejectedValue(
+      new Error('Request to https://www.youtube.com/v1/browse failed with status code 429'),
+    );
+
+    const result = await runSingleSync('full', 'manual');
+
+    expect(result.ok).toBe(false);
+    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ fullSyncFailureCount: 1 }),
+    );
+    expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(1);
+  });
+
+  it('aborts retry sequence and clears retry alarm on fatal error (HTTP 404)', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 10,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 2,
+    });
+    vi.mocked(sync.syncWatchLaterFull).mockRejectedValue(
+      new Error('Request to https://www.youtube.com/v1/browse failed with status code 404'),
+    );
+
+    const result = await runSingleSync('full', 'manual');
+
+    expect(result.ok).toBe(false);
+    // Failure count is reset to 0
+    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ fullSyncFailureCount: 0 }),
+    );
+    // Pending retry alarm is cleared
+    expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalled();
+    // No new retry is scheduled
+    expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
+  });
+
+  it('resets failure count and clears retry alarm when retry budget is exhausted', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 10,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 3, // already at max 3 retries
+    });
+    vi.mocked(sync.syncWatchLaterFull).mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const result = await runSingleSync('full', 'manual');
+
+    expect(result.ok).toBe(false);
+    // New count would be 4 > MAX_TRANSIENT_RETRIES (3) -> resets to 0
+    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ fullSyncFailureCount: 0 }),
+    );
+    expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalled();
+    expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
+  });
+
+  it('clears retry alarm when full sync succeeds', async () => {
+    vi.mocked(sync.syncWatchLaterFull).mockResolvedValue({ videoCount: 50 });
+
+    const result = await runSingleSync('full', 'manual');
+
+    expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
+    expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalled();
+  });
+
+  it('does not record failure or schedule retry when sync was aborted via signal', async () => {
+    vi.mocked(sync.syncWatchLaterFull).mockImplementation(
+      (_maxVideos, _progress, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => {
+            reject(new Error('Aborted'));
+          });
+        }),
+    );
+
+    const syncPromise = runSingleSync('full', 'manual');
+    await cancelActiveSync();
+    const result = await syncPromise;
+
+    expect(result.ok).toBe(false);
+    expect(storage.saveSyncMeta).not.toHaveBeenCalled();
+    expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
+  });
+});
+

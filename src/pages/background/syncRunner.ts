@@ -12,7 +12,14 @@ import {
 import type { SyncResult, SyncType } from '../../shared/types';
 import { getSessionSyncBlockReason } from '../../shared/session';
 import { bgLogger } from './backgroundLogger';
-import { setupFullSyncAlarm, setupQuickSyncAlarm } from './alarms';
+import {
+  clearFullSyncRetryAlarm,
+  MAX_TRANSIENT_RETRIES,
+  scheduleFullSyncRetry,
+  setupFullSyncAlarm,
+  setupQuickSyncAlarm,
+} from './alarms';
+import { isTransientSyncError } from './syncErrorClassifier';
 
 let syncInFlight: Promise<SyncResult> | null = null;
 let activeSyncController: AbortController | null = null;
@@ -79,6 +86,8 @@ async function canRunSync(syncType: SyncType, trigger: string): Promise<string |
   return null;
 }
 
+// WHY: Quick sync intentionally has no failure counter or retries. It fetches only page 1 (20 videos)
+// without continuation tokens. Flood prevention is handled by the session cooldown in background.ts.
 async function performQuickSync(trigger: string, signal: AbortSignal): Promise<SyncResult> {
   try {
     if (signal.aborted) {
@@ -99,13 +108,39 @@ async function performQuickSync(trigger: string, signal: AbortSignal): Promise<S
   }
 }
 
-async function recordFullSyncFailure(): Promise<void> {
+async function recordFullSyncFailure(isTransient: boolean): Promise<void> {
   const meta = await loadSyncMeta();
+
+  if (!isTransient) {
+    // Type 3 (Fatal): Abort any pending retry sequence and reset failure count
+    if ((meta.fullSyncFailureCount ?? 0) > 0) {
+      await saveSyncMeta({
+        ...meta,
+        fullSyncFailureCount: 0,
+      });
+    }
+    await clearFullSyncRetryAlarm();
+    return;
+  }
+
+  const newCount = (meta.fullSyncFailureCount ?? 0) + 1;
+
+  if (newCount > MAX_TRANSIENT_RETRIES) {
+    // Retry budget exhausted: reset failure count for next 24h cycle, clear retry alarm
+    await saveSyncMeta({
+      ...meta,
+      fullSyncFailureCount: 0,
+    });
+    await clearFullSyncRetryAlarm();
+    bgLogger.info('Sync', 'Transient retry budget exhausted. Waiting for next scheduled full sync cycle.');
+    return;
+  }
+
   await saveSyncMeta({
     ...meta,
-    fullSyncFailureCount: (meta.fullSyncFailureCount ?? 0) + 1,
+    fullSyncFailureCount: newCount,
   });
-  await setupFullSyncAlarm();
+  await scheduleFullSyncRetry(newCount);
 }
 
 async function performFullSync(trigger: string, signal: AbortSignal): Promise<SyncResult> {
@@ -118,6 +153,9 @@ async function performFullSync(trigger: string, signal: AbortSignal): Promise<Sy
     if (signal.aborted) {
       return { ok: false, syncType: 'full', error: 'Sync superseded' };
     }
+    await clearFullSyncRetryAlarm().catch((err) =>
+      bgLogger.error('Sync', 'Failed to clear full sync retry alarm', err),
+    );
     await setupFullSyncAlarm();
     await setupQuickSyncAlarm({ immediate: false });
     logSyncOutcome(trigger, 'full', outcome.videoCount);
@@ -126,10 +164,15 @@ async function performFullSync(trigger: string, signal: AbortSignal): Promise<Sy
     if (signal.aborted) {
       return { ok: false, syncType: 'full', error: 'Sync aborted' };
     }
-    await recordFullSyncFailure().catch((err) =>
+    const isTransient = isTransientSyncError(error);
+    await recordFullSyncFailure(isTransient).catch((err) =>
       bgLogger.error('Sync', 'Failed to record full sync failure', err),
     );
-    bgLogger.error('Sync', `${trigger}: full sync FAILED`, error);
+    bgLogger.error(
+      'Sync',
+      `${trigger}: full sync FAILED (${isTransient ? 'transient' : 'fatal'})`,
+      error,
+    );
     return { ok: false, syncType: 'full', error: errorToMessage(error) };
   }
 }
@@ -144,6 +187,7 @@ export async function runSingleSync(
     if (syncType === 'full' && activeSyncType === 'quick') {
       bgLogger.info('Sync', `Full sync (${trigger}) preempting in-flight quick sync`);
       activeSyncController?.abort();
+      // RULE EXCEPTION: Preempted quick sync was intentionally aborted; its rejection is handled by its own runner.
       await syncInFlight.catch(() => {});
     } else {
       return { ok: false, syncType, error: 'Another sync is already running' };

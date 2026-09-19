@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  computeBackoffPeriod,
+  scheduleFullSyncRetry,
+  clearFullSyncRetryAlarm,
   computeInitialDelay,
   setupFullSyncAlarm,
   FULL_ALARM_NAME,
+  FULL_SYNC_RETRY_ALARM_NAME,
   QUICK_ALARM_NAME,
   syncAlarmsOnSettingsChange,
+  TRANSIENT_RETRY_DELAYS_MINUTES,
 } from './alarms';
 import * as storage from '../../shared/storage';
 
 vi.mock('../../shared/storage', () => ({
   loadSettings: vi.fn(),
   loadSyncMeta: vi.fn(),
+  saveSyncMeta: vi.fn(),
 }));
 
 vi.mock('./backgroundLogger', () => ({
@@ -22,27 +26,56 @@ vi.mock('./backgroundLogger', () => ({
   },
 }));
 
-describe('computeBackoffPeriod', () => {
-  const BASE_PERIOD = 1440;
+describe('scheduleFullSyncRetry and clearFullSyncRetryAlarm', () => {
+  let mockAlarmCreate: ReturnType<typeof vi.fn>;
+  let mockAlarmClear: ReturnType<typeof vi.fn>;
 
-  it('returns base period when failureCount is 0', () => {
-    expect(computeBackoffPeriod(BASE_PERIOD, 0)).toBe(1440);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAlarmCreate = vi.fn().mockResolvedValue(true);
+    mockAlarmClear = vi.fn().mockResolvedValue(true);
+
+    globalThis.chrome = {
+      alarms: {
+        create: mockAlarmCreate,
+        clear: mockAlarmClear,
+      },
+    } as unknown as typeof chrome;
   });
 
-  it('returns base period when failureCount is 1', () => {
-    expect(computeBackoffPeriod(BASE_PERIOD, 1)).toBe(1440);
+  it('schedules retry #1 with 5 min delay', async () => {
+    const scheduled = await scheduleFullSyncRetry(1);
+    expect(scheduled).toBe(true);
+    expect(mockAlarmCreate).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME, {
+      delayInMinutes: TRANSIENT_RETRY_DELAYS_MINUTES[0],
+    });
   });
 
-  it('doubles base period at failureCount 2', () => {
-    expect(computeBackoffPeriod(BASE_PERIOD, 2)).toBe(2880);
+  it('schedules retry #2 with 15 min delay', async () => {
+    const scheduled = await scheduleFullSyncRetry(2);
+    expect(scheduled).toBe(true);
+    expect(mockAlarmCreate).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME, {
+      delayInMinutes: TRANSIENT_RETRY_DELAYS_MINUTES[1],
+    });
   });
 
-  it('quadruples base period at failureCount 3', () => {
-    expect(computeBackoffPeriod(BASE_PERIOD, 3)).toBe(5760);
+  it('schedules retry #3 with 30 min delay', async () => {
+    const scheduled = await scheduleFullSyncRetry(3);
+    expect(scheduled).toBe(true);
+    expect(mockAlarmCreate).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME, {
+      delayInMinutes: TRANSIENT_RETRY_DELAYS_MINUTES[2],
+    });
   });
 
-  it('caps at MAX_BACKOFF_MINUTES (10080) for high failure counts', () => {
-    expect(computeBackoffPeriod(BASE_PERIOD, 10)).toBe(10_080);
+  it('rejects scheduling when failureCount is 0 or exceeds max retries', async () => {
+    expect(await scheduleFullSyncRetry(0)).toBe(false);
+    expect(await scheduleFullSyncRetry(4)).toBe(false);
+    expect(mockAlarmCreate).not.toHaveBeenCalled();
+  });
+
+  it('clears active retry alarm cleanly', async () => {
+    await clearFullSyncRetryAlarm();
+    expect(mockAlarmClear).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME);
   });
 });
 
@@ -130,6 +163,9 @@ describe('setupFullSyncAlarm', () => {
 
     await setupFullSyncAlarm(enabledSettings);
 
+    expect(mockAlarmClear).toHaveBeenCalledWith(FULL_ALARM_NAME);
+    expect(mockAlarmClear).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME);
+
     const createCall = mockAlarmCreate.mock.calls[0];
     expect(createCall[0]).toBe(FULL_ALARM_NAME);
 
@@ -176,10 +212,9 @@ describe('setupFullSyncAlarm', () => {
     expect(mockAlarmCreate).not.toHaveBeenCalled();
   });
 
-  it('applies backoff period when failures are recorded', async () => {
+  it('maintains constant basePeriod (no inflation) even when failureCount exists, and clears stale failure count', async () => {
     const now = Date.now();
-    // Last full sync was 25 hours ago, failureCount = 2 → period = 2880
-    const lastFullSyncTime = now - 25 * 60 * 60_000;
+    const lastFullSyncTime = now - 20 * 60 * 60_000;
 
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({
       cachedVideoCount: 100,
@@ -191,10 +226,12 @@ describe('setupFullSyncAlarm', () => {
     await setupFullSyncAlarm(enabledSettings);
 
     const alarmInfo = mockAlarmCreate.mock.calls[0][1]!;
-    // period = 2880 (backoff), elapsed = 1500, remaining = 1380
-    expect(alarmInfo.periodInMinutes).toBe(2880);
-    expect(alarmInfo.delayInMinutes).toBeGreaterThan(1300);
-    expect(alarmInfo.delayInMinutes).toBeLessThan(1400);
+    // periodInMinutes is permanently basePeriod (1440), never doubled to 2880!
+    expect(alarmInfo.periodInMinutes).toBe(1440);
+    // Stale failure count is reset in storage
+    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ fullSyncFailureCount: 0 }),
+    );
   });
 });
 
@@ -273,6 +310,29 @@ describe('syncAlarmsOnSettingsChange', () => {
       QUICK_ALARM_NAME,
       expect.objectContaining({ periodInMinutes: 30 }),
     );
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      FULL_ALARM_NAME,
+      expect.objectContaining({ periodInMinutes: 1440 }),
+    );
+  });
+
+  it('reschedules full sync at normal cadence and resets failure state when playlistId changes', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 50,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 2,
+    });
+
+    const updated = { ...baseSettings, playlistId: 'PL_custom_id' };
+    await syncAlarmsOnSettingsChange(baseSettings, updated);
+
+    // Clears retry alarm
+    expect(mockAlarmClear).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME);
+    // Resets failure count in storage
+    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ fullSyncFailureCount: 0 }),
+    );
+    // Sets up full sync alarm at normal schedule (does not force 1 min delay)
     expect(mockAlarmCreate).toHaveBeenCalledWith(
       FULL_ALARM_NAME,
       expect.objectContaining({ periodInMinutes: 1440 }),

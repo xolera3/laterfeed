@@ -196,6 +196,8 @@ function buildFullSyncMeta(
   };
 }
 
+// WHY: YouTube continuation tokens expire and return 400 Bad Request when stale.
+// Retries cannot resume mid-pagination, so full sync always fetches fresh from page 1.
 export async function syncWatchLaterFull(
   maxVideos: number,
   onProgress: ProgressReporter | undefined,

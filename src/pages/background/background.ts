@@ -1,8 +1,20 @@
 /** Background service worker: quick/full sync scheduling and manual triggers. */
 
-import { FULL_ALARM_NAME, QUICK_ALARM_NAME, setupAlarms, syncAlarmsOnSettingsChange } from './alarms';
+import {
+  FULL_ALARM_NAME,
+  FULL_SYNC_RETRY_ALARM_NAME,
+  QUICK_ALARM_NAME,
+  setupAlarms,
+  syncAlarmsOnSettingsChange,
+} from './alarms';
 import { runSingleSync } from './syncRunner';
-import { appendSyncLog, loadSettings, loadSyncMeta } from '../../shared/storage';
+import {
+  appendSyncLog,
+  loadLastSyncAttemptTime,
+  loadSettings,
+  loadSyncMeta,
+  saveLastSyncAttemptTime,
+} from '../../shared/storage';
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
 import { ExtensionMessageSchema, isSchemaValid } from '../../shared/schemas';
 import { bgLogger } from './backgroundLogger';
@@ -25,8 +37,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     return;
   }
 
-  if (alarm.name === FULL_ALARM_NAME || alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME) {
-    const trigger = alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME ? 'session-change' : 'alarm-full';
+  if (
+    alarm.name === FULL_ALARM_NAME ||
+    alarm.name === FULL_SYNC_RETRY_ALARM_NAME ||
+    alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME
+  ) {
+    const trigger =
+      alarm.name === FULL_SYNC_RETRY_ALARM_NAME
+        ? 'retry'
+        : alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME
+          ? 'session-change'
+          : 'alarm-full';
     runSingleSync('full', trigger).catch((err) => {
       bgLogger.error('Alarms', 'Full alarm sync failed unexpectedly', err);
     });
@@ -61,10 +82,16 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   }
 
   // Opportunistic Sync: Triggered by content script when a tab becomes visible.
-  // We strictly gate this by the user's configured syncInterval to prevent spamming the API
-  // during frequent tab-switching (alt-tabbing).
+  // We strictly gate this by the user's configured syncInterval and an attempt cooldown
+  // to prevent spamming the API during frequent tab-switching (alt-tabbing) or consecutive failures.
   if (message.type === 'OPPORTUNISTIC_SYNC') {
+    const OPPORTUNISTIC_COOLDOWN_MS = 5 * 60_000;
     (async () => {
+      const lastAttempt = await loadLastSyncAttemptTime();
+      if (lastAttempt && Date.now() - lastAttempt < OPPORTUNISTIC_COOLDOWN_MS) {
+        return;
+      }
+
       const settings = await loadSettings();
       const meta = await loadSyncMeta();
       const staleThresholdMs = parseInt(settings.syncInterval, 10) * 60_000;
@@ -75,6 +102,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
       const staleFor = Date.now() - lastSuccessfulSyncTime;
 
       if (staleFor >= staleThresholdMs) {
+        await saveLastSyncAttemptTime(Date.now());
         bgLogger.info('Sync', `Opportunistic sync triggered (stale for ${Math.round(staleFor / 1000)}s >= ${staleThresholdMs / 1000}s)`);
         runSingleSync('quick', 'tab-activation')
           .then((result) => {

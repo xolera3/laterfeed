@@ -87,8 +87,9 @@ sequenceDiagram
 
 Handles authenticated background fetching, playlist pagination, cache reconciliation, session transitions, and alarm scheduling:
 
-- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `OPPORTUNISTIC_SYNC`, `REPORT_SESSION`, `APPEND_LOG`).
-- **`alarms.ts`**: Schedules periodic alarms (`quick-sync`, `full-sync`). Implements exponential backoff on consecutive full sync failures (doubling period up to 7 days), computes elapsed-time-aware initial delay from `lastFullSyncTime` across browser restarts, and selectively reschedules alarms on settings updates (`syncAlarmsOnSettingsChange`).
+- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `OPPORTUNISTIC_SYNC` with 5-minute session storage cooldown, `REPORT_SESSION`, `APPEND_LOG`).
+- **`alarms.ts`**: Schedules periodic alarms (`quick-sync`, `full-sync`) and bounded transient retry alarms (`full-sync-retry`). Preserves constant base periodic cadence (never inflates 24h schedule), schedules one-shot retries (5m -> 15m -> 30m, max 3) on transient failures, and cleans up failure state on settings changes.
+- **`syncErrorClassifier.ts`**: Implements YouTube Web Client's 3-tier error model (`kG`/`vSk`), classifying failures into Type 1 (Network drops in Chrome & Firefox, timeouts), Type 2 (Transient HTTP 429, 503, 504), and Type 3 (Fatal HTTP 400/401/403/404/500/502, alert errors, missing auth, schema drift).
 - **`sessionCoordinator.ts`**: Coordinates account transitions (login, switch, logout). Aborts running syncs (`cancelActiveSync`), wipes account cache, commits new session credentials atomically, and reschedules alarms.
 - **`syncRunner.ts`**: Enforces single-execution mutex (`syncInFlight`) with full-over-quick sync preemption. Verifies guard checks (`canRunSync` skips periodic quick sync if no YouTube tab was active/audible in the last hour). Manages `AbortController` per run.
 - **`sync.ts`**: Orchestrates `syncWatchLaterQuick` (fetches 20 videos, runs ID-anchored merge) and `syncWatchLaterFull` (fetches up to `maxVideos`, replaces cache atomically). Maintains MV3 keepalive heartbeat (`chrome.runtime.getPlatformInfo`).
@@ -236,6 +237,7 @@ interface SyncProgress {
 
 interface SessionStorageSchema {
   syncProgress?: SyncProgress;
+  lastSyncAttemptTime?: number;
 }
 ```
 

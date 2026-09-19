@@ -18,6 +18,8 @@ import {
   clearSyncProgress,
   loadSyncProgress,
   resetAccountSession,
+  loadLastSyncAttemptTime,
+  saveLastSyncAttemptTime,
 } from './storage';
 import * as v from 'valibot';
 import { DEFAULT_SETTINGS } from './types';
@@ -53,9 +55,12 @@ beforeEach(() => {
   };
 
   const sessionMock = {
-    get: vi.fn((key: string) => {
+    get: vi.fn((keys: string | string[]) => {
       const result: Record<string, unknown> = {};
-      if (key in sessionStore) result[key] = sessionStore[key];
+      const keyList = Array.isArray(keys) ? keys : [keys];
+      for (const key of keyList) {
+        if (key in sessionStore) result[key] = sessionStore[key];
+      }
       return Promise.resolve(result);
     }),
     set: vi.fn((data: Record<string, unknown>) => {
@@ -335,6 +340,18 @@ describe('sync progress (session storage)', () => {
     await saveSyncProgress({ type: 'quick', phase: 'fetching', fetched: 20, total: 20, page: 1, startedAt: Date.now() });
     await clearSyncProgress();
     expect(await loadSyncProgress()).toBeNull();
+  });
+});
+
+describe('sync attempt timestamp (session storage)', () => {
+  it('returns null when no attempt timestamp recorded', async () => {
+    expect(await loadLastSyncAttemptTime()).toBeNull();
+  });
+
+  it('saves and loads attempt timestamp', async () => {
+    const now = 1_700_000_123_456;
+    await saveLastSyncAttemptTime(now);
+    expect(await loadLastSyncAttemptTime()).toBe(now);
   });
 });
 
