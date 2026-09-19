@@ -1,9 +1,9 @@
 /** Background service worker: quick/full sync scheduling and manual triggers. */
 
-import { FULL_ALARM_NAME, QUICK_ALARM_NAME, setupAlarms } from './alarms';
+import { FULL_ALARM_NAME, QUICK_ALARM_NAME, setupAlarms, syncAlarmsOnSettingsChange } from './alarms';
 import { runSingleSync } from './syncRunner';
 import { appendSyncLog, loadSettings, loadSyncMeta } from '../../shared/storage';
-import type { LogEntry, SyncResult, SyncType } from '../../shared/types';
+import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
 import { ExtensionMessageSchema, isSchemaValid } from '../../shared/schemas';
 import { bgLogger } from './backgroundLogger';
 import { handleSessionReport, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
@@ -107,14 +107,14 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== 'local') {
+  if (areaName !== 'local' || !changes.settings) {
     return;
   }
 
-  if (changes.settings) {
-    bgLogger.info('Alarms', 'Settings updated, rescheduling alarms.');
-    void setupAlarms();
-  }
+  void syncAlarmsOnSettingsChange(
+    changes.settings.oldValue as AppSettings | undefined,
+    changes.settings.newValue as AppSettings | undefined,
+  );
 });
 
 chrome.runtime.onInstalled.addListener((details) => {

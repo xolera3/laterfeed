@@ -16,6 +16,7 @@ import { setupFullSyncAlarm, setupQuickSyncAlarm } from './alarms';
 
 let syncInFlight: Promise<SyncResult> | null = null;
 let activeSyncController: AbortController | null = null;
+let activeSyncType: SyncType | null = null;
 
 /** Cancels the active sync and waits for its cleanup before an account reset. */
 export async function cancelActiveSync(): Promise<void> {
@@ -133,16 +134,25 @@ async function performFullSync(trigger: string, signal: AbortSignal): Promise<Sy
   }
 }
 
-export function runSingleSync(
+export async function runSingleSync(
   syncType: SyncType,
   trigger: string,
 ): Promise<SyncResult> {
   if (syncInFlight) {
-    return Promise.resolve({ ok: false, syncType, error: 'Another sync is already running' });
+    // Full sync is a superset of quick sync — preempt the in-flight quick sync
+    // instead of silently dropping the full sync due to the execution lock.
+    if (syncType === 'full' && activeSyncType === 'quick') {
+      bgLogger.info('Sync', `Full sync (${trigger}) preempting in-flight quick sync`);
+      activeSyncController?.abort();
+      await syncInFlight.catch(() => {});
+    } else {
+      return { ok: false, syncType, error: 'Another sync is already running' };
+    }
   }
 
   const controller = new AbortController();
   activeSyncController = controller;
+  activeSyncType = syncType;
 
   const runningSync = (async (): Promise<SyncResult> => {
     const blockedReason = await canRunSync(syncType, trigger);
@@ -161,6 +171,7 @@ export function runSingleSync(
   })().finally(() => {
     if (syncInFlight === runningSync) {
       syncInFlight = null;
+      activeSyncType = null;
     }
     if (activeSyncController === controller) {
       activeSyncController = null;

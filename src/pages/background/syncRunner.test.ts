@@ -119,4 +119,55 @@ describe('syncRunner cancellation', () => {
     });
     expect(sync.syncWatchLaterQuick).not.toHaveBeenCalled();
   });
+
+  it('full sync preempts in-flight quick sync instead of being rejected', async () => {
+    let quickResolve: (() => void) | undefined;
+    vi.mocked(sync.syncWatchLaterQuick).mockImplementation(
+      (_onProgress, options) => new Promise((resolve, reject) => {
+        quickResolve = () => resolve({ freshCount: 2, totalCached: 5 });
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      }),
+    );
+    vi.mocked(sync.syncWatchLaterFull).mockResolvedValue({ videoCount: 100 });
+
+    // Start a quick sync (use 'manual' trigger to avoid chrome.tabs.query in canRunSync)
+    const quickResult = runSingleSync('quick', 'manual');
+    await vi.waitFor(() => expect(quickResolve).toBeDefined());
+
+    // Now request a full sync — it should preempt the quick sync
+    const fullResult = await runSingleSync('full', 'manual');
+
+    // Quick sync should have been aborted
+    const quickOutcome = await quickResult;
+    expect(quickOutcome).toEqual({ ok: false, syncType: 'quick', error: 'Sync aborted' });
+
+    // Full sync should have succeeded
+    expect(fullResult).toEqual({ ok: true, syncType: 'full', videoCount: 100 });
+    expect(sync.syncWatchLaterFull).toHaveBeenCalled();
+  });
+
+  it('rejects quick sync when full sync is already running', async () => {
+    let fullResolve: (() => void) | undefined;
+    vi.mocked(sync.syncWatchLaterFull).mockImplementation(
+      () => new Promise((resolve) => {
+        fullResolve = () => resolve({ videoCount: 100 });
+      }),
+    );
+
+    // Start a full sync
+    const fullResult = runSingleSync('full', 'manual');
+    await vi.waitFor(() => expect(fullResolve).toBeDefined());
+
+    // Quick sync should be rejected (full has priority, not the other way around)
+    const quickResult = await runSingleSync('quick', 'manual');
+    expect(quickResult).toEqual({
+      ok: false,
+      syncType: 'quick',
+      error: 'Another sync is already running',
+    });
+
+    // Clean up: resolve the full sync
+    fullResolve!();
+    await fullResult;
+  });
 });
