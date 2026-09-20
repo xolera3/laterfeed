@@ -176,18 +176,20 @@ export async function syncWatchLaterQuick(
  * WHY explicit field enumeration instead of spread: avoids propagating stale
  * fields (sortOrder, partial, partialCount) from existing storage into the new
  * record. Users upgrading from older extension versions will have those fields
- * in chrome.storage.local; this function acts as a migration by simply not
- * copying them forward.
+ * WHY update lastQuickSyncTime: Full sync is a strict superset of quick sync,
+ * fetching page 1 (the newest videos) plus all subsequent pages. Marking both
+ * as fresh prevents confusing UI state ('Quick sync: 12m ago • Full sync: Just now').
  */
-function buildFullSyncMeta(
+export function buildFullSyncMeta(
   meta: SyncMeta,
   videoCount: number,
   playlistId: string,
   playlistTitle?: string,
+  now: number = Date.now(),
 ): SyncMeta {
   return {
-    lastQuickSyncTime: meta.lastQuickSyncTime,
-    lastFullSyncTime: Date.now(),
+    lastQuickSyncTime: now,
+    lastFullSyncTime: now,
     cachedVideoCount: videoCount,
     fullSyncFailureCount: 0,
     syncedPlaylistId: playlistId,

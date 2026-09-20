@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import { fetchPlaylistPages } from './playlistFetcher';
 import { buildSapisidCookie } from './innertubeClient';
-import type { CachedVideo } from '../../shared/types';
+import { buildFullSyncMeta } from './sync';
+import type { CachedVideo, SyncMeta } from '../../shared/types';
 import type { Innertube } from 'youtubei.js/web';
 
 // ---------------------------------------------------------------------------
@@ -279,3 +280,39 @@ describe('buildSapisidCookie', () => {
     await expect(buildSapisidCookie()).rejects.toThrow('Authentication missing: No SAPISID cookie found');
   });
 });
+
+// ---------------------------------------------------------------------------
+// buildFullSyncMeta
+// ---------------------------------------------------------------------------
+
+describe('buildFullSyncMeta', () => {
+  const previousMeta: SyncMeta = {
+    cachedVideoCount: 50,
+    syncedPlaylistId: 'WL',
+    syncedPlaylistTitle: 'Watch Later',
+    lastQuickSyncTime: 1_000_000,
+    lastFullSyncTime: 900_000,
+    fullSyncFailureCount: 2,
+  };
+
+  it('updates both lastQuickSyncTime and lastFullSyncTime to the current timestamp', () => {
+    const fixedNow = 2_000_000;
+    const result = buildFullSyncMeta(previousMeta, 100, 'WL', 'Watch Later', fixedNow);
+
+    expect(result.lastQuickSyncTime).toBe(fixedNow);
+    expect(result.lastFullSyncTime).toBe(fixedNow);
+    expect(result.cachedVideoCount).toBe(100);
+    expect(result.fullSyncFailureCount).toBe(0);
+    expect(result.syncedPlaylistId).toBe('WL');
+    expect(result.syncedPlaylistTitle).toBe('Watch Later');
+  });
+
+  it('clears stale playlist title when switching to a different playlist without an explicit title', () => {
+    const fixedNow = 2_000_000;
+    const result = buildFullSyncMeta(previousMeta, 30, 'CUSTOM_ID', undefined, fixedNow);
+
+    expect(result.syncedPlaylistId).toBe('CUSTOM_ID');
+    expect(result.syncedPlaylistTitle).toBeUndefined();
+  });
+});
+
