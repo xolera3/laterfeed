@@ -237,7 +237,7 @@ interface SyncProgress {
 
 interface SessionStorageSchema {
   syncProgress?: SyncProgress;
-  lastSyncAttemptTime?: number;
+  lastOpportunisticAttemptTime?: number;
 }
 ```
 

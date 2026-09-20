@@ -94,7 +94,7 @@ export interface StorageSchema {
 
 export interface SessionStorageSchema {
   syncProgress?: SyncProgress;
-  lastSyncAttemptTime?: number;
+  lastOpportunisticAttemptTime?: number;
 }
 
 /** Payload sent from Isolated content script to MAIN world via CustomEvent. */

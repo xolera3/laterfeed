@@ -253,13 +253,14 @@ describe('syncRunner full sync error classification and retry handling', () => {
     expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
   });
 
-  it('clears retry alarm when full sync succeeds', async () => {
+  it('reschedules full and quick sync alarms when full sync succeeds', async () => {
     vi.mocked(sync.syncWatchLaterFull).mockResolvedValue({ videoCount: 50 });
 
     const result = await runSingleSync('full', 'manual');
 
     expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
-    expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalled();
+    expect(alarms.setupFullSyncAlarm).toHaveBeenCalled();
+    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith({ immediate: false });
   });
 
   it('does not record failure or schedule retry when sync was aborted via signal', async () => {

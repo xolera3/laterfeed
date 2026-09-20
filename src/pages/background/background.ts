@@ -10,10 +10,11 @@ import {
 import { runSingleSync } from './syncRunner';
 import {
   appendSyncLog,
-  loadLastSyncAttemptTime,
+  loadLastOpportunisticAttemptTime,
   loadSettings,
   loadSyncMeta,
-  saveLastSyncAttemptTime,
+  resetFullSyncFailureCount,
+  saveLastOpportunisticAttemptTime,
 } from '../../shared/storage';
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
 import { ExtensionMessageSchema, isSchemaValid } from '../../shared/schemas';
@@ -22,10 +23,17 @@ import { handleSessionReport, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sess
 import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 
+/**
+ * Cooldown period between opportunistic sync attempts triggered by tab visibility changes.
+ * Prevents spamming InnerTube when users rapidly switch tabs or during consecutive failures.
+ */
+const OPPORTUNISTIC_COOLDOWN_MS = 5 * 60_000;
+
 async function handleInstalled(details: chrome.runtime.InstalledDetails): Promise<void> {
   if (details.reason === 'update') {
     await clearInnertubeContextCache();
   }
+  await resetFullSyncFailureCount();
   await setupAlarms();
 }
 
@@ -85,9 +93,8 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   // We strictly gate this by the user's configured syncInterval and an attempt cooldown
   // to prevent spamming the API during frequent tab-switching (alt-tabbing) or consecutive failures.
   if (message.type === 'OPPORTUNISTIC_SYNC') {
-    const OPPORTUNISTIC_COOLDOWN_MS = 5 * 60_000;
     (async () => {
-      const lastAttempt = await loadLastSyncAttemptTime();
+      const lastAttempt = await loadLastOpportunisticAttemptTime();
       if (lastAttempt && Date.now() - lastAttempt < OPPORTUNISTIC_COOLDOWN_MS) {
         return;
       }
@@ -102,7 +109,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
       const staleFor = Date.now() - lastSuccessfulSyncTime;
 
       if (staleFor >= staleThresholdMs) {
-        await saveLastSyncAttemptTime(Date.now());
+        await saveLastOpportunisticAttemptTime(Date.now());
         bgLogger.info('Sync', `Opportunistic sync triggered (stale for ${Math.round(staleFor / 1000)}s >= ${staleThresholdMs / 1000}s)`);
         runSingleSync('quick', 'tab-activation')
           .then((result) => {
@@ -139,10 +146,17 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     return;
   }
 
-  void syncAlarmsOnSettingsChange(
-    changes.settings.oldValue as AppSettings | undefined,
-    changes.settings.newValue as AppSettings | undefined,
-  );
+  const oldSettings = changes.settings.oldValue as AppSettings | undefined;
+  const newSettings = changes.settings.newValue as AppSettings | undefined;
+
+  (async () => {
+    if (oldSettings?.playlistId !== newSettings?.playlistId) {
+      await resetFullSyncFailureCount();
+    }
+    await syncAlarmsOnSettingsChange(oldSettings, newSettings);
+  })().catch((error) => {
+    bgLogger.error('Alarms', 'Failed to handle settings storage change', error);
+  });
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
@@ -152,7 +166,12 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void setupAlarms({ immediateQuick: true });
+  (async () => {
+    await resetFullSyncFailureCount();
+    await setupAlarms({ immediateQuick: true });
+  })().catch((error) => {
+    bgLogger.error('Alarms', 'Startup alarm setup failed', error);
+  });
 });
 
 initCommands();

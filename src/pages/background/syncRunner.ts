@@ -153,9 +153,6 @@ async function performFullSync(trigger: string, signal: AbortSignal): Promise<Sy
     if (signal.aborted) {
       return { ok: false, syncType: 'full', error: 'Sync superseded' };
     }
-    await clearFullSyncRetryAlarm().catch((err) =>
-      bgLogger.error('Sync', 'Failed to clear full sync retry alarm', err),
-    );
     await setupFullSyncAlarm();
     await setupQuickSyncAlarm({ immediate: false });
     logSyncOutcome(trigger, 'full', outcome.videoCount);

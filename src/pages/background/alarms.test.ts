@@ -212,7 +212,7 @@ describe('setupFullSyncAlarm', () => {
     expect(mockAlarmCreate).not.toHaveBeenCalled();
   });
 
-  it('maintains constant basePeriod (no inflation) even when failureCount exists, and clears stale failure count', async () => {
+  it('maintains constant basePeriod (no inflation) even when failureCount exists', async () => {
     const now = Date.now();
     const lastFullSyncTime = now - 20 * 60 * 60_000;
 
@@ -228,10 +228,8 @@ describe('setupFullSyncAlarm', () => {
     const alarmInfo = mockAlarmCreate.mock.calls[0][1]!;
     // periodInMinutes is permanently basePeriod (1440), never doubled to 2880!
     expect(alarmInfo.periodInMinutes).toBe(1440);
-    // Stale failure count is reset in storage
-    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ fullSyncFailureCount: 0 }),
-    );
+    // Pure scheduling function: does NOT mutate storage
+    expect(storage.saveSyncMeta).not.toHaveBeenCalled();
   });
 });
 
@@ -316,7 +314,7 @@ describe('syncAlarmsOnSettingsChange', () => {
     );
   });
 
-  it('reschedules full sync at normal cadence and resets failure state when playlistId changes', async () => {
+  it('reschedules full sync at normal cadence and clears retry alarm when playlistId changes', async () => {
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({
       cachedVideoCount: 50,
       syncedPlaylistId: 'WL',
@@ -328,15 +326,13 @@ describe('syncAlarmsOnSettingsChange', () => {
 
     // Clears retry alarm
     expect(mockAlarmClear).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME);
-    // Resets failure count in storage
-    expect(storage.saveSyncMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ fullSyncFailureCount: 0 }),
-    );
     // Sets up full sync alarm at normal schedule (does not force 1 min delay)
     expect(mockAlarmCreate).toHaveBeenCalledWith(
       FULL_ALARM_NAME,
       expect.objectContaining({ periodInMinutes: 1440 }),
     );
+    // Pure scheduling function: does NOT mutate storage
+    expect(storage.saveSyncMeta).not.toHaveBeenCalled();
   });
 
   it('reschedules only quick sync alarm when syncInterval changes', async () => {

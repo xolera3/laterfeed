@@ -18,8 +18,9 @@ import {
   clearSyncProgress,
   loadSyncProgress,
   resetAccountSession,
-  loadLastSyncAttemptTime,
-  saveLastSyncAttemptTime,
+  resetFullSyncFailureCount,
+  loadLastOpportunisticAttemptTime,
+  saveLastOpportunisticAttemptTime,
 } from './storage';
 import * as v from 'valibot';
 import { DEFAULT_SETTINGS } from './types';
@@ -343,15 +344,39 @@ describe('sync progress (session storage)', () => {
   });
 });
 
-describe('sync attempt timestamp (session storage)', () => {
+describe('opportunistic sync attempt timestamp (session storage)', () => {
   it('returns null when no attempt timestamp recorded', async () => {
-    expect(await loadLastSyncAttemptTime()).toBeNull();
+    expect(await loadLastOpportunisticAttemptTime()).toBeNull();
   });
 
-  it('saves and loads attempt timestamp', async () => {
+  it('saves and loads opportunistic attempt timestamp', async () => {
     const now = 1_700_000_123_456;
-    await saveLastSyncAttemptTime(now);
-    expect(await loadLastSyncAttemptTime()).toBe(now);
+    await saveLastOpportunisticAttemptTime(now);
+    expect(await loadLastOpportunisticAttemptTime()).toBe(now);
+  });
+});
+
+describe('resetFullSyncFailureCount', () => {
+  it('resets failure count to 0 when greater than 0', async () => {
+    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL', fullSyncFailureCount: 3 });
+    await resetFullSyncFailureCount();
+    const meta = await loadSyncMeta();
+    expect(meta.fullSyncFailureCount).toBe(0);
+    expect(meta.cachedVideoCount).toBe(5);
+  });
+
+  it('leaves storage untouched when failure count is already 0 or undefined', async () => {
+    // When fullSyncFailureCount is undefined
+    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL' });
+    vi.mocked(chrome.storage.local.set).mockClear();
+    await resetFullSyncFailureCount();
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+
+    // When fullSyncFailureCount is 0
+    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL', fullSyncFailureCount: 0 });
+    vi.mocked(chrome.storage.local.set).mockClear();
+    await resetFullSyncFailureCount();
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
   });
 });
 

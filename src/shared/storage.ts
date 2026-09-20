@@ -246,6 +246,14 @@ export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
   await set({ syncMeta: meta });
 }
 
+/** Resets fullSyncFailureCount to 0 if greater than 0, leaving other fields intact. */
+export async function resetFullSyncFailureCount(): Promise<void> {
+  const meta = await loadSyncMeta();
+  if ((meta.fullSyncFailureCount ?? 0) > 0) {
+    await saveSyncMeta({ ...meta, fullSyncFailureCount: 0 });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sync Progress (volatile — chrome.storage.session, cleared on browser close)
 // WHY session storage: progress is ephemeral UI state. Using session avoids
@@ -266,15 +274,15 @@ export async function loadSyncProgress(): Promise<SyncProgress | null> {
 }
 
 // ---------------------------------------------------------------------------
-// Sync Attempt Timestamp (volatile — chrome.storage.session, cooldown guard)
+// Opportunistic Attempt Timestamp (volatile — chrome.storage.session, cooldown guard)
 // ---------------------------------------------------------------------------
 
-export async function loadLastSyncAttemptTime(): Promise<number | null> {
-  const result = await getSession(['lastSyncAttemptTime']);
-  return typeof result.lastSyncAttemptTime === 'number' ? result.lastSyncAttemptTime : null;
+export async function loadLastOpportunisticAttemptTime(): Promise<number | null> {
+  const result = await getSession(['lastOpportunisticAttemptTime']);
+  return typeof result.lastOpportunisticAttemptTime === 'number' ? result.lastOpportunisticAttemptTime : null;
 }
 
-export async function saveLastSyncAttemptTime(timestamp: number): Promise<void> {
-  await setSession({ lastSyncAttemptTime: timestamp });
+export async function saveLastOpportunisticAttemptTime(timestamp: number): Promise<void> {
+  await setSession({ lastOpportunisticAttemptTime: timestamp });
 }
 

@@ -1,6 +1,6 @@
 /** Alarm scheduling for periodic quick and full Watch Later sync and bounded transient retries. */
 
-import { loadSettings, loadSyncMeta, saveSyncMeta } from '../../shared/storage';
+import { loadSettings, loadSyncMeta } from '../../shared/storage';
 import type { AppSettings, SyncMeta } from '../../shared/types';
 import { bgLogger } from './backgroundLogger';
 
@@ -96,12 +96,6 @@ export async function setupFullSyncAlarm(settings?: AppSettings, preloadedMeta?:
 
     const basePeriod = parseInt(resolvedSettings.fullSyncInterval, 10);
     const meta = preloadedMeta ?? (await loadSyncMeta());
-
-    // Reset stale retry failure count on clean alarm setup
-    if ((meta.fullSyncFailureCount ?? 0) > 0) {
-      await saveSyncMeta({ ...meta, fullSyncFailureCount: 0 });
-    }
-
     const delayInMinutes = computeInitialDelay(basePeriod, meta.lastFullSyncTime);
 
     await chrome.alarms.create(FULL_ALARM_NAME, {
@@ -182,7 +176,7 @@ export async function syncAlarmsOnSettingsChange(
     }
 
     if (oldSettings.playlistId !== newSettings.playlistId) {
-      bgLogger.info('Alarms', `Playlist ID changed to ${newSettings.playlistId}. Resetting failure state.`);
+      bgLogger.info('Alarms', `Playlist ID changed to ${newSettings.playlistId}. Rescheduling full sync alarm.`);
       await setupFullSyncAlarm(newSettings);
     }
 
