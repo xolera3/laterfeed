@@ -149,12 +149,34 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
 
 ---
 
-### 2.4 Options Page & Popup (`src/pages/options/`)
+### 2.4 YouTube Adapters Layer (`src/adapters/youtube/`)
 
-Built with **Svelte 5** runes (`$state`, `$derived`, `$effect`) for settings management and diagnostics:
+Translates internal extension models into native YouTube Kevlar/Wiz structures:
 
-- **Configurable Settings**: `enabled`, `syncInterval`, `fullSyncInterval`, `maxVideos`, `displayMode`, `videoOrder`, `playlistId`, `filterAds`, `filterWatched`, `filterWatchedThreshold`.
-- **Status & Controls**: Live sync status bar with progress reporting, manual Quick/Full sync triggers, account login warnings, and one-click JSON diagnostics export (`diagnostics.ts`).
+- **`cardCreator.ts`**: Assembles native `lockupViewModel` video cards from `CachedVideo` models with thumbnail overlays (progress bar, hover actions) and metadata rows.
+- **`menuCreator.ts`**: Builds standard 3-dots overflow menu (`MORE_VERT`) with native action endpoints:
+  - Add to Queue (`ADD_TO_QUEUE_TAIL` / `addToPlaylistCommand`)
+  - Save to Playlist (`BOOKMARK_BORDER` / `showSheetCommand` with Protobuf `PAadd_to_playlist` params)
+  - Download (`offlineVideoEndpoint` / `getDownloadActionCommand` for non-live videos)
+  - Share (`SHARE` / `shareEntityServiceEndpoint` with Protobuf `buildShareEntity` entity)
+- **`commandBuilder.ts`**: Shared builders for `watchEndpoint`, `browseEndpoint`, `addToPlaylistCommand`, and `webCommandMetadata`.
+- **`feedExtractor.ts`**: Path-based extraction of `richGridRenderer` contents, grid `targetId`, and localized UI labels (`extractMenuLabels`).
+- **`feedInjector.ts`**: Array mutations (`injectFirstRow`, `injectMixed`, `injectFirstRowAndMixed`, `injectFullFeedPage`).
+- **`adFilter.ts`**: Strips promotional renderers (`adSlotRenderer`, `promotedVideoRenderer`, `promotedSparklesWebRenderer`).
+- **`notifier.ts`**: Dispatches native YouTube toast notifications via `ytd-app.resolveCommand` (MAIN world only).
+
+---
+
+### 2.5 Options Page & Popup (`src/pages/options/`)
+
+Built with **Svelte 5** runes (`$state`, `$derived`, `$effect`) using a multi-view hash-routed architecture:
+
+- **Views**:
+  - `Settings`: Main configuration view with interactive SVG display mode cards, watched filter slider, living playlist card, sync status bar, and advanced timing settings.
+  - `Help & FAQ` (`#help`, `#about`, `#faq`): User documentation (sorting rules, hover limitations, filter behavior), GitHub resources, and embedded diagnostics.
+- **Living Playlist Card (`SyncSection.svelte`)**: Auto-parses pasted URLs (`?list=...`), displays canonical names and remote titles (`syncedPlaylistTitle`), and provides direct YouTube navigation.
+- **Onboarding & Auth Banners (`StatusBanner.svelte`)**: Proactive alerts for required YouTube tab activation or missing authentication.
+- **Diagnostics (`diagnostics.ts`)**: On-demand collection of extension state, tab diagnostics (`GET_TAB_DIAGNOSTICS`), InnerTube cache age, and experiment flags exported as JSON.
 
 ---
 
@@ -167,14 +189,14 @@ interface CachedVideo {
   id: string;
   title: string;
   thumbnailUrl: string;
-  thumbnailWidth: number;
-  thumbnailHeight: number;
-  durationText: string;
-  authorName: string;
-  authorUrl: string;
+  thumbnailWidth?: number;
+  thumbnailHeight?: number;
+  durationText?: string;
+  authorName?: string;
+  authorUrl?: string;
   authorId?: string;
-  viewCountText: string;
-  publishedTimeText: string;
+  viewCountText?: string;
+  publishedTimeText?: string;
   percentDurationWatched?: number;
   setVideoId?: string;
   badgeStyle?: string;
@@ -219,9 +241,10 @@ interface StorageSchema {
   syncMeta: SyncMeta;
   sessionIndex?: number | null;
   delegatedSessionId?: string;
-  innertube_context_cache?: Record<string, { data: string; cachedAt: number }>;
 }
 ```
+
+> **Note on InnerTube Context Cache:** `innertube_context_cache` is stored in `chrome.storage.local` under `INNERTUBE_CONTEXT_CACHE_KEY` separately with a 24h TTL, outside the core `StorageSchema` interface.
 
 ### 3.2 Volatile Session Storage (`chrome.storage.session`)
 
