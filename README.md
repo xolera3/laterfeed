@@ -1,4 +1,4 @@
-# Watch Later Feed for YouTube™ (`yt-watchlater`)
+# LaterFeed – Watch Later Feed for YouTube™ (`yt-watchlater`)
 
 A local-first browser extension for Google Chrome and Mozilla Firefox (Manifest V3) that seamlessly resurfaces videos from your **Watch Later** playlist directly into the YouTube homepage feed.
 

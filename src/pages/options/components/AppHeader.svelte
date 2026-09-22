@@ -30,11 +30,11 @@
 <header class="app-header">
   <div class="brand">
     <div class="logo-badge">
-      <img src="/icon-128.png" alt="Watch Later Feed" class="logo-icon" width="44" height="44">
+      <img src="/icon-128.png" alt="LaterFeed" class="logo-icon" width="44" height="44">
     </div>
     <div class="brand-text">
       <div class="title-row">
-        <h1>Watch Later Feed</h1>
+        <h1>LaterFeed</h1>
         <button
           id="open-tab-btn"
           class="open-tab-inline-btn"
@@ -99,9 +99,10 @@
 }
 
 h1 {
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 600;
-    letter-spacing: -0.25px;
+    letter-spacing: 0.3px;
+    line-height: 1.25;
     color: var(--text-main);
 }
 
@@ -121,6 +122,8 @@ h1 {
     justify-content: center;
     height: 20px;
     width: 20px;
+    position: relative;
+    top: -1.5px;
     opacity: 0.7;
     transition: color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
@@ -179,6 +182,12 @@ h1 {
     color: var(--text-main);
 }
 
+@media (min-width: 601px) {
+    .open-tab-inline-btn {
+        display: none;
+    }
+}
+
 @media (max-width: 600px) {
     .app-header {
         padding: 4px 0 12px 0;
@@ -205,8 +214,13 @@ h1 {
     }
 
     h1 {
-        font-size: 17.5px;
+        font-size: 19px;
+        letter-spacing: 0.15px;
         white-space: nowrap;
+    }
+
+    .open-tab-inline-btn {
+        top: -1px;
     }
 
     .subtitle {

@@ -148,7 +148,7 @@ describe('handleQuickSync', () => {
 
     expect(sendMessageMock).toHaveBeenCalledWith(201, expect.objectContaining({
       type: 'SHOW_TOAST',
-      text: 'Sync skipped: Open or refresh YouTube to get started',
+      text: 'LaterFeed: Sync skipped: Open or refresh YouTube to get started',
     }));
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
@@ -168,7 +168,7 @@ describe('handleQuickSync', () => {
 
     expect(sendMessageMock).toHaveBeenCalledWith(201, expect.objectContaining({
       type: 'SHOW_TOAST',
-      text: 'Sync skipped: Sign in to YouTube required',
+      text: 'LaterFeed: Sync skipped: Sign in to YouTube required',
     }));
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
@@ -194,11 +194,11 @@ describe('handleQuickSync', () => {
     expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
     expect(sendMessageMock).toHaveBeenNthCalledWith(1, 201, expect.objectContaining({
       type: 'SHOW_TOAST',
-      text: 'Syncing Watch Later…',
+      text: 'LaterFeed: Syncing Watch Later…',
     }));
     expect(sendMessageMock).toHaveBeenNthCalledWith(2, 201, expect.objectContaining({
       type: 'SHOW_TOAST',
-      text: 'Sync failed.',
+      text: 'LaterFeed: Sync failed.',
     }));
   });
 
@@ -219,11 +219,11 @@ describe('handleQuickSync', () => {
     expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
     expect(sendMessageMock).toHaveBeenNthCalledWith(1, 202, expect.objectContaining({
       type: 'SHOW_TOAST',
-      text: 'Syncing Watch Later…',
+      text: 'LaterFeed: Syncing Watch Later…',
     }));
     expect(sendMessageMock).toHaveBeenNthCalledWith(2, 202, expect.objectContaining({
       type: 'SHOW_TOAST',
-      text: 'Watch Later synced.',
+      text: 'LaterFeed: Watch Later synced.',
     }));
   });
 
@@ -261,10 +261,10 @@ describe('handleQuickSync', () => {
 
     await handleQuickSync();
 
-    // First call was 'Syncing Watch Later…'
+    // First call was 'LaterFeed: Syncing Watch Later…'
     expect(sendMessageMock).toHaveBeenCalledTimes(1);
     expect(sendMessageMock).toHaveBeenCalledWith(203, expect.objectContaining({
-      text: 'Syncing Watch Later…',
+      text: 'LaterFeed: Syncing Watch Later…',
     }));
   });
 

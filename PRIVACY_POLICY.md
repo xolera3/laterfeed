@@ -1,10 +1,10 @@
-# Privacy Policy for Watch Later Feed for YouTube™
+# Privacy Policy for LaterFeed – Watch Later Feed for YouTube™
 
 **Effective Date:** August 19, 2026
 
 ## 1. Introduction
 
-This Privacy Policy applies to the "Watch Later Feed for YouTube™" browser extension ("the Extension"). We respect your privacy and are committed to protecting it. The Extension operates locally: all data processing and storage occur on your device. We do not collect, transmit to our own servers, distribute, or sell your personal data.
+This Privacy Policy applies to the "LaterFeed – Watch Later Feed for YouTube™" browser extension ("the Extension"). We respect your privacy and are committed to protecting it. The Extension operates locally: all data processing and storage occur on your device. We do not collect, transmit to our own servers, distribute, or sell your personal data.
 
 ## 2. Data We Access and How We Use It
 

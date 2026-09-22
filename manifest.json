@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Watch Later Feed for YouTube™",
-  "short_name": "Watch Later Feed",
-  "description": "Replaces the algorithmic YouTube homepage with your saved Watch Later videos.",
+  "name": "LaterFeed – Watch Later Feed for YouTube™",
+  "short_name": "LaterFeed",
+  "description": "Brings your Watch Later videos and playlists directly to the YouTube homepage. Watch what you saved, exactly how you want.",
   "options_ui": {
     "page": "src/pages/options/index.html",
     "open_in_tab": true

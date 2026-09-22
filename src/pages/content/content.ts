@@ -119,7 +119,7 @@ async function dispatchBridgeData(): Promise<void> {
 
     if (lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
       emitCloseToast('ytwl-sync');
-      emitToast('Watch Later synced. Refresh to view.', {
+      emitToast('LaterFeed: Watch Later synced. Refresh to view.', {
         duration: 6000,
         id: 'ytwl-sync-done',
         showOnce: true,
@@ -179,7 +179,7 @@ function listenForSessionInfo(): void {
       })) as SessionReportResult | null;
 
       if (response?.status === 'transitioned') {
-        emitToast('Syncing Watch Later…', { duration: 15000, id: 'ytwl-sync' });
+        emitToast('LaterFeed: Syncing Watch Later…', { duration: 15000, id: 'ytwl-sync' });
       }
     },
     { once: true },

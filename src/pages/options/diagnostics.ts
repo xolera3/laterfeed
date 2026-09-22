@@ -224,7 +224,7 @@ export async function exportDiagnostics(showToast: (msg: string, isError?: boole
 
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `yt-watchlater-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    anchor.download = `laterfeed-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     anchor.click();
 
     URL.revokeObjectURL(url);

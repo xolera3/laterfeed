@@ -72,12 +72,12 @@
 
   <!--
   <div class="footer-meta">
-    <span class="footer-product-name">Watch Later Feed for YouTube™</span>
+    <span class="footer-product-name">LaterFeed – Watch Later Feed for YouTube™</span>
     {#if manifestVersion}
       <span
         id="footer-version"
         class="footer-version"
-        title="Watch Later Feed for YouTube™ {manifestVersion}"
+        title="LaterFeed – Watch Later Feed for YouTube™ {manifestVersion}"
       >
         {manifestVersion}
       </span>

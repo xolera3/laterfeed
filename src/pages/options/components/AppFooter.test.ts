@@ -33,7 +33,7 @@ describe('AppFooter', () => {
     expect(rateLink.getAttribute('href')).toBe(CHROME_STORE_URL);
     expect(rateLink.getAttribute('target')).toBe('_blank');
 
-    // expect(screen.getByText('Watch Later Feed for YouTube™')).toBeDefined();
+    // expect(screen.getByText('LaterFeed – Watch Later Feed for YouTube™')).toBeDefined();
     // Mailto is intentionally omitted for clean UX
     expect(screen.queryByRole('link', { name: /contact/i })).toBeNull();
   });
