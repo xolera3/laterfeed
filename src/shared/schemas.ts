@@ -61,6 +61,12 @@ const _LogEntrySchema = v.object({
 
 export type LogEntry = v.InferOutput<typeof _LogEntrySchema>;
 
+export const RemoteConfigSchema = v.looseObject({
+  innertube: v.looseObject({
+    clientVersion: v.pipe(v.string(), v.trim(), v.minLength(1)),
+  }),
+});
+
 /** Internal message contract for chrome.runtime.sendMessage. */
 export const ExtensionMessageSchema = v.variant('type', [
   v.object({ type: v.literal('MANUAL_SYNC') }),

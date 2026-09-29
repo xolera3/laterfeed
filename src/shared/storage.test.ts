@@ -21,6 +21,8 @@ import {
   resetFullSyncFailureCount,
   loadLastOpportunisticAttemptTime,
   saveLastOpportunisticAttemptTime,
+  loadRemoteConfigState,
+  saveRemoteConfigState,
 } from './storage';
 import * as v from 'valibot';
 import { DEFAULT_SETTINGS } from './types';
@@ -448,5 +450,20 @@ describe('clearAccountData', () => {
     const uninitializedSession = await loadSessionInfo();
     expect(uninitializedSession.sessionIndex).toBeUndefined();
     expect(uninitializedSession.delegatedSessionId).toBeUndefined();
+  });
+
+  it('loadRemoteConfigState returns null when empty', async () => {
+    expect(await loadRemoteConfigState()).toBeNull();
+  });
+
+  it('saveRemoteConfigState persists and loadRemoteConfigState retrieves config', async () => {
+    const state = {
+      config: {
+        innertube: { clientVersion: '2.20260821.00.00' },
+      },
+      etag: '"test-etag"',
+    };
+    await saveRemoteConfigState(state);
+    expect(await loadRemoteConfigState()).toEqual(state);
   });
 });

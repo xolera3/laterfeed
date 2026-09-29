@@ -248,7 +248,12 @@ export function mapToCachedVideo(node: SupportedPlaylistNode): CachedVideo | nul
  * Isolates per-item mapping failures with a try/catch at this boundary so one
  * unexpectedly-shaped item can't abort the whole page.
  */
-export function mapPageVideos(playlist: YT.Playlist, playlistId: string): CachedVideo[] {
+export interface MappedPageVideos {
+  videos: CachedVideo[];
+  rawCount: number;
+}
+
+export function mapPageVideos(playlist: YT.Playlist, playlistId: string): MappedPageVideos {
   // Capture once: `playlist.videos` is a getter that builds from memo on each call.
   // It returns ALL known video-type nodes (Video, GridVideo, ReelItem, ShortsLockupView,
   // PlaylistVideo, LockupView, etc.) — not limited to the two types we support.
@@ -271,7 +276,7 @@ export function mapPageVideos(playlist: YT.Playlist, playlistId: string): Cached
       logger.debug(
         `mapPageVideos: 0 recognized nodes in playlist ${playlistId} (empty state message present). Returning [].`
       );
-      return [];
+      return { videos: [], rawCount: 0 };
     }
 
     if (hasTotalContent) {
@@ -282,7 +287,7 @@ export function mapPageVideos(playlist: YT.Playlist, playlistId: string): Cached
         logger.debug(
           `mapPageVideos: 0 recognized nodes in playlist ${playlistId}, but all nodes are known ignored types. Returning [].`
         );
-        return [];
+        return { videos: [], rawCount: 0 };
       }
     }
 
@@ -311,6 +316,6 @@ export function mapPageVideos(playlist: YT.Playlist, playlistId: string): Cached
     }
   }
 
-  return validVideos;
+  return { videos: validVideos, rawCount: allVideos.length };
 }
 

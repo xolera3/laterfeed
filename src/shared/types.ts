@@ -83,6 +83,17 @@ export interface SyncMeta {
   syncedPlaylistTitle?: string;
 }
 
+export interface RemoteConfig {
+  innertube?: {
+    clientVersion?: string;
+  };
+}
+
+export interface RemoteConfigState {
+  config: RemoteConfig;
+  etag?: string;
+}
+
 export interface StorageSchema {
   settings: AppSettings;
   cachedVideos: CachedVideo[];
@@ -90,6 +101,7 @@ export interface StorageSchema {
   syncMeta: SyncMeta;
   sessionIndex?: number | null;
   delegatedSessionId?: string;
+  remoteConfig?: RemoteConfigState;
 }
 
 export interface SessionStorageSchema {

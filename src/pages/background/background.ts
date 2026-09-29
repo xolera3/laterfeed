@@ -8,6 +8,7 @@ import {
   syncAlarmsOnSettingsChange,
 } from './alarms';
 import { runSingleSync } from './syncRunner';
+import { fetchRemoteConfig } from './remoteConfig';
 import {
   appendSyncLog,
   loadLastOpportunisticAttemptTime,
@@ -35,6 +36,9 @@ async function handleInstalled(details: chrome.runtime.InstalledDetails): Promis
   }
   await resetFullSyncFailureCount();
   await setupAlarms();
+  fetchRemoteConfig().catch((err) => {
+    bgLogger.error('Install', 'Remote config refresh on install failed', err);
+  });
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {

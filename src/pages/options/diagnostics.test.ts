@@ -8,11 +8,13 @@ vi.mock('../../shared/storage', () => ({
   loadCachedVideos: vi.fn(),
   loadSessionInfo: vi.fn(),
   loadSyncMeta: vi.fn(),
+  loadRemoteConfigState: vi.fn(),
 }));
 
 describe('diagnostics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(storage.loadRemoteConfigState).mockResolvedValue(null);
     vi.mocked(storage.loadSettings).mockResolvedValue({
       enabled: true,
       syncInterval: '30',
@@ -112,6 +114,22 @@ describe('diagnostics', () => {
     // Alarms and Sync Progress
     expect(payload.alarms).toHaveLength(1);
     expect(payload.sync.syncProgress.phase).toBe('fetching');
+    expect(payload.remoteConfig).toBeUndefined();
+  });
+
+  it('includes remoteConfig details when present in storage', async () => {
+    vi.mocked(storage.loadRemoteConfigState).mockResolvedValue({
+      config: { innertube: { clientVersion: '2.20260901.00.00' } },
+      etag: '"etag-123"',
+    });
+
+    const payloadStr = await generateDiagnosticsPayload();
+    const payload = JSON.parse(payloadStr);
+
+    expect(payload.remoteConfig).toEqual({
+      clientVersion: '2.20260901.00.00',
+      etag: '"etag-123"',
+    });
   });
 
   it('exports diagnostics by creating a downloadable blob and trigger click', async () => {

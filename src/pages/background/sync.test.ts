@@ -2,9 +2,40 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import { fetchPlaylistPages } from './playlistFetcher';
 import { buildSapisidCookie } from './innertubeClient';
-import { buildFullSyncMeta } from './sync';
+import { buildFullSyncMeta, syncWatchLaterFull } from './sync';
+import * as storage from '../../shared/storage';
+import * as remoteConfig from './remoteConfig';
+import * as innertubeClient from './innertubeClient';
 import type { CachedVideo, SyncMeta } from '../../shared/types';
 import type { Innertube } from 'youtubei.js/web';
+
+vi.mock('../../shared/storage', () => ({
+  loadCachedVideos: vi.fn(),
+  loadSyncMeta: vi.fn(),
+  saveSyncResult: vi.fn(),
+  loadSessionInfo: vi.fn(),
+  loadSettings: vi.fn(),
+}));
+
+vi.mock('./remoteConfig', () => ({
+  fetchRemoteConfig: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('./innertubeClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./innertubeClient')>();
+  return {
+    ...actual,
+    createWatchLaterClient: vi.fn(),
+  };
+});
+
+vi.mock('./playlistFetcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./playlistFetcher')>();
+  return {
+    ...actual,
+    fetchPlaylistPages: vi.fn(actual.fetchPlaylistPages),
+  };
+});
 
 // ---------------------------------------------------------------------------
 // mergeByIdAnchor
@@ -313,6 +344,147 @@ describe('buildFullSyncMeta', () => {
 
     expect(result.syncedPlaylistId).toBe('CUSTOM_ID');
     expect(result.syncedPlaylistTitle).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// syncWatchLaterFull
+// ---------------------------------------------------------------------------
+
+describe('syncWatchLaterFull', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (globalThis as any).chrome = {
+      runtime: {
+        getPlatformInfo: vi.fn((cb) => cb?.({ os: 'win' })),
+      },
+      cookies: {
+        get: vi.fn().mockResolvedValue({ name: 'SAPISID', value: 'sapisid_token' }),
+        getAll: vi.fn().mockResolvedValue([]),
+      },
+    };
+    vi.mocked(storage.loadSettings).mockResolvedValue({
+      enabled: true,
+      playlistId: 'WL',
+      maxVideos: 100,
+    } as any);
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 0,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 0,
+    });
+    vi.mocked(storage.loadCachedVideos).mockResolvedValue([]);
+    vi.mocked(storage.saveSyncResult).mockResolvedValue();
+    vi.mocked(innertubeClient.createWatchLaterClient).mockResolvedValue({} as any);
+    vi.mocked(remoteConfig.fetchRemoteConfig).mockResolvedValue({ config: {} });
+  });
+
+  it('pre-fetches remote config before full sync when fullSyncFailureCount is 0', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 10,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 0,
+    });
+
+    vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+      yield { videos: [vid('v1')], pageNumber: 1, isTruncated: false };
+    });
+
+    const abortController = new AbortController();
+    await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+
+    expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips remote config pre-fetch when in a retry loop (fullSyncFailureCount > 0)', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 10,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 2,
+    });
+
+    vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+      yield { videos: [vid('v1')], pageNumber: 1, isTruncated: false };
+    });
+
+    const abortController = new AbortController();
+    await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+
+    expect(remoteConfig.fetchRemoteConfig).not.toHaveBeenCalled();
+  });
+
+  it('merges fresh prefix with oldCache on truncation when playlistId matches', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 4,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 0,
+    });
+    const oldVideos = [vid('1'), vid('2'), vid('3'), vid('4')];
+    vi.mocked(storage.loadCachedVideos).mockResolvedValue(oldVideos);
+
+    const freshPrefix = [vid('0'), vid('1')];
+    vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+      yield { videos: freshPrefix, pageNumber: 1, isTruncated: true };
+    });
+
+    const abortController = new AbortController();
+    const outcome = await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+
+    expect(storage.loadCachedVideos).toHaveBeenCalledTimes(1);
+    expect(storage.saveSyncResult).toHaveBeenCalledWith(
+      [vid('0'), vid('1'), vid('2'), vid('3'), vid('4')],
+      expect.objectContaining({ cachedVideoCount: 5, syncedPlaylistId: 'WL' }),
+    );
+    expect(outcome.videoCount).toBe(5);
+  });
+
+  it('does NOT merge oldCache on truncation when playlistId has changed', async () => {
+    vi.mocked(storage.loadSettings).mockResolvedValue({
+      enabled: true,
+      playlistId: 'PL_NEW',
+      maxVideos: 100,
+    } as any);
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 50,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 0,
+    });
+    vi.mocked(storage.loadCachedVideos).mockResolvedValue([vid('wl_1'), vid('wl_2')]);
+
+    const freshPrefix = [vid('new_1')];
+    vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+      yield { videos: freshPrefix, pageNumber: 1, isTruncated: true };
+    });
+
+    const abortController = new AbortController();
+    const outcome = await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+
+    expect(storage.loadCachedVideos).not.toHaveBeenCalled();
+    expect(storage.saveSyncResult).toHaveBeenCalledWith(
+      [vid('new_1')],
+      expect.objectContaining({ cachedVideoCount: 1, syncedPlaylistId: 'PL_NEW' }),
+    );
+    expect(outcome.videoCount).toBe(1);
+  });
+
+  it('continues full sync successfully even if remote config pre-fetch rejects', async () => {
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 0,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 0,
+    });
+    vi.mocked(remoteConfig.fetchRemoteConfig).mockRejectedValue(new Error('Network offline'));
+
+    vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+      yield { videos: [vid('v1')], pageNumber: 1, isTruncated: false };
+    });
+
+    const abortController = new AbortController();
+    const outcome = await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+
+    expect(outcome.videoCount).toBe(1);
+    expect(storage.saveSyncResult).toHaveBeenCalledTimes(1);
   });
 });
 

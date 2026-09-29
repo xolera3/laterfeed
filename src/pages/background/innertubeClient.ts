@@ -1,11 +1,10 @@
-import { Innertube, ClientType, Log } from 'youtubei.js/web';
+import { Innertube, Constants, ClientType, Log } from 'youtubei.js/web';
 import type { SessionInfo } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { InnertubeStorageCache } from './innertubeCache';
+import { getEffectiveClientVersion } from './remoteConfig';
 
 const NETWORK_TIMEOUT_MS = 30_000;
-// TODO: update MWEB client version to a newer release if youtubei.js default is deprecated by YouTube
-// const MWEB_CLIENT_VERSION = '2.20260821.00.00';
 
 const SAPISID_COOKIE_CANDIDATES = [
   '__Secure-3PAPISID',
@@ -39,16 +38,17 @@ export async function buildSapisidCookie(): Promise<string> {
   throw new Error('Authentication missing: No SAPISID cookie found');
 }
 
-let innertubeOverridesApplied = false;
+let configuredClientVersion: string | null = null;
 
-function applyInnertubeOverrides(): void {
-  if (innertubeOverridesApplied) return;
-  innertubeOverridesApplied = true;
+function applyInnertubeOverrides(clientVersion?: string): void {
   Log.setLevel(Log.Level.WARNING);
-  // TODO: update MWEB client version to a newer release if required by YouTube API changes.
-  // // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
-  // // but does not provide a public per-client version configuration API.
-  // (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = MWEB_CLIENT_VERSION;
+  if (clientVersion && clientVersion !== configuredClientVersion) {
+    configuredClientVersion = clientVersion;
+    // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
+    // but does not provide a public per-client version configuration API.
+    (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = clientVersion;
+    logger.debug(`[InnertubeClient] Configured MWEB clientVersion: ${clientVersion}`);
+  }
 }
 
 const innertubeCache = new InnertubeStorageCache();
@@ -122,8 +122,10 @@ export async function createWatchLaterClient(
   sessionInfo: SessionInfo,
   playlistId: string,
   signal: AbortSignal,
+  clientVersion?: string,
 ): Promise<Innertube> {
-  applyInnertubeOverrides();
+  const version = clientVersion ?? (await getEffectiveClientVersion());
+  applyInnertubeOverrides(version);
   return Innertube.create({
     retrieve_player: false,
     retrieve_innertube_config: false,

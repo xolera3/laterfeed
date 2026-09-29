@@ -6,6 +6,7 @@ import {
   loadCachedVideos,
   loadSessionInfo,
   loadSyncMeta,
+  loadRemoteConfigState,
 } from '../../shared/storage';
 import { logger } from '../../shared/logger';
 import { INNERTUBE_CONTEXT_CACHE_KEY } from '../background/innertubeCache';
@@ -58,6 +59,10 @@ interface DiagnosticsData {
   sync: {
     syncMeta: SyncMeta;
     syncProgress: SyncProgress | null;
+  };
+  remoteConfig?: {
+    clientVersion?: string;
+    etag?: string;
   };
   settings: AppSettings;
   experiments: Record<string, boolean | number | string>;
@@ -141,6 +146,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     hasCookies,
     syncProgressRes,
     contextCacheRes,
+    remoteConfigState,
   ] = await Promise.all([
     loadSettings(),
     loadSyncMeta(),
@@ -153,6 +159,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     hasAuthCookies(),
     chrome.storage.session?.get('syncProgress').catch(() => ({} as Record<string, unknown>)) ?? Promise.resolve({} as Record<string, unknown>),
     chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY).catch(() => ({} as Record<string, unknown>)),
+    loadRemoteConfigState().catch(() => null),
   ]);
 
   const manifest = chrome.runtime?.getManifest?.() ?? { version: '0.0.0' };
@@ -207,6 +214,12 @@ export async function generateDiagnosticsPayload(): Promise<string> {
       syncMeta,
       syncProgress: (syncProgressRes as Record<string, SyncProgress | null>).syncProgress ?? null,
     },
+    remoteConfig: remoteConfigState
+      ? {
+          clientVersion: remoteConfigState.config.innertube?.clientVersion,
+          etag: remoteConfigState.etag,
+        }
+      : undefined,
     settings,
     experiments,
     recentLogs: syncLogs.slice(-MAX_DIAGNOSTIC_LOGS),

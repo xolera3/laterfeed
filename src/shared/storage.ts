@@ -9,6 +9,7 @@ import type {
   LogEntry,
   SyncMeta,
   SyncProgress,
+  RemoteConfigState,
 } from './types';
 import * as v from 'valibot';
 import { SessionInfoSchema, DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from './schemas';
@@ -284,5 +285,18 @@ export async function loadLastOpportunisticAttemptTime(): Promise<number | null>
 
 export async function saveLastOpportunisticAttemptTime(timestamp: number): Promise<void> {
   await setSession({ lastOpportunisticAttemptTime: timestamp });
+}
+
+// ---------------------------------------------------------------------------
+// Remote Config (persistent — survives browser restart)
+// ---------------------------------------------------------------------------
+
+export async function loadRemoteConfigState(): Promise<RemoteConfigState | null> {
+  const result = await get(['remoteConfig']);
+  return result.remoteConfig ?? null;
+}
+
+export async function saveRemoteConfigState(state: RemoteConfigState): Promise<void> {
+  await set({ remoteConfig: state });
 }
 

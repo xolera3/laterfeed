@@ -14,6 +14,8 @@ import type {
 import { buildSapisidCookie, createWatchLaterClient } from './innertubeClient';
 import { fetchPlaylistPages } from './playlistFetcher';
 import { mergeByIdAnchor } from './cacheReconciliation';
+import { fetchRemoteConfig } from './remoteConfig';
+import { logger } from '../../shared/logger';
 import type { Innertube } from 'youtubei.js/web';
 
 // MWEB returns 20 items per page with high-quality thumbnails (unlike WEB which returns 100 with lower quality).
@@ -64,14 +66,18 @@ async function collectVideos(
   syncType: SyncType,
   startedAt: number,
   onProgress: ProgressReporter | undefined
-): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string }> {
+): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string; isTruncated?: boolean }> {
   const videos: CachedVideo[] = [];
   let page = 1;
   let playlistTitle: string | undefined;
+  let isTruncated = false;
 
   for await (const pageData of fetchPlaylistPages(client, playlistId)) {
     if (!playlistTitle && pageData.playlistTitle) {
       playlistTitle = pageData.playlistTitle;
+    }
+    if (pageData.isTruncated) {
+      isTruncated = true;
     }
     const remainingSlots = maxVideos - videos.length;
     videos.push(...pageData.videos.slice(0, remainingSlots));
@@ -92,7 +98,7 @@ async function collectVideos(
     }
   }
 
-  return { videos, page, playlistTitle };
+  return { videos, page, playlistTitle, isTruncated };
 }
 
 export async function syncWatchLaterQuick(
@@ -123,7 +129,7 @@ export async function syncWatchLaterQuick(
     sapisidCookie,
     sessionInfo,
     settings.playlistId,
-    options.signal
+    options.signal,
   );
 
   const { videos, page, playlistTitle } = await collectVideos(
@@ -220,20 +226,28 @@ export async function syncWatchLaterFull(
       startedAt,
     });
 
-    const [sapisidCookie, sessionInfo, settings] = await Promise.all([
+    const [sapisidCookie, sessionInfo, settings, meta] = await Promise.all([
       buildSapisidCookie(),
       loadSessionInfo(),
       loadSettings(),
+      loadSyncMeta(),
     ]);
+
+    // Check remote config before full sync only if not in a transient retry loop
+    if (!meta.fullSyncFailureCount) {
+      await fetchRemoteConfig().catch((err) => {
+        logger.warn('[syncWatchLaterFull] Remote config pre-fetch failed, continuing:', err);
+      });
+    }
 
     const client = await createWatchLaterClient(
       sapisidCookie,
       sessionInfo,
       settings.playlistId,
-      options.signal
+      options.signal,
     );
 
-    const { videos, page, playlistTitle } = await collectVideos(
+    const { videos, page, playlistTitle, isTruncated } = await collectVideos(
       client,
       settings.playlistId,
       maxVideos,
@@ -262,10 +276,32 @@ export async function syncWatchLaterFull(
     // WHY loadSyncMeta here (after fetch): reads the freshest metadata
     // immediately before writing, minimising the stale-read window.
     const previousMeta = await loadSyncMeta();
+    let finalVideos = videos;
+    // CACHE RESCUE ON TRUNCATION:
+    // If YouTube prematurely terminated pagination, merge the fresh prefix with the
+    // existing cache to protect the user's library from being shrunken down to 20-40 videos.
+    // Crucially, ONLY merge if the cache belongs to the SAME playlist: if the user switched
+    // to a different playlist, old videos must never leak into the new playlist's cache.
+    const isSamePlaylist = previousMeta.syncedPlaylistId === settings.playlistId;
+
+    if (isTruncated) {
+      if (isSamePlaylist && previousMeta.cachedVideoCount > videos.length) {
+        logger.warn(
+          `[syncWatchLaterFull] Full sync was truncated (${videos.length} valid videos processed vs ${previousMeta.cachedVideoCount} previously cached). Merging prefix to preserve cache.`,
+        );
+        const oldCache = await loadCachedVideos();
+        finalVideos = mergeByIdAnchor(videos, oldCache);
+      } else if (!isSamePlaylist) {
+        logger.warn(
+          `[syncWatchLaterFull] Full sync for new playlist ${settings.playlistId} was truncated (${videos.length} valid videos processed). Previous cache for ${previousMeta.syncedPlaylistId} not merged.`,
+        );
+      }
+    }
+
     await saveSyncResult(
-      videos,
-      buildFullSyncMeta(previousMeta, videos.length, settings.playlistId, playlistTitle),
+      finalVideos,
+      buildFullSyncMeta(previousMeta, finalVideos.length, settings.playlistId, playlistTitle),
     );
-    return { videoCount: videos.length };
+    return { videoCount: finalVideos.length };
   });
 }

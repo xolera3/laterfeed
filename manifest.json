@@ -24,7 +24,8 @@
     "cookies"
   ],
   "host_permissions": [
-    "https://*.youtube.com/*"
+    "https://*.youtube.com/*",
+    "https://raw.githubusercontent.com/*"
   ],
   "content_scripts": [
     {

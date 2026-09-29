@@ -35,7 +35,7 @@ Instead of blocking recommendations or using slow DOM mutations, it intercepts a
 
 ```bash
 # Clone the repository
-git clone https://github.com/Xolera/yt-watchlater.git
+git clone https://github.com/xolera3/yt-watchlater.git
 cd yt-watchlater
 
 # Install dependencies

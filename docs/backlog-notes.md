@@ -130,3 +130,30 @@ Exploration of whether video thumbnail URLs and channel avatars can be synthesiz
 
 - **[ ] Multi-Source Thumbnail Fallback in `cardCreator.ts`**: Test providing a multi-tier array in `thumbnailViewModel.image.sources` (e.g., `hq720.jpg` primary + `hqdefault.jpg` fallback) to verify whether YouTube's renderer handles 404 degradation smoothly without visual glitches.
 - **[ ] Zero-Metadata Standalone Card Synthesis**: Test constructing a valid `lockupViewModel` given solely a `videoId` by using deterministic thumbnail templates and minimal synthetic metadata.
+
+---
+
+## [NOTE-0005] Full Sync Alarm Scheduling Across Playlist ID Changes
+
+- **Date:** 2026-09-29
+- **Category:** Architecture & Scheduling Decision
+- **Status:** Active (By Design / To Be Reviewed)
+
+### Context & Motivation
+
+When the user switches `playlistId` in settings (e.g. from `WL` to `LM`), `syncAlarmsOnSettingsChange` reschedules the full sync alarm via `setupFullSyncAlarm`. 
+
+Under the current implementation, `setupFullSyncAlarm` calculates the initial alarm delay using `computeInitialDelay(basePeriod, meta.lastFullSyncTime)`. Because `meta.lastFullSyncTime` records the timestamp of the full sync completed for the *previous* playlist, the new playlist inherits the remaining duration of the active 24h cycle (e.g. a delay of ~1439 min if the previous playlist synced recently) rather than scheduling an immediate background sync.
+
+### Decision / Current Standpoint
+
+**Decision Made**: This behavior is intentional by design:
+- Retaining the existing 24-hour cycle boundary prevents uncoordinated background sync spam and heavy API calls immediately upon user settings edits or rapid playlist toggling.
+- Initial cache population for the newly selected playlist is expected to be triggered by user action (manual sync via popup/settings).
+
+### Re-evaluation Trigger
+
+Re-evaluate if:
+1. User feedback indicates confusion when switching playlists if manual sync is not immediately triggered.
+2. We decide to introduce an explicit "Sync Now" prompt on playlist change, or decouple initial playlist population scheduling from the recurring 24h maintenance cycle without creating race conditions.
+

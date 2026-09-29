@@ -241,10 +241,22 @@ interface StorageSchema {
   syncMeta: SyncMeta;
   sessionIndex?: number | null;
   delegatedSessionId?: string;
+  remoteConfig?: RemoteConfigState;
+}
+
+interface RemoteConfig {
+  innertube?: {
+    clientVersion?: string;
+  };
+}
+
+interface RemoteConfigState {
+  config: RemoteConfig;
+  etag?: string;
 }
 ```
 
-> **Note on InnerTube Context Cache:** `innertube_context_cache` is stored in `chrome.storage.local` under `INNERTUBE_CONTEXT_CACHE_KEY` separately with a 24h TTL, outside the core `StorageSchema` interface.
+> **Note on InnerTube Context Cache:** `innertube_context_cache` is stored in `chrome.storage.local` under `INNERTUBE_CONTEXT_CACHE_KEY` separately with a 24h TTL, outside the core `StorageSchema` interface. When `clientVersion` changes via remote config, this cache is automatically cleared to ensure clean session generation.
 
 ### 3.2 Volatile Session Storage (`chrome.storage.session`)
 
@@ -289,3 +301,17 @@ type SyncResult =
   | { ok: true; syncType: 'full'; videoCount: number }
   | { ok: false; syncType: 'quick' | 'full'; error: string };
 ```
+
+### 3.4 Remote Configuration Subsystem
+
+To decouple InnerTube client compatibility updates from browser extension store review delays, the extension dynamically fetches runtime configuration (`config/remote-config.json`) from GitHub.
+
+- **Lifecycle & Execution:** Fetched at extension startup (`onStartup`), on install/update (`onInstalled`), and pre-fetched directly before every scheduled or manual full sync (`syncWatchLaterFull`) when not in a transient retry loop (`fullSyncFailureCount === 0`).
+- **Fast Timeout & Fail-Safe Fallback:** Uses a bounded 3-second timeout (`FETCH_TIMEOUT_MS = 3s`). If offline or if GitHub is unreachable, falls back to the locally cached config or bundled default (`DEFAULT_CLIENT_VERSION = '2.20260205.04.01'`) without interrupting sync execution.
+- **HTTP Caching:** Uses `If-None-Match` (ETag) for conditional requests (`304 Not Modified`) to eliminate unnecessary network transfer and avoid rate limits.
+- **Language-Independent Header Extraction:** In `playlistFetcher.ts`, declared total video count is extracted structurally:
+  - Modern `PageHeader` (`contentMetadataViewModel`): scans `metadataRows` for the first `metadataParts` entry containing numeric digits (language-agnostic).
+  - Legacy `PlaylistHeader` (`num_videos`, `stats[0]`, `brief_stats[0]`, or `byline` with `playlistBylineRenderer.text.runs[0]`).
+  - If header extraction yields no valid count, returns `undefined` (strictly no speculative fallbacks).
+- **Continuation Truncation & Cache Protection:** If YouTube InnerTube deprecates the active `clientVersion`, pagination halts prematurely. When `playlistFetcher.ts` detects that `has_continuation` ended while declared videos are missing (`missingCount >= 20`), it flags `isTruncated: true`. In `sync.ts`, if truncation occurs and the previous cache was larger than the fetched batch, prefix merging (`mergeByIdAnchor`) is applied to protect user feed from data loss.
+
