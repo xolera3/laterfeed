@@ -11,6 +11,7 @@
   import LightbulbIcon from '../icons/LightbulbIcon.svelte';
   import GithubIcon from '../icons/GithubIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
+  import AlertCircleIcon from '../icons/AlertCircleIcon.svelte';
   import DiagnosticsSection from './DiagnosticsSection.svelte';
 
   interface Props {
@@ -78,6 +79,16 @@
         <span class="faq-question">When do newly added playlist videos appear?</span>
         <p class="faq-answer">
           The background worker syncs changes periodically. If you recently added videos and want them immediately, trigger a <em>Quick Sync</em> from the Background Sync section.
+        </p>
+      </div>
+    </div>
+
+    <div class="faq-item">
+      <AlertCircleIcon class="faq-icon" size={16} />
+      <div class="faq-content">
+        <span class="faq-question">Why does sync show "Partial sync (YouTube limited)"?</span>
+        <p class="faq-answer">
+          YouTube changes prevented loading your full playlist. Existing videos remain safely preserved, and full sync will resume automatically once a fix is released.
         </p>
       </div>
     </div>
