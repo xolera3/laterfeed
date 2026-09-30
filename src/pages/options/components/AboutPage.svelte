@@ -5,13 +5,10 @@
     GITHUB_RELEASES_URL,
   } from '../constants';
   import ArrowLeftIcon from '../icons/ArrowLeftIcon.svelte';
-  import ListIcon from '../icons/ListIcon.svelte';
-  import VideoCardIcon from '../icons/VideoCardIcon.svelte';
   import BugIcon from '../icons/BugIcon.svelte';
   import LightbulbIcon from '../icons/LightbulbIcon.svelte';
   import GithubIcon from '../icons/GithubIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
-  import AlertCircleIcon from '../icons/AlertCircleIcon.svelte';
   import DiagnosticsSection from './DiagnosticsSection.svelte';
 
   interface Props {
@@ -39,14 +36,14 @@
 
 <!-- Frequently Asked Questions -->
 <section class="settings-group">
-  <div class="group-header">
+  <div class="group-header faq-group-header">
     <h2>Frequently Asked Questions</h2>
   </div>
+
   <div class="faq-list">
     <div class="faq-item">
-      <ListIcon class="faq-icon" size={16} />
-      <div class="faq-content">
-        <span class="faq-question">How are videos ordered in the feed?</span>
+      <span class="faq-question">How are videos ordered in the feed?</span>
+      <div class="faq-thread">
         <p class="faq-answer">
           Videos appear in the exact sort order currently configured on your YouTube Watch Later playlist page (e.g. <em>Date added</em>). To change the feed order, adjust sorting directly in YouTube.
         </p>
@@ -54,9 +51,8 @@
     </div>
 
     <div class="faq-item">
-      <VideoCardIcon class="faq-icon" size={16} />
-      <div class="faq-content">
-        <span class="faq-question">Why don't animated previews play when hovering?</span>
+      <span class="faq-question">Why don't animated previews play when hovering?</span>
+      <div class="faq-thread">
         <p class="faq-answer">
           Animated hover playback is restricted on custom feed items due to YouTube player limitations. Clicking any video opens and plays it normally.
         </p>
@@ -64,9 +60,8 @@
     </div>
 
     <div class="faq-item">
-      <span class="faq-marker" aria-hidden="true">[i]</span>
-      <div class="faq-content">
-        <span class="faq-question">How does watched video filtering work?</span>
+      <span class="faq-question">How does watched video filtering work?</span>
+      <div class="faq-thread">
         <p class="faq-answer">
           Under <em>Feed Filters</em> in Settings, you can choose to dim or hide videos that have watch progress recorded in your YouTube account.
         </p>
@@ -74,9 +69,8 @@
     </div>
 
     <div class="faq-item">
-      <span class="faq-marker" aria-hidden="true">[i]</span>
-      <div class="faq-content">
-        <span class="faq-question">When do newly added playlist videos appear?</span>
+      <span class="faq-question">When do newly added playlist videos appear?</span>
+      <div class="faq-thread">
         <p class="faq-answer">
           The background worker syncs changes periodically. If you recently added videos and want them immediately, trigger a <em>Quick Sync</em> from the Background Sync section.
         </p>
@@ -84,9 +78,8 @@
     </div>
 
     <div class="faq-item">
-      <AlertCircleIcon class="faq-icon" size={16} />
-      <div class="faq-content">
-        <span class="faq-question">Why does sync show "Partial sync (YouTube limited)"?</span>
+      <span class="faq-question">Why does sync show "Partial sync (YouTube limited)"?</span>
+      <div class="faq-thread">
         <p class="faq-answer">
           YouTube changes prevented loading your full playlist. Existing videos remain safely preserved, and full sync will resume automatically once a fix is released.
         </p>
@@ -212,34 +205,8 @@
 
 .faq-item {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.faq-item :global(.faq-icon) {
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.faq-marker {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-  flex-shrink: 0;
-  line-height: 1;
-  margin-top: 3px;
-  user-select: none;
-}
-
-.faq-content {
-  display: flex;
   flex-direction: column;
-  gap: 3px;
-  flex: 1;
+  gap: 5px;
 }
 
 .faq-question {
@@ -249,16 +216,28 @@
   line-height: 1.35;
 }
 
+.faq-thread {
+  border-left: 2px solid var(--border-color);
+  padding-left: 12px;
+  margin-left: 2px;
+  transition: border-color var(--transition-fast);
+}
+
+.faq-item:hover .faq-thread {
+  border-left-color: var(--border-hover);
+}
+
 .faq-answer {
   font-size: var(--text-sm);
   color: var(--text-muted);
-  line-height: 1.45;
+  line-height: 1.5;
   text-wrap: pretty;
 }
 
 .faq-answer em {
   font-style: normal;
   color: var(--text-light);
+  font-weight: 500;
 }
 
 .about-links {
@@ -311,6 +290,28 @@
 
   .subview-subtitle {
     font-size: var(--text-xs);
+  }
+
+  .faq-group-header {
+    display: none;
+  }
+
+  .faq-list {
+    gap: 14px;
+  }
+
+  .faq-question {
+    font-size: 13.5px;
+  }
+
+  .faq-thread {
+    padding-left: 10px;
+    margin-left: 1px;
+  }
+
+  .faq-answer {
+    font-size: var(--text-xs);
+    line-height: 1.45;
   }
 }
 </style>

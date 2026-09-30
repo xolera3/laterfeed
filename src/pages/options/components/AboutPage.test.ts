@@ -22,4 +22,14 @@ describe('AboutPage', () => {
     expect(screen.getByText(/Existing videos remain safely preserved/i)).toBeDefined();
     expect(screen.getByText(/once a fix is released/i)).toBeDefined();
   });
+
+  it('renders FAQ entries with thread structure', () => {
+    render(AboutPage, { onBack: vi.fn() });
+
+    expect(screen.getByText('How are videos ordered in the feed?')).toBeDefined();
+    expect(screen.getByText('Why don\'t animated previews play when hovering?')).toBeDefined();
+    expect(screen.getByText('How does watched video filtering work?')).toBeDefined();
+    expect(screen.getByText('When do newly added playlist videos appear?')).toBeDefined();
+    expect(screen.getByText(/Why does sync show "Partial sync/i)).toBeDefined();
+  });
 });
