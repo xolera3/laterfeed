@@ -223,6 +223,7 @@ interface SyncMeta {
   fullSyncFailureCount?: number;
   syncedPlaylistId: string;
   syncedPlaylistTitle?: string;
+  isTruncated?: boolean;
 }
 
 interface LogEntry {
@@ -313,5 +314,4 @@ To decouple InnerTube client compatibility updates from browser extension store 
   - Modern `PageHeader` (`contentMetadataViewModel`): scans `metadataRows` for the first `metadataParts` entry containing numeric digits (language-agnostic).
   - Legacy `PlaylistHeader` (`num_videos`, `stats[0]`, `brief_stats[0]`, or `byline` with `playlistBylineRenderer.text.runs[0]`).
   - If header extraction yields no valid count, returns `undefined` (strictly no speculative fallbacks).
-- **Continuation Truncation & Cache Protection:** If YouTube InnerTube deprecates the active `clientVersion`, pagination halts prematurely. When `playlistFetcher.ts` detects that `has_continuation` ended while declared videos are missing (`missingCount >= 20`), it flags `isTruncated: true`. In `sync.ts`, if truncation occurs and the previous cache was larger than the fetched batch, prefix merging (`mergeByIdAnchor`) is applied to protect user feed from data loss.
-
+- **Continuation Truncation & Cache Protection:** If YouTube InnerTube deprecates the active `clientVersion`, pagination halts prematurely. When `playlistFetcher.ts` detects that `has_continuation` ended while declared videos are missing (`missingCount >= 20`), it flags `isTruncated: true`. In `sync.ts`, if truncation occurs and the previous cache was larger than the fetched batch, prefix merging (`mergeByIdAnchor`) is applied to protect user feed from data loss. The `isTruncated` state is saved in `SyncMeta` and returned in `SyncResult`, allowing `SyncStatusBar` to gently surface "Partial sync (YouTube limited)" with an amber dot and preserved video count until the next successful full sync.

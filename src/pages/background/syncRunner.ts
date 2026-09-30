@@ -156,7 +156,7 @@ async function performFullSync(trigger: string, signal: AbortSignal): Promise<Sy
     await setupFullSyncAlarm();
     await setupQuickSyncAlarm({ immediate: false });
     logSyncOutcome(trigger, 'full', outcome.videoCount);
-    return { ok: true, syncType: 'full', videoCount: outcome.videoCount };
+    return { ok: true, syncType: 'full', videoCount: outcome.videoCount, isTruncated: outcome.isTruncated };
   } catch (error) {
     if (signal.aborted) {
       return { ok: false, syncType: 'full', error: 'Sync aborted' };

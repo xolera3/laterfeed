@@ -344,6 +344,14 @@ describe('buildFullSyncMeta', () => {
 
     expect(result.syncedPlaylistId).toBe('CUSTOM_ID');
     expect(result.syncedPlaylistTitle).toBeUndefined();
+    expect(result.isTruncated).toBe(false);
+  });
+
+  it('sets isTruncated flag when provided', () => {
+    const fixedNow = 2_000_000;
+    const result = buildFullSyncMeta(previousMeta, 30, 'WL', 'Watch Later', fixedNow, true);
+
+    expect(result.isTruncated).toBe(true);
   });
 });
 
@@ -434,9 +442,10 @@ describe('syncWatchLaterFull', () => {
     expect(storage.loadCachedVideos).toHaveBeenCalledTimes(1);
     expect(storage.saveSyncResult).toHaveBeenCalledWith(
       [vid('0'), vid('1'), vid('2'), vid('3'), vid('4')],
-      expect.objectContaining({ cachedVideoCount: 5, syncedPlaylistId: 'WL' }),
+      expect.objectContaining({ cachedVideoCount: 5, syncedPlaylistId: 'WL', isTruncated: true }),
     );
     expect(outcome.videoCount).toBe(5);
+    expect(outcome.isTruncated).toBe(true);
   });
 
   it('does NOT merge oldCache on truncation when playlistId has changed', async () => {
@@ -463,9 +472,10 @@ describe('syncWatchLaterFull', () => {
     expect(storage.loadCachedVideos).not.toHaveBeenCalled();
     expect(storage.saveSyncResult).toHaveBeenCalledWith(
       [vid('new_1')],
-      expect.objectContaining({ cachedVideoCount: 1, syncedPlaylistId: 'PL_NEW' }),
+      expect.objectContaining({ cachedVideoCount: 1, syncedPlaylistId: 'PL_NEW', isTruncated: true }),
     );
     expect(outcome.videoCount).toBe(1);
+    expect(outcome.isTruncated).toBe(true);
   });
 
   it('continues full sync successfully even if remote config pre-fetch rejects', async () => {

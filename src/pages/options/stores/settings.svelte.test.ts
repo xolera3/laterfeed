@@ -205,6 +205,36 @@ describe('SettingsStore', () => {
     expect(store.syncStatus).toBe('idle');
   });
 
+  it('sets partial sync status when full sync returns isTruncated: true', () => {
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_msg: unknown, cb: (res: unknown) => void) =>
+          cb({ ok: true, syncType: 'full', videoCount: 88, isTruncated: true }),
+        ),
+      },
+    };
+    const store = new SettingsStore();
+    store.triggerSync('FULL_SYNC');
+    expect(store.syncStatus).toBe('success');
+    expect(store.syncStatusPrimary).toBe('Partial sync complete');
+    expect(store.syncStatusSecondary).toBe('88 videos preserved (YouTube limited output)');
+  });
+
+  it('sets regular full sync complete status when isTruncated is false or omitted', () => {
+    (globalThis as any).chrome = {
+      runtime: {
+        sendMessage: vi.fn((_msg: unknown, cb: (res: unknown) => void) =>
+          cb({ ok: true, syncType: 'full', videoCount: 120 }),
+        ),
+      },
+    };
+    const store = new SettingsStore();
+    store.triggerSync('FULL_SYNC');
+    expect(store.syncStatus).toBe('success');
+    expect(store.syncStatusPrimary).toBe('Full sync complete');
+    expect(store.syncStatusSecondary).toBe('120 videos cached');
+  });
+
   it('exports valid context helpers', () => {
     expect(typeof getSettingsContext).toBe('function');
     expect(typeof setSettingsContext).toBe('function');

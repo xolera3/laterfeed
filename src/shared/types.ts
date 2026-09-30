@@ -60,7 +60,7 @@ export type SessionReportResult =
 
 export type SyncResult =
   | { ok: true; syncType: 'quick'; freshCount: number; totalCached: number }
-  | { ok: true; syncType: 'full'; videoCount: number }
+  | { ok: true; syncType: 'full'; videoCount: number; isTruncated?: boolean }
   | { ok: false; syncType: SyncType; error: string };
 
 /** Volatile sync progress — stored in chrome.storage.session for live UI updates. */
@@ -81,6 +81,7 @@ export interface SyncMeta {
   fullSyncFailureCount?: number;
   syncedPlaylistId: string;
   syncedPlaylistTitle?: string;
+  isTruncated?: boolean;
 }
 
 export interface RemoteConfig {

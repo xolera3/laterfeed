@@ -91,4 +91,51 @@ describe('SyncStatusBar', () => {
     const dot = container.querySelector('.status-dot');
     expect(dot?.classList.contains('error')).toBe(true);
   });
+
+  it('renders truncated sync state with warning dot and partial sync text', () => {
+    const mockStore = {
+      syncStatus: 'idle',
+      syncMeta: {
+        cachedVideoCount: 150,
+        lastFullSyncTime: Date.now() - 60000,
+        isTruncated: true,
+      },
+      syncProgress: null,
+    } as unknown as SettingsStore;
+
+    const { container } = render(SyncStatusBar, { store: mockStore });
+
+    expect(screen.getByText('Partial sync')).toBeDefined();
+    expect(screen.getByText('(YouTube limited)')).toBeDefined();
+    expect(screen.getByText('150')).toBeDefined();
+    expect(screen.getByText(/videos preserved/i)).toBeDefined();
+
+    const dot = container.querySelector('.status-dot');
+    expect(dot?.classList.contains('warning')).toBe(true);
+    expect(dot?.classList.contains('spinning')).toBe(false);
+
+    const primaryRow = container.querySelector('.sync-primary-row');
+    expect(primaryRow?.getAttribute('title')).toContain('YouTube stopped pagination early');
+  });
+
+  it('isPlaylistChanged takes precedence over isTruncated: true', () => {
+    const mockStore = {
+      syncStatus: 'idle',
+      syncMeta: {
+        cachedVideoCount: 150,
+        lastFullSyncTime: Date.now() - 60000,
+        isTruncated: true,
+      },
+      syncProgress: null,
+    } as unknown as SettingsStore;
+
+    const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
+
+    expect(screen.getByText('Playlist changed')).toBeDefined();
+    expect(screen.queryByText('Partial sync')).toBeNull();
+
+    const dot = container.querySelector('.status-dot');
+    expect(dot?.classList.contains('warning')).toBe(true);
+    expect(dot?.classList.contains('spinning')).toBe(false);
+  });
 });

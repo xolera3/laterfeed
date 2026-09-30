@@ -48,6 +48,7 @@ interface SyncOptions {
 
 interface FullSyncOutcome {
   videoCount: number;
+  isTruncated?: boolean;
 }
 
 async function reportProgress(
@@ -192,6 +193,7 @@ export function buildFullSyncMeta(
   playlistId: string,
   playlistTitle?: string,
   now: number = Date.now(),
+  isTruncated: boolean = false,
 ): SyncMeta {
   return {
     lastQuickSyncTime: now,
@@ -201,6 +203,7 @@ export function buildFullSyncMeta(
     syncedPlaylistId: playlistId,
     syncedPlaylistTitle:
       playlistTitle ?? (playlistId === meta.syncedPlaylistId ? meta.syncedPlaylistTitle : undefined),
+    isTruncated,
   };
 }
 
@@ -300,8 +303,15 @@ export async function syncWatchLaterFull(
 
     await saveSyncResult(
       finalVideos,
-      buildFullSyncMeta(previousMeta, finalVideos.length, settings.playlistId, playlistTitle),
+      buildFullSyncMeta(
+        previousMeta,
+        finalVideos.length,
+        settings.playlistId,
+        playlistTitle,
+        Date.now(),
+        Boolean(isTruncated),
+      ),
     );
-    return { videoCount: finalVideos.length };
+    return { videoCount: finalVideos.length, isTruncated: Boolean(isTruncated) };
   });
 }
