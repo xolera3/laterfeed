@@ -214,8 +214,8 @@ h1 {
     }
 
     h1 {
-        font-size: 19px;
-        letter-spacing: 0.15px;
+        font-size: 20px;
+        letter-spacing: 0.3px;
         white-space: nowrap;
     }
 
