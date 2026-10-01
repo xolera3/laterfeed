@@ -19,28 +19,28 @@
   const config = $derived(ROW_CONFIG[mode] ?? ROW_CONFIG['first-row']);
 </script>
 
-{#snippet card(x: number, y: number, height: number, isPlaylist: boolean, isSmall: boolean)}
+{#snippet card(x: number, y: number, isPlaylist: boolean)}
   {#if isPlaylist}
     <g>
-      <rect {x} {y} width="37" {height} rx="3" fill="var(--diagram-playlist-bg)" stroke="var(--accent-blue)" stroke-width="1" />
-      <circle cx={x + 8} cy={y + (isSmall ? 8 : 10)} r={isSmall ? 2.5 : 3} fill="var(--accent-blue)" />
-      <rect {x} y={y + height + 3} width={isSmall ? 24 : 28} height="3" rx="1.5" fill="var(--accent-blue)" />
+      <rect {x} {y} width="37" height="20" rx="3" fill="var(--diagram-playlist-bg)" stroke="var(--accent-blue)" stroke-width="1" />
+      <circle cx={x + 8} cy={y + 10} r="3" fill="var(--accent-blue)" />
+      <rect {x} y={y + 23} width="28" height="3" rx="1.5" fill="var(--accent-blue)" />
     </g>
   {:else}
     <g>
-      <rect {x} {y} width="37" {height} rx="3" fill="var(--input-bg)" stroke="var(--border-hover)" stroke-width="1" />
-      <rect {x} y={y + height + 3} width="24" height="3" rx="1.5" fill="var(--border-hover)" />
+      <rect {x} {y} width="37" height="20" rx="3" fill="var(--input-bg)" stroke="var(--border-hover)" stroke-width="1" />
+      <rect {x} y={y + 23} width="24" height="3" rx="1.5" fill="var(--border-hover)" />
     </g>
   {/if}
 {/snippet}
 
-<svg viewBox="0 0 136 72" fill="none" aria-hidden="true">
+<svg viewBox="0 0 136 76" fill="none" aria-hidden="true">
   <rect x="4" y="4" width="14" height="4" rx="1" fill="var(--yt-brand-red)" />
   <rect x="22" y="4" width="40" height="4" rx="2" fill="var(--border-color)" />
   <line x1="4" y1="11" x2="132" y2="11" stroke="var(--border-color)" stroke-width="1" />
 
   {#each X_COORDS as x, i (x)}
-    {@render card(x, 15, 20, config.row1[i], false)}
-    {@render card(x, 46, 16, config.row2[i], true)}
+    {@render card(x, 15, config.row1[i])}
+    {@render card(x, 46, config.row2[i])}
   {/each}
 </svg>

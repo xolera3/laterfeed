@@ -165,7 +165,7 @@
 .mode-preview-svg {
     width: 100%;
     max-width: 144px;
-    aspect-ratio: 136 / 72;
+    aspect-ratio: 136 / 76;
     height: auto;
     background: transparent;
     display: flex;
@@ -238,7 +238,7 @@
         grid-row: 1 / span 2;
         width: 90px;
         height: auto;
-        aspect-ratio: 136 / 72;
+        aspect-ratio: 136 / 76;
         max-width: 90px;
         margin: 0;
         padding: 0;
