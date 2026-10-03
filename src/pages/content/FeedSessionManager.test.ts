@@ -74,4 +74,22 @@ describe('FeedSessionManager', () => {
       expect(manager.fullFeedOffset).toBe(0);
     });
   });
+
+  describe('restoreFullFeed', () => {
+    it('restores full feed state with custom offset and options', () => {
+      const videos = [createVideo('v1'), createVideo('v2'), createVideo('v3')];
+      manager.restoreFullFeed(videos, 2, {
+        targetId: 'target-restored',
+        themedPalette: { lightTheme: { color: '#fff' } } as any,
+        menuLabels: { share: 'Share' },
+      });
+
+      expect(manager.targetId).toBe('target-restored');
+      expect(manager.fullFeedOffset).toBe(2);
+      expect(manager.fullFeedVideos).toEqual(videos);
+      expect(manager.fullFeedThemedPalette).toEqual({ lightTheme: { color: '#fff' } });
+      expect(manager.fullFeedMenuLabels).toEqual({ share: 'Share' });
+      expect(manager.isNativeChipActive).toBe(false);
+    });
+  });
 });

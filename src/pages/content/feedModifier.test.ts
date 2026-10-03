@@ -494,4 +494,50 @@ describe('Tier 3 Continuation Security & Resilience', () => {
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });
+
+  it('restores full-feed session on cache hit (Back navigation) and avoids duplicate videos when continuing scroll', () => {
+    const context = {
+      bridgeData: makeBridgeData('full-feed', 10),
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+    };
+
+    const initialData = makeInitialData(makeNativeItems(4));
+    // Step 1: Initial page load renders videos wl1..wl4 and sets offset=4
+    const firstResult = modifyResponseData(initialData, 'initial load', context);
+    expect(firstResult.modified).toBe(true);
+    expect(sessionManager.fullFeedOffset).toBe(4);
+
+    // Step 2: User navigates away to another page with a different grid target
+    sessionManager.updateTargetIfChanged('different-channel-grid');
+    expect(sessionManager.fullFeedVideos).toHaveLength(0);
+    expect(sessionManager.fullFeedOffset).toBe(0);
+
+    // Step 3: User hits Back button — Kevlar re-evaluates the cached home page
+    const backResult = modifyResponseData(initialData, 'onYtPageDataFetched cache hit', context);
+    expect(backResult.modified).toBe(false); // Already patched
+    // Session is restored to offset 4!
+    expect(sessionManager.fullFeedVideos).toHaveLength(10);
+    expect(sessionManager.fullFeedOffset).toBe(4);
+    expect(sessionManager.isNativeChipActive).toBe(false);
+
+    // Step 4: User scrolls down on the restored page
+    const appendAction = {
+      appendContinuationItemsAction: {
+        targetId: 'rich-grid-target',
+        continuationItems: [{}],
+        ytwlSyntheticFullFeed: true,
+      },
+    };
+
+    const continuationHandled = populateSyntheticFullFeedContinuation(appendAction, context);
+    expect(continuationHandled).toBe(true);
+
+    const continuationItems = appendAction.appendContinuationItemsAction.continuationItems as YtFeedItem[];
+    const continuationIds = getWatchLaterIds(continuationItems);
+
+    // Verify continuation produces videos wl5..wl8, NOT repeating wl1..wl4
+    expect(continuationIds).toEqual(['wl5', 'wl6', 'wl7', 'wl8']);
+    expect(sessionManager.fullFeedOffset).toBe(8);
+  });
 });

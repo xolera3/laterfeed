@@ -170,28 +170,33 @@ const SYM_TIER2_HOOKED = Symbol('ytwl.tier2');
 const SYM_TIER3_HOOKED = Symbol('ytwl.tier3');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function safeAssignHook(target: any, method: string, wrapper: unknown, label: string): void {
+function safeAssignHook(target: any, method: string, wrapper: unknown, label: string): boolean {
   try {
     target[method] = wrapper;
     if (target[method] !== wrapper) {
       logAndBridge('warn', `${label}: ${method} intercepted by another extension`);
+      return false;
     }
+    return true;
   } catch (err) {
     logAndBridge('error', `${label}: ${method} assignment failed (read-only)`, err);
+    return false;
   }
 }
 
 function setupYtdAppHooks(ytdApp: YtdAppElement): void {
   if (!ytdApp[SYM_TIER2_HOOKED] && ytdApp.onYtPageDataFetched) {
-    hookPageDataFetched(ytdApp);
-    ytdApp[SYM_TIER2_HOOKED] = true;
-    logger.log('Tier 2: onYtPageDataFetched active');
+    if (hookPageDataFetched(ytdApp)) {
+      ytdApp[SYM_TIER2_HOOKED] = true;
+      logger.log('Tier 2: onYtPageDataFetched active');
+    }
   }
 
   if (!ytdApp[SYM_TIER3_HOOKED] && ytdApp.onYtActionBoundListener_) {
-    hookContinuationActions(ytdApp);
-    ytdApp[SYM_TIER3_HOOKED] = true;
-    logger.log('Tier 3: onYtActionBoundListener_ active');
+    if (hookContinuationActions(ytdApp)) {
+      ytdApp[SYM_TIER3_HOOKED] = true;
+      logger.log('Tier 3: onYtActionBoundListener_ active');
+    }
   }
 
   if (!ytdApp[SYM_TIER2_HOOKED]) {
@@ -205,7 +210,7 @@ function setupYtdAppHooks(ytdApp: YtdAppElement): void {
 }
 
 /** Tier 2: Intercepts full-page data arrivals (cold load + SPA navigation). */
-function hookPageDataFetched(ytdApp: YtdAppElement): void {
+function hookPageDataFetched(ytdApp: YtdAppElement): boolean {
   const original = ytdApp.onYtPageDataFetched!;
 
   const wrapper = function (this: YtdAppElement, evt: unknown, detail: PageDataDetail) {
@@ -236,7 +241,7 @@ function hookPageDataFetched(ytdApp: YtdAppElement): void {
       });
   };
 
-  safeAssignHook(ytdApp, 'onYtPageDataFetched', wrapper, 'Tier 2');
+  return safeAssignHook(ytdApp, 'onYtPageDataFetched', wrapper, 'Tier 2');
 }
 
 
@@ -269,9 +274,14 @@ function deferUntilBridgeData(): Promise<void> {
       bridgeDataResolve = resolve;
       setTimeout(() => {
         if (bridgeDataResolve) {
-          logAndBridge('warn', `Bridge data not received within ${BRIDGE_WAIT_TIMEOUT_MS}ms; proceeding with unpatched feed. Dataset state: ${document.documentElement.dataset.ytwlMainReady}`);
+          const res = bridgeDataResolve;
           bridgeDataResolve = null;
-          resolve();
+          res();
+          try {
+            logAndBridge('warn', `Bridge data not received within ${BRIDGE_WAIT_TIMEOUT_MS}ms; proceeding with unpatched feed. Dataset state: ${document.documentElement.dataset.ytwlMainReady}`);
+          } catch {
+            // Defensive: ensure logging failure never disrupts gate unblocking
+          }
         }
       }, BRIDGE_WAIT_TIMEOUT_MS);
     });
@@ -304,9 +314,9 @@ function handleWatchLaterRemovalAction(evt: YtActionEvent): void {
 }
 
 /** Tier 3: Intercepts continuation items and Watch Later popup actions. */
-function hookContinuationActions(ytdApp: YtdAppElement): void {
+function hookContinuationActions(ytdApp: YtdAppElement): boolean {
   const original = ytdApp.onYtActionBoundListener_;
-  if (!original) return; // todo
+  if (!original) return false;
 
   const hooked = function (this: YtdAppElement, evt: YtActionEvent) {
     try {
@@ -345,20 +355,59 @@ function hookContinuationActions(ytdApp: YtdAppElement): void {
   };
 
   const bound = hooked.bind(ytdApp);
-  safeAssignHook(ytdApp, 'onYtActionBoundListener_', bound, 'Tier 3');
+  return safeAssignHook(ytdApp, 'onYtActionBoundListener_', bound, 'Tier 3');
 }
 
-document.addEventListener('attached', () => {
-  const ytdApp = document.getElementsByTagName('ytd-app')[0] as YtdAppElement | undefined;
-  if (ytdApp) {
-    setupYtdAppHooks(ytdApp);
+function initYtdAppHooking(): void {
+  const tryHook = (): boolean => {
+    const ytdApp = document.getElementsByTagName('ytd-app')[0] as YtdAppElement | undefined;
+    if (ytdApp) {
+      setupYtdAppHooks(ytdApp);
+      return !!(ytdApp[SYM_TIER2_HOOKED] && ytdApp[SYM_TIER3_HOOKED]);
+    }
+    return false;
+  };
+
+  // Immediate attempt if ytd-app already exists in DOM
+  if (tryHook()) return;
+
+  // Polymer legacy DOM attachment event
+  document.addEventListener('attached', () => {
+    tryHook();
+  });
+
+  // Modern custom elements lifecycle hook
+  if (typeof customElements !== 'undefined' && customElements.whenDefined) {
+    customElements.whenDefined('ytd-app').then(() => {
+      tryHook();
+    }).catch(() => {});
   }
-});
 
-const existingYtdApp = document.getElementsByTagName('ytd-app')[0] as YtdAppElement | undefined;
-if (existingYtdApp) {
-  setupYtdAppHooks(existingYtdApp);
+  // DOMContentLoaded fallback
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      tryHook();
+    });
+  }
+
+  // MutationObserver to catch <ytd-app> insertion dynamically at document_start
+  if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+    const observer = new MutationObserver(() => {
+      if (tryHook()) {
+        observer.disconnect();
+      }
+    });
+
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+
+    document.addEventListener('yt-navigate-finish', () => {
+      tryHook();
+      observer.disconnect();
+    }, { once: true });
+  }
 }
+
+initYtdAppHooking();
 
 // ---------------------------------------------------------------------------
 // Bridge Data Receiver
@@ -366,14 +415,15 @@ if (existingYtdApp) {
 
 listenForDataViaPostMessage((parsed) => {
   bridgeData = parsed;
-  logger.log(`Bridge data received: ${parsed.videos.length} videos, cacheStatus=${parsed.cacheStatus}`);
 
-  // Resolve the deferral gate if onYtPageDataFetched is waiting on cold load.
+  // Resolve the deferral gate first if onYtPageDataFetched is waiting on cold load.
   if (bridgeDataResolve) {
     const resolve = bridgeDataResolve;
     bridgeDataResolve = null;
     resolve();
   }
+
+  logger.log(`Bridge data received: ${parsed.videos.length} videos, cacheStatus=${parsed.cacheStatus}`);
 
   // Best-effort: patch ytInitialData if it was captured by Tier 1.
   patchInitialDataIfReady('ytInitialData (Bridge Event)');

@@ -81,6 +81,18 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
+      context.feedSession.setNativeChipActive(false);
+      const savedMeta = context.feedSession.patchedResponseMetadata.get(feedItems);
+      if (savedMeta && context.bridgeData) {
+        const videos = getInjectableVideos(context.bridgeData);
+        const { settings } = context.bridgeData;
+        const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
+        context.feedSession.restoreFullFeed(orderedVideos, savedMeta.offset, {
+          targetId: savedMeta.targetId,
+          themedPalette: savedMeta.themedPalette,
+          menuLabels: savedMeta.menuLabels,
+        });
+      }
       return { data, modified: false };
     }
 
@@ -88,6 +100,12 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 
     if (modified) {
       context.feedSession.patchedResponses.add(feedItems);
+      context.feedSession.patchedResponseMetadata.set(feedItems, {
+        offset: context.feedSession.fullFeedOffset,
+        targetId: context.feedSession.targetId,
+        themedPalette: context.feedSession.fullFeedThemedPalette,
+        menuLabels: context.feedSession.fullFeedMenuLabels,
+      });
     }
 
     return { data, modified };

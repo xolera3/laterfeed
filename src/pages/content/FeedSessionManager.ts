@@ -6,6 +6,13 @@ export interface ResetFullFeedOptions {
   menuLabels?: ExtractedMenuLabels;
 }
 
+export interface PatchedResponseMeta {
+  offset: number;
+  targetId?: string;
+  themedPalette?: NativeCopiedThemedPalette;
+  menuLabels?: ExtractedMenuLabels;
+}
+
 export class FeedSessionManager {
   public targetId: string | undefined;
   public fullFeedOffset: number = 0;
@@ -22,6 +29,12 @@ export class FeedSessionManager {
    * Tracks response objects already modified to prevent double-injection.
    */
   public readonly patchedResponses = new WeakSet<object>();
+
+  /**
+   * Stores pagination metadata associated with patched feed arrays
+   * to allow seamless session restoration on Back/BFCache navigation.
+   */
+  public readonly patchedResponseMetadata = new WeakMap<object, PatchedResponseMeta>();
 
   setNativeChipActive(active: boolean) {
     this.isNativeChipActive = active;
@@ -42,6 +55,19 @@ export class FeedSessionManager {
   ) {
     this.targetId = options.targetId;
     this.fullFeedOffset = 0;
+    this.fullFeedVideos = [...videos];
+    this.fullFeedThemedPalette = options.themedPalette;
+    this.fullFeedMenuLabels = options.menuLabels;
+    this.isNativeChipActive = false;
+  }
+
+  restoreFullFeed(
+    videos: CachedVideo[],
+    offset: number,
+    options: ResetFullFeedOptions = {},
+  ) {
+    this.targetId = options.targetId;
+    this.fullFeedOffset = offset;
     this.fullFeedVideos = [...videos];
     this.fullFeedThemedPalette = options.themedPalette;
     this.fullFeedMenuLabels = options.menuLabels;
