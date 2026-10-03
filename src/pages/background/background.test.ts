@@ -1,0 +1,806 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as alarms from './alarms';
+import * as syncRunner from './syncRunner';
+import * as remoteConfig from './remoteConfig';
+import * as storage from '../../shared/storage';
+import * as sessionCoordinator from './sessionCoordinator';
+import * as innertubeCache from './innertubeCache';
+import * as commands from './commands';
+import { bgLogger } from './backgroundLogger';
+import type { AppSettings, LogEntry, SyncMeta, SyncResult } from '../../shared/types';
+
+const defaultSyncMeta: SyncMeta = {
+  lastQuickSyncTime: 0,
+  lastFullSyncTime: 0,
+  cachedVideoCount: 0,
+  syncedPlaylistId: 'WL',
+};
+
+vi.mock('./alarms', () => ({
+  FULL_ALARM_NAME: 'ytwl-alarm-full',
+  FULL_SYNC_RETRY_ALARM_NAME: 'ytwl-alarm-full-retry',
+  QUICK_ALARM_NAME: 'ytwl-alarm-quick',
+  setupAlarms: vi.fn(() => Promise.resolve()),
+  syncAlarmsOnSettingsChange: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('./syncRunner', () => ({
+  runSingleSync: vi.fn(() =>
+    Promise.resolve({
+      ok: true,
+      syncType: 'quick',
+      freshCount: 10,
+      totalCached: 10,
+    } satisfies SyncResult)
+  ),
+}));
+
+vi.mock('./remoteConfig', () => ({
+  fetchRemoteConfig: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('../../shared/storage', () => ({
+  appendSyncLog: vi.fn(() => Promise.resolve()),
+  loadLastOpportunisticAttemptTime: vi.fn(() => Promise.resolve(null)),
+  loadSettings: vi.fn(() =>
+    Promise.resolve({
+      enabled: true,
+      syncInterval: '30',
+      fullSyncInterval: '1440',
+      maxVideos: 500,
+      displayMode: 'first-row',
+      previousDisplayMode: 'first-row',
+      videoOrder: 'default',
+      filterAds: false,
+      filterWatched: false,
+      filterWatchedThreshold: 80,
+      playlistId: 'WL',
+    } satisfies AppSettings)
+  ),
+  loadSyncMeta: vi.fn(() => Promise.resolve(defaultSyncMeta)),
+  resetFullSyncFailureCount: vi.fn(() => Promise.resolve()),
+  saveLastOpportunisticAttemptTime: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('./backgroundLogger', () => ({
+  bgLogger: {
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  },
+}));
+
+vi.mock('./sessionCoordinator', () => ({
+  handleSessionReport: vi.fn(() => Promise.resolve({ status: 'unchanged' })),
+  SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'ytwl-alarm-session-change-full',
+}));
+
+vi.mock('./innertubeCache', () => ({
+  clearInnertubeContextCache: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('./commands', () => ({
+  initCommands: vi.fn(),
+}));
+
+describe('background service worker', () => {
+  let messageListener: (
+    message: unknown,
+    sender: unknown,
+    sendResponse: (res?: unknown) => void
+  ) => boolean | undefined;
+  let alarmListener: (alarm: chrome.alarms.Alarm) => void;
+  let storageListener: (
+    changes: Record<string, chrome.storage.StorageChange>,
+    areaName: string
+  ) => void;
+  let installedListener: (details: chrome.runtime.InstalledDetails) => void;
+  let startupListener: () => void;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.resetModules();
+
+    globalThis.chrome = {
+      alarms: {
+        onAlarm: {
+          addListener: vi.fn((listener) => {
+            alarmListener = listener;
+          }),
+        },
+      },
+      runtime: {
+        onMessage: {
+          addListener: vi.fn((listener) => {
+            messageListener = listener;
+          }),
+        },
+        onInstalled: {
+          addListener: vi.fn((listener) => {
+            installedListener = listener;
+          }),
+        },
+        onStartup: {
+          addListener: vi.fn((listener) => {
+            startupListener = listener;
+          }),
+        },
+      },
+      storage: {
+        onChanged: {
+          addListener: vi.fn((listener) => {
+            storageListener = listener;
+          }),
+        },
+      },
+    } as unknown as typeof chrome;
+
+    await import('./background');
+  });
+
+  describe('module initialization', () => {
+    it('initializes commands and registers all event listeners', () => {
+      expect(commands.initCommands).toHaveBeenCalledTimes(1);
+      expect(chrome.alarms.onAlarm.addListener).toHaveBeenCalledTimes(1);
+      expect(chrome.runtime.onMessage.addListener).toHaveBeenCalledTimes(1);
+      expect(chrome.storage.onChanged.addListener).toHaveBeenCalledTimes(1);
+      expect(chrome.runtime.onInstalled.addListener).toHaveBeenCalledTimes(1);
+      expect(chrome.runtime.onStartup.addListener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('chrome.runtime.onMessage', () => {
+    it('returns false and logs error for invalid message schema', () => {
+      const sendResponse = vi.fn();
+      const handled = messageListener({ invalid: 'unknown' }, {}, sendResponse);
+
+      expect(handled).toBe(false);
+      expect(sendResponse).not.toHaveBeenCalled();
+      expect(bgLogger.error).toHaveBeenCalledWith(
+        'Alarms',
+        'Invalid extension message',
+        expect.anything()
+      );
+    });
+
+    describe('REPORT_SESSION', () => {
+      it('delegates to handleSessionReport and sends back the result', async () => {
+        const sendResponse = vi.fn();
+        const sessionPayload = { sessionIndex: 0, delegatedSessionId: 'brand123' };
+        vi.mocked(sessionCoordinator.handleSessionReport).mockResolvedValueOnce({
+          status: 'transitioned',
+          session: sessionPayload,
+        });
+
+        const handled = messageListener(
+          { type: 'REPORT_SESSION', payload: sessionPayload },
+          {},
+          sendResponse
+        );
+
+        expect(handled).toBe(true);
+        expect(sessionCoordinator.handleSessionReport).toHaveBeenCalledWith(sessionPayload);
+
+        await vi.waitFor(() => {
+          expect(sendResponse).toHaveBeenCalledWith({
+            status: 'transitioned',
+            session: sessionPayload,
+          });
+        });
+      });
+
+      it('responds with unchanged status and logs error if handleSessionReport rejects', async () => {
+        const sendResponse = vi.fn();
+        const err = new Error('Session report failure');
+        vi.mocked(sessionCoordinator.handleSessionReport).mockRejectedValueOnce(err);
+
+        const handled = messageListener(
+          { type: 'REPORT_SESSION', payload: { sessionIndex: 1 } },
+          {},
+          sendResponse
+        );
+
+        expect(handled).toBe(true);
+
+        await vi.waitFor(() => {
+          expect(bgLogger.error).toHaveBeenCalledWith(
+            'Session',
+            'Failed to handle session report',
+            err
+          );
+          expect(sendResponse).toHaveBeenCalledWith({ status: 'unchanged' });
+        });
+      });
+    });
+
+    describe('MANUAL_SYNC and FULL_SYNC', () => {
+      it('handles MANUAL_SYNC by executing quick sync with manual trigger', async () => {
+        const sendResponse = vi.fn();
+        const syncResult: SyncResult = { ok: true, syncType: 'quick', freshCount: 5, totalCached: 25 };
+        vi.mocked(syncRunner.runSingleSync).mockResolvedValueOnce(syncResult);
+
+        const handled = messageListener({ type: 'MANUAL_SYNC' }, {}, sendResponse);
+
+        expect(handled).toBe(true);
+        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
+
+        await vi.waitFor(() => {
+          expect(sendResponse).toHaveBeenCalledWith(syncResult);
+        });
+      });
+
+      it('handles FULL_SYNC by executing full sync with manual trigger', async () => {
+        const sendResponse = vi.fn();
+        const syncResult: SyncResult = { ok: true, syncType: 'full', videoCount: 200 };
+        vi.mocked(syncRunner.runSingleSync).mockResolvedValueOnce(syncResult);
+
+        const handled = messageListener({ type: 'FULL_SYNC' }, {}, sendResponse);
+
+        expect(handled).toBe(true);
+        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual');
+
+        await vi.waitFor(() => {
+          expect(sendResponse).toHaveBeenCalledWith(syncResult);
+        });
+      });
+
+      it('catches Error rejection in manual sync and responds with failure SyncResult', async () => {
+        const sendResponse = vi.fn();
+        const err = new Error('Network timeout');
+        vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
+
+        const handled = messageListener({ type: 'MANUAL_SYNC' }, {}, sendResponse);
+
+        expect(handled).toBe(true);
+
+        await vi.waitFor(() => {
+          expect(bgLogger.error).toHaveBeenCalledWith(
+            'Sync',
+            'Manual sync failed unexpectedly',
+            err
+          );
+          expect(sendResponse).toHaveBeenCalledWith({
+            ok: false,
+            syncType: 'quick',
+            error: 'Network timeout',
+          });
+        });
+      });
+
+      it('catches non-Error rejection in full sync and responds with failure SyncResult', async () => {
+        const sendResponse = vi.fn();
+        vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce('Unknown failure string');
+
+        const handled = messageListener({ type: 'FULL_SYNC' }, {}, sendResponse);
+
+        expect(handled).toBe(true);
+
+        await vi.waitFor(() => {
+          expect(bgLogger.error).toHaveBeenCalledWith(
+            'Sync',
+            'Manual sync failed unexpectedly',
+            'Unknown failure string'
+          );
+          expect(sendResponse).toHaveBeenCalledWith({
+            ok: false,
+            syncType: 'full',
+            error: 'Unknown failure string',
+          });
+        });
+      });
+    });
+
+    describe('OPPORTUNISTIC_SYNC', () => {
+      it('responds immediately with ok: true and returns false', () => {
+        const sendResponse = vi.fn();
+        const handled = messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, sendResponse);
+
+        expect(handled).toBe(false);
+        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+      });
+
+      it('does not trigger sync if within opportunistic cooldown period', async () => {
+        const recentAttempt = Date.now() - 60_000; // 1 min ago (< 5 min cooldown)
+        vi.mocked(storage.loadLastOpportunisticAttemptTime).mockResolvedValueOnce(recentAttempt);
+
+        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+
+        await vi.waitFor(() => {
+          expect(storage.loadSettings).not.toHaveBeenCalled();
+          expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+        });
+      });
+
+      it('does not trigger sync if data is not stale yet (< syncInterval)', async () => {
+        vi.mocked(storage.loadLastOpportunisticAttemptTime).mockResolvedValueOnce(null);
+        vi.mocked(storage.loadSettings).mockResolvedValueOnce({
+          enabled: true,
+          syncInterval: '30',
+          fullSyncInterval: '1440',
+          maxVideos: 500,
+          displayMode: 'first-row',
+          previousDisplayMode: 'first-row',
+          videoOrder: 'default',
+          filterAds: false,
+          filterWatched: false,
+          filterWatchedThreshold: 80,
+          playlistId: 'WL',
+        });
+        // Last sync was 10 minutes ago (< 30 min threshold)
+        vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({
+          ...defaultSyncMeta,
+          lastQuickSyncTime: Date.now() - 10 * 60_000,
+        });
+
+        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+
+        await vi.waitFor(() => {
+          expect(storage.saveLastOpportunisticAttemptTime).not.toHaveBeenCalled();
+          expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+        });
+      });
+
+      it('triggers quick sync with tab-activation when cooldown expired and data is stale', async () => {
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+
+        vi.mocked(storage.loadLastOpportunisticAttemptTime).mockResolvedValueOnce(
+          now - 10 * 60_000 // Cooldown expired
+        );
+        vi.mocked(storage.loadSettings).mockResolvedValueOnce({
+          enabled: true,
+          syncInterval: '30',
+          fullSyncInterval: '1440',
+          maxVideos: 500,
+          displayMode: 'first-row',
+          previousDisplayMode: 'first-row',
+          videoOrder: 'default',
+          filterAds: false,
+          filterWatched: false,
+          filterWatchedThreshold: 80,
+          playlistId: 'WL',
+        });
+        // Last sync was 35 minutes ago (>= 30 min threshold)
+        vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({
+          ...defaultSyncMeta,
+          lastQuickSyncTime: now - 35 * 60_000,
+        });
+        vi.mocked(syncRunner.runSingleSync).mockResolvedValueOnce({
+          ok: true,
+          syncType: 'quick',
+          freshCount: 12,
+          totalCached: 50,
+        });
+
+        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+
+        await vi.waitFor(() => {
+          expect(storage.saveLastOpportunisticAttemptTime).toHaveBeenCalledWith(now);
+          expect(bgLogger.info).toHaveBeenCalledWith(
+            'Sync',
+            expect.stringContaining('Opportunistic sync triggered')
+          );
+          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'tab-activation');
+        });
+      });
+
+      it('logs info when opportunistic sync completes with ok: false', async () => {
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+
+        vi.mocked(storage.loadLastOpportunisticAttemptTime).mockResolvedValueOnce(null);
+        vi.mocked(storage.loadSettings).mockResolvedValueOnce({
+          enabled: true,
+          syncInterval: '30',
+          fullSyncInterval: '1440',
+          maxVideos: 500,
+          displayMode: 'first-row',
+          previousDisplayMode: 'first-row',
+          videoOrder: 'default',
+          filterAds: false,
+          filterWatched: false,
+          filterWatchedThreshold: 80,
+          playlistId: 'WL',
+        });
+        vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({
+          ...defaultSyncMeta,
+          lastQuickSyncTime: now - 40 * 60_000,
+        });
+        vi.mocked(syncRunner.runSingleSync).mockResolvedValueOnce({
+          ok: false,
+          syncType: 'quick',
+          error: 'Execution lock held',
+        });
+
+        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+
+        await vi.waitFor(() => {
+          expect(bgLogger.info).toHaveBeenCalledWith(
+            'Sync',
+            'Opportunistic sync skipped: Execution lock held'
+          );
+        });
+      });
+
+      it('logs error when opportunistic sync rejects', async () => {
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+
+        vi.mocked(storage.loadLastOpportunisticAttemptTime).mockResolvedValueOnce(null);
+        vi.mocked(storage.loadSettings).mockResolvedValueOnce({
+          enabled: true,
+          syncInterval: '30',
+          fullSyncInterval: '1440',
+          maxVideos: 500,
+          displayMode: 'first-row',
+          previousDisplayMode: 'first-row',
+          videoOrder: 'default',
+          filterAds: false,
+          filterWatched: false,
+          filterWatchedThreshold: 80,
+          playlistId: 'WL',
+        });
+        vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({
+          ...defaultSyncMeta,
+          lastQuickSyncTime: now - 40 * 60_000,
+        });
+        const err = new Error('Opportunistic crash');
+        vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
+
+        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+
+        await vi.waitFor(() => {
+          expect(bgLogger.error).toHaveBeenCalledWith('Sync', 'Opportunistic sync failed', err);
+        });
+      });
+
+      it('logs error if the opportunistic sync check itself throws', async () => {
+        const storageErr = new Error('Storage read failure');
+        vi.mocked(storage.loadLastOpportunisticAttemptTime).mockRejectedValueOnce(storageErr);
+
+        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+
+        await vi.waitFor(() => {
+          expect(bgLogger.error).toHaveBeenCalledWith(
+            'Sync',
+            'Opportunistic sync check failed',
+            storageErr
+          );
+        });
+      });
+    });
+
+    describe('APPEND_LOG', () => {
+      it('appends log entry for warn level', () => {
+        const sendResponse = vi.fn();
+        const warnEntry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z',
+          level: 'warn',
+          context: 'TestContext',
+          message: 'Warning message',
+        };
+
+        const handled = messageListener(
+          { type: 'APPEND_LOG', payload: warnEntry },
+          {},
+          sendResponse
+        );
+
+        expect(handled).toBe(false);
+        expect(storage.appendSyncLog).toHaveBeenCalledWith(warnEntry);
+        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+      });
+
+      it('appends log entry for error level', () => {
+        const sendResponse = vi.fn();
+        const errorEntry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z',
+          level: 'error',
+          context: 'TestContext',
+          message: 'Error message',
+        };
+
+        const handled = messageListener(
+          { type: 'APPEND_LOG', payload: errorEntry },
+          {},
+          sendResponse
+        );
+
+        expect(handled).toBe(false);
+        expect(storage.appendSyncLog).toHaveBeenCalledWith(errorEntry);
+        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+      });
+
+      it('does not append log entry for info level', () => {
+        const sendResponse = vi.fn();
+        const infoEntry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z',
+          level: 'info',
+          context: 'TestContext',
+          message: 'Informational message',
+        };
+
+        const handled = messageListener(
+          { type: 'APPEND_LOG', payload: infoEntry },
+          {},
+          sendResponse
+        );
+
+        expect(handled).toBe(false);
+        expect(storage.appendSyncLog).not.toHaveBeenCalled();
+        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+      });
+
+      it('does not append log entry for debug level', () => {
+        const sendResponse = vi.fn();
+        const debugEntry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z',
+          level: 'debug',
+          context: 'TestContext',
+          message: 'Debug message',
+        };
+
+        const handled = messageListener(
+          { type: 'APPEND_LOG', payload: debugEntry },
+          {},
+          sendResponse
+        );
+
+        expect(handled).toBe(false);
+        expect(storage.appendSyncLog).not.toHaveBeenCalled();
+        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+      });
+    });
+  });
+
+  describe('chrome.alarms.onAlarm', () => {
+    it('triggers quick sync on QUICK_ALARM_NAME', () => {
+      alarmListener({ name: alarms.QUICK_ALARM_NAME, scheduledTime: 123 });
+
+      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick');
+    });
+
+    it('logs error if quick alarm sync rejects', async () => {
+      const err = new Error('Quick sync fail');
+      vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
+
+      alarmListener({ name: alarms.QUICK_ALARM_NAME, scheduledTime: 123 });
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith(
+          'Alarms',
+          'Quick alarm sync failed unexpectedly',
+          err
+        );
+      });
+    });
+
+    it('triggers full sync on FULL_ALARM_NAME with alarm-full trigger', () => {
+      alarmListener({ name: alarms.FULL_ALARM_NAME, scheduledTime: 123 });
+
+      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'alarm-full');
+    });
+
+    it('triggers full sync on FULL_SYNC_RETRY_ALARM_NAME with retry trigger', () => {
+      alarmListener({ name: alarms.FULL_SYNC_RETRY_ALARM_NAME, scheduledTime: 123 });
+
+      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'retry');
+    });
+
+    it('triggers full sync on SESSION_CHANGE_FULL_SYNC_ALARM_NAME with session-change trigger', () => {
+      alarmListener({
+        name: sessionCoordinator.SESSION_CHANGE_FULL_SYNC_ALARM_NAME,
+        scheduledTime: 123,
+      });
+
+      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'session-change');
+    });
+
+    it('logs error if full alarm sync rejects', async () => {
+      const err = new Error('Full sync fail');
+      vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
+
+      alarmListener({ name: alarms.FULL_ALARM_NAME, scheduledTime: 123 });
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith(
+          'Alarms',
+          'Full alarm sync failed unexpectedly',
+          err
+        );
+      });
+    });
+
+    it('ignores unrecognized alarms', () => {
+      alarmListener({ name: 'unrelated-alarm', scheduledTime: 123 });
+
+      expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('chrome.runtime.onInstalled', () => {
+    it('clears InnerTube cache, resets failures, sets up alarms, and refreshes remote config on update', async () => {
+      installedListener({ reason: 'update' });
+
+      await vi.waitFor(() => {
+        expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalledTimes(1);
+        expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
+        expect(alarms.setupAlarms).toHaveBeenCalledTimes(1);
+        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not clear InnerTube cache on install reason', async () => {
+      installedListener({ reason: 'install' });
+
+      await vi.waitFor(() => {
+        expect(innertubeCache.clearInnertubeContextCache).not.toHaveBeenCalled();
+        expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
+        expect(alarms.setupAlarms).toHaveBeenCalledTimes(1);
+        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('catches and logs remoteConfig refresh failure without throwing', async () => {
+      const err = new Error('Remote config error');
+      vi.mocked(remoteConfig.fetchRemoteConfig).mockRejectedValueOnce(err);
+
+      await installedListener({ reason: 'install' });
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith(
+          'Install',
+          'Remote config refresh on install failed',
+          err
+        );
+      });
+    });
+
+    it('catches and logs install handler top-level failure', async () => {
+      const err = new Error('Setup alarms failed');
+      vi.mocked(alarms.setupAlarms).mockRejectedValueOnce(err);
+
+      await installedListener({ reason: 'install' });
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith('Install', 'Install handler failed', err);
+      });
+    });
+  });
+
+  describe('chrome.runtime.onStartup', () => {
+    it('resets full sync failure count and configures alarms with immediate quick sync', async () => {
+      await startupListener();
+
+      await vi.waitFor(() => {
+        expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
+        expect(alarms.setupAlarms).toHaveBeenCalledWith({ immediateQuick: true });
+      });
+    });
+
+    it('catches and logs startup setup failure', async () => {
+      const err = new Error('Startup alarm error');
+      vi.mocked(alarms.setupAlarms).mockRejectedValueOnce(err);
+
+      await startupListener();
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith(
+          'Alarms',
+          'Startup alarm setup failed',
+          err
+        );
+      });
+    });
+  });
+
+  describe('chrome.storage.onChanged', () => {
+    const baseSettings: AppSettings = {
+      enabled: true,
+      syncInterval: '30',
+      fullSyncInterval: '1440',
+      maxVideos: 500,
+      displayMode: 'first-row',
+      previousDisplayMode: 'first-row',
+      videoOrder: 'default',
+      filterAds: false,
+      filterWatched: false,
+      filterWatchedThreshold: 80,
+      playlistId: 'WL',
+    };
+
+    it('ignores storage changes from non-local areas', () => {
+      storageListener(
+        {
+          settings: {
+            oldValue: baseSettings,
+            newValue: { ...baseSettings, playlistId: 'PL123' },
+          },
+        },
+        'sync'
+      );
+
+      expect(storage.resetFullSyncFailureCount).not.toHaveBeenCalled();
+      expect(alarms.syncAlarmsOnSettingsChange).not.toHaveBeenCalled();
+    });
+
+    it('ignores local changes that do not touch settings', () => {
+      storageListener(
+        {
+          cachedVideos: {
+            oldValue: [],
+            newValue: [{ id: '1' }],
+          },
+        },
+        'local'
+      );
+
+      expect(storage.resetFullSyncFailureCount).not.toHaveBeenCalled();
+      expect(alarms.syncAlarmsOnSettingsChange).not.toHaveBeenCalled();
+    });
+
+    it('resets failure count and syncs alarms when playlistId changes', async () => {
+      const oldSettings = { ...baseSettings, playlistId: 'WL' };
+      const newSettings = { ...baseSettings, playlistId: 'PL_NEW' };
+
+      storageListener(
+        {
+          settings: {
+            oldValue: oldSettings,
+            newValue: newSettings,
+          },
+        },
+        'local'
+      );
+
+      await vi.waitFor(() => {
+        expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
+        expect(alarms.syncAlarmsOnSettingsChange).toHaveBeenCalledWith(oldSettings, newSettings);
+      });
+    });
+
+    it('syncs alarms without resetting failure count when playlistId is unchanged', async () => {
+      const oldSettings = { ...baseSettings, syncInterval: '30' };
+      const newSettings = { ...baseSettings, syncInterval: '15' };
+
+      storageListener(
+        {
+          settings: {
+            oldValue: oldSettings,
+            newValue: newSettings,
+          },
+        },
+        'local'
+      );
+
+      await vi.waitFor(() => {
+        expect(storage.resetFullSyncFailureCount).not.toHaveBeenCalled();
+        expect(alarms.syncAlarmsOnSettingsChange).toHaveBeenCalledWith(oldSettings, newSettings);
+      });
+    });
+
+    it('logs error if handling settings change fails', async () => {
+      const err = new Error('Alarm sync failed');
+      vi.mocked(alarms.syncAlarmsOnSettingsChange).mockRejectedValueOnce(err);
+
+      storageListener(
+        {
+          settings: {
+            oldValue: baseSettings,
+            newValue: { ...baseSettings, syncInterval: '60' },
+          },
+        },
+        'local'
+      );
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith(
+          'Alarms',
+          'Failed to handle settings storage change',
+          err
+        );
+      });
+    });
+  });
+});

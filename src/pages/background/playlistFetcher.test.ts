@@ -267,5 +267,243 @@ describe('playlistFetcher', () => {
       expect(pages[0].totalVideos).toBeUndefined();
       expect(pages[0].isTruncated).toBe(false);
     });
+
+    describe('truncation boundaries (MIN_TRUNCATION_MISSING_COUNT = 20)', () => {
+      it('boundary test: does not flag truncation when missingCount === 19 (100 declared, 81 raw fetched)', async () => {
+        const page = {
+          has_continuation: false,
+          info: { total_items: '100 videos' },
+          videos: { filterType: () => [] },
+          page: {},
+        } as unknown as YT.Playlist;
+
+        const { mapPageVideos } = await import('./videoMapper');
+        vi.mocked(mapPageVideos).mockReturnValueOnce({
+          videos: Array.from({ length: 81 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
+          rawCount: 81,
+        });
+
+        const mockClient = {
+          getPlaylist: vi.fn().mockResolvedValue(page),
+        } as unknown as Innertube;
+
+        const pages = [];
+        for await (const p of fetchPlaylistPages(mockClient, 'WL')) {
+          pages.push(p);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].totalVideos).toBe(100);
+        expect(pages[0].isTruncated).toBe(false);
+      });
+
+      it('boundary test: flags truncation when missingCount === 20 (100 declared, 80 raw fetched)', async () => {
+        const page = {
+          has_continuation: false,
+          info: { total_items: '100 videos' },
+          videos: { filterType: () => [] },
+          page: {},
+        } as unknown as YT.Playlist;
+
+        const { mapPageVideos } = await import('./videoMapper');
+        vi.mocked(mapPageVideos).mockReturnValueOnce({
+          videos: Array.from({ length: 80 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
+          rawCount: 80,
+        });
+
+        const mockClient = {
+          getPlaylist: vi.fn().mockResolvedValue(page),
+        } as unknown as Innertube;
+
+        const pages = [];
+        for await (const p of fetchPlaylistPages(mockClient, 'WL')) {
+          pages.push(p);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].totalVideos).toBe(100);
+        expect(pages[0].isTruncated).toBe(true);
+      });
+
+      it('boundary test: flags truncation when missingCount === 21 (100 declared, 79 raw fetched)', async () => {
+        const page = {
+          has_continuation: false,
+          info: { total_items: '100 videos' },
+          videos: { filterType: () => [] },
+          page: {},
+        } as unknown as YT.Playlist;
+
+        const { mapPageVideos } = await import('./videoMapper');
+        vi.mocked(mapPageVideos).mockReturnValueOnce({
+          videos: Array.from({ length: 79 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
+          rawCount: 79,
+        });
+
+        const mockClient = {
+          getPlaylist: vi.fn().mockResolvedValue(page),
+        } as unknown as Innertube;
+
+        const pages = [];
+        for await (const p of fetchPlaylistPages(mockClient, 'WL')) {
+          pages.push(p);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].totalVideos).toBe(100);
+        expect(pages[0].isTruncated).toBe(true);
+      });
+    });
+
+    describe('playlistTitle extraction and error handling', () => {
+      function fakeNode<T extends object>(type: string, data: T) {
+        return {
+          type,
+          ...data,
+          is: (...types: { type: string }[]) => types.some((t) => t.type === type),
+        };
+      }
+
+      it('throws an error when the playlist shape is unrecognized', async () => {
+        const { mapPageVideos } = await import('./videoMapper');
+        vi.mocked(mapPageVideos).mockImplementationOnce(() => {
+          throw new Error('Unrecognized playlist shape: expected playlist.videos, playlist.items, or sectionList');
+        });
+
+        const mockPlaylist = {
+          has_continuation: false,
+          getContinuation: async () => mockPlaylist,
+          someOtherKey: 'value',
+          header: {},
+        };
+
+        const mockClient = {
+          getPlaylist: async () => mockPlaylist,
+        } as unknown as Innertube;
+
+        const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+
+        await expect(async () => {
+          for await (const _ of generator) {
+            // should throw
+          }
+        }).rejects.toThrow('Unrecognized playlist shape');
+      });
+
+      it('yields playlistTitle extracted from modern PageHeader.page_title', async () => {
+        const mockPlaylist = {
+          has_continuation: false,
+          getContinuation: async () => mockPlaylist,
+          videos: { filterType: () => [] },
+          messages: [{ text: 'No videos' }],
+          page: {
+            header: {
+              item: () =>
+                fakeNode('PageHeader', {
+                  page_title: 'Задачи IT-собеседований',
+                }),
+            },
+          },
+        };
+
+        const mockClient = {
+          getPlaylist: async () => mockPlaylist,
+        } as unknown as Innertube;
+
+        const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+        const pages = [];
+        for await (const page of generator) {
+          pages.push(page);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].playlistTitle).toBe('Задачи IT-собеседований');
+      });
+
+      it('yields playlistTitle extracted from legacy PlaylistHeader.title', async () => {
+        const mockPlaylist = {
+          has_continuation: false,
+          getContinuation: async () => mockPlaylist,
+          videos: { filterType: () => [] },
+          messages: [{ text: 'No videos' }],
+          page: {
+            header: {
+              item: () =>
+                fakeNode('PlaylistHeader', {
+                  title: { text: 'Переглянути пізніше' },
+                }),
+            },
+          },
+        };
+
+        const mockClient = {
+          getPlaylist: async () => mockPlaylist,
+        } as unknown as Innertube;
+
+        const generator = fetchPlaylistPages(mockClient, 'WL');
+        const pages = [];
+        for await (const page of generator) {
+          pages.push(page);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].playlistTitle).toBe('Переглянути пізніше');
+      });
+
+      it('yields undefined playlistTitle when header has no recognized title', async () => {
+        const mockPlaylist = {
+          has_continuation: false,
+          getContinuation: async () => mockPlaylist,
+          videos: { filterType: () => [] },
+          messages: [{ text: 'No videos' }],
+          page: {
+            header: {
+              item: () => fakeNode('UnknownHeader', {}),
+            },
+          },
+        };
+
+        const mockClient = {
+          getPlaylist: async () => mockPlaylist,
+        } as unknown as Innertube;
+
+        const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+        const pages = [];
+        for await (const page of generator) {
+          pages.push(page);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].playlistTitle).toBeUndefined();
+      });
+
+      it('handles header extraction error gracefully without throwing', async () => {
+        const mockPlaylist = {
+          has_continuation: false,
+          getContinuation: async () => mockPlaylist,
+          videos: { filterType: () => [] },
+          messages: [{ text: 'No videos' }],
+          page: {
+            header: {
+              item: () => {
+                throw new Error('Malformed header structure');
+              },
+            },
+          },
+        };
+
+        const mockClient = {
+          getPlaylist: async () => mockPlaylist,
+        } as unknown as Innertube;
+
+        const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
+        const pages = [];
+        for await (const page of generator) {
+          pages.push(page);
+        }
+
+        expect(pages).toHaveLength(1);
+        expect(pages[0].playlistTitle).toBeUndefined();
+      });
+    });
   });
 });

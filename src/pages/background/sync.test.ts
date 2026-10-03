@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import { fetchPlaylistPages } from './playlistFetcher';
 import { buildSapisidCookie } from './innertubeClient';
-import { buildFullSyncMeta, syncWatchLaterFull } from './sync';
+import { buildFullSyncMeta, syncWatchLaterFull, syncWatchLaterQuick } from './sync';
 import * as storage from '../../shared/storage';
 import * as remoteConfig from './remoteConfig';
 import * as innertubeClient from './innertubeClient';
@@ -111,157 +111,6 @@ describe('mergeByIdAnchor', () => {
 });
 
 // ---------------------------------------------------------------------------
-// fetchPaginatedPlaylist — error handling contract
-// ---------------------------------------------------------------------------
-
-describe('fetchPlaylistPages / mapPageVideos', () => {
-  it('throws an error when the playlist shape is unrecognized', async () => {
-    const mockPlaylist = {
-      has_continuation: false,
-      getContinuation: async () => mockPlaylist,
-      someOtherKey: 'value',
-      header: {},
-    };
-
-    const mockClient = {
-      getPlaylist: async () => mockPlaylist,
-    } as unknown as Innertube;
-
-    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
-
-    await expect(async () => {
-      for await (const _ of generator) {
-        // should throw
-      }
-    }).rejects.toThrow();
-  });
-
-  function fakeNode<T extends object>(type: string, data: T) {
-    return {
-      type,
-      ...data,
-      is: (...types: { type: string }[]) => types.some((t) => t.type === type),
-    };
-  }
-
-  it('yields playlistTitle extracted from modern PageHeader.page_title', async () => {
-    const mockPlaylist = {
-      has_continuation: false,
-      getContinuation: async () => mockPlaylist,
-      videos: { filterType: () => [] },
-      messages: [{ text: 'No videos' }],
-      page: {
-        header: {
-          item: () =>
-            fakeNode('PageHeader', {
-              page_title: 'Задачи IT-собеседований',
-            }),
-        },
-      },
-    };
-
-    const mockClient = {
-      getPlaylist: async () => mockPlaylist,
-    } as unknown as Innertube;
-
-    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
-    const pages = [];
-    for await (const page of generator) {
-      pages.push(page);
-    }
-
-    expect(pages).toHaveLength(1);
-    expect(pages[0].playlistTitle).toBe('Задачи IT-собеседований');
-  });
-
-  it('yields playlistTitle extracted from legacy PlaylistHeader.title', async () => {
-    const mockPlaylist = {
-      has_continuation: false,
-      getContinuation: async () => mockPlaylist,
-      videos: { filterType: () => [] },
-      messages: [{ text: 'No videos' }],
-      page: {
-        header: {
-          item: () =>
-            fakeNode('PlaylistHeader', {
-              title: { text: 'Переглянути пізніше' },
-            }),
-        },
-      },
-    };
-
-    const mockClient = {
-      getPlaylist: async () => mockPlaylist,
-    } as unknown as Innertube;
-
-    const generator = fetchPlaylistPages(mockClient, 'WL');
-    const pages = [];
-    for await (const page of generator) {
-      pages.push(page);
-    }
-
-    expect(pages).toHaveLength(1);
-    expect(pages[0].playlistTitle).toBe('Переглянути пізніше');
-  });
-
-  it('yields undefined playlistTitle when header has no recognized title', async () => {
-    const mockPlaylist = {
-      has_continuation: false,
-      getContinuation: async () => mockPlaylist,
-      videos: { filterType: () => [] },
-      messages: [{ text: 'No videos' }],
-      page: {
-        header: {
-          item: () => fakeNode('UnknownHeader', {}),
-        },
-      },
-    };
-
-    const mockClient = {
-      getPlaylist: async () => mockPlaylist,
-    } as unknown as Innertube;
-
-    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
-    const pages = [];
-    for await (const page of generator) {
-      pages.push(page);
-    }
-
-    expect(pages).toHaveLength(1);
-    expect(pages[0].playlistTitle).toBeUndefined();
-  });
-
-  it('handles header extraction error gracefully without throwing', async () => {
-    const mockPlaylist = {
-      has_continuation: false,
-      getContinuation: async () => mockPlaylist,
-      videos: { filterType: () => [] },
-      messages: [{ text: 'No videos' }],
-      page: {
-        header: {
-          item: () => {
-            throw new Error('Malformed header structure');
-          },
-        },
-      },
-    };
-
-    const mockClient = {
-      getPlaylist: async () => mockPlaylist,
-    } as unknown as Innertube;
-
-    const generator = fetchPlaylistPages(mockClient, 'CUSTOM_ID');
-    const pages = [];
-    for await (const page of generator) {
-      pages.push(page);
-    }
-
-    expect(pages).toHaveLength(1);
-    expect(pages[0].playlistTitle).toBeUndefined();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // buildSapisidCookie
 // ---------------------------------------------------------------------------
 
@@ -352,6 +201,203 @@ describe('buildFullSyncMeta', () => {
     const result = buildFullSyncMeta(previousMeta, 30, 'WL', 'Watch Later', fixedNow, true);
 
     expect(result.isTruncated).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// syncWatchLaterQuick
+// ---------------------------------------------------------------------------
+
+describe('syncWatchLaterQuick', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (globalThis as any).chrome = {
+      cookies: {
+        get: vi.fn().mockImplementation(async ({ name }) => {
+          if (name === '__Secure-3PAPISID' || name === 'SAPISID') {
+            return { name, value: 'sapisid_cookie_val' };
+          }
+          return null;
+        }),
+        getAll: vi.fn().mockResolvedValue([]),
+      },
+    };
+    vi.mocked(storage.loadSettings).mockResolvedValue({
+      enabled: true,
+      playlistId: 'WL',
+      maxVideos: 100,
+    } as any);
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 0,
+      syncedPlaylistId: 'WL',
+      syncedPlaylistTitle: 'Watch Later',
+      lastQuickSyncTime: 100_000,
+    });
+    vi.mocked(storage.loadCachedVideos).mockResolvedValue([]);
+    vi.mocked(storage.saveSyncResult).mockResolvedValue();
+    vi.mocked(innertubeClient.createWatchLaterClient).mockResolvedValue({} as any);
+  });
+
+  describe('Happy path', () => {
+    it('collects first page, merges with old cache, updates lastQuickSyncTime, and returns counts', async () => {
+      const oldCache = [vid('anchor'), vid('tail1'), vid('tail2')];
+      vi.mocked(storage.loadCachedVideos).mockResolvedValue(oldCache);
+
+      const freshPage = [vid('fresh1'), vid('anchor')];
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        yield { videos: freshPage, pageNumber: 1, isTruncated: false, playlistTitle: 'Watch Later' };
+      });
+
+      const onProgress = vi.fn();
+      const controller = new AbortController();
+      const beforeTime = Date.now();
+
+      const result = await syncWatchLaterQuick(onProgress, { signal: controller.signal });
+
+      expect(innertubeClient.createWatchLaterClient).toHaveBeenCalledWith(
+        'SAPISID=sapisid_cookie_val',
+        { sessionIndex: 0 },
+        'WL',
+        controller.signal,
+      );
+
+      // freshCount is 2, totalCached is 4 (merged via mergeByIdAnchor)
+      expect(result).toEqual({ freshCount: 2, totalCached: 4 });
+
+      // Check saveSyncResult was called with merged cache and updated metadata
+      expect(storage.saveSyncResult).toHaveBeenCalledTimes(1);
+      const [savedVideos, savedMeta] = vi.mocked(storage.saveSyncResult).mock.calls[0];
+      expect(savedVideos).toEqual([vid('fresh1'), vid('anchor'), vid('tail1'), vid('tail2')]);
+      expect(savedMeta.cachedVideoCount).toBe(4);
+      expect(savedMeta.syncedPlaylistId).toBe('WL');
+      expect(savedMeta.syncedPlaylistTitle).toBe('Watch Later');
+      expect(savedMeta.lastQuickSyncTime).toBeGreaterThanOrEqual(beforeTime);
+
+      // Check progress reporting occurred for fetching and saving phases
+      expect(onProgress).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'quick',
+          phase: 'fetching',
+          fetched: 0,
+          total: 20,
+          page: 1,
+        }),
+      );
+      expect(onProgress).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'quick',
+          phase: 'saving',
+          fetched: 2,
+          total: 20,
+          page: 1,
+        }),
+      );
+    });
+  });
+
+  describe('Abort handling', () => {
+    it('throws when options.signal is aborted before fetch', async () => {
+      const controller = new AbortController();
+      controller.abort();
+
+      await expect(
+        syncWatchLaterQuick(undefined, { signal: controller.signal }),
+      ).rejects.toThrow('Sync aborted before fetch');
+
+      expect(innertubeClient.createWatchLaterClient).not.toHaveBeenCalled();
+      expect(storage.loadCachedVideos).not.toHaveBeenCalled();
+      expect(storage.saveSyncResult).not.toHaveBeenCalled();
+    });
+
+    it('throws when options.signal is aborted after fetch', async () => {
+      const controller = new AbortController();
+
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        yield { videos: [vid('v1')], pageNumber: 1, isTruncated: false };
+        controller.abort();
+      });
+
+      await expect(
+        syncWatchLaterQuick(undefined, { signal: controller.signal }),
+      ).rejects.toThrow('Sync aborted after fetch');
+
+      expect(storage.loadCachedVideos).not.toHaveBeenCalled();
+      expect(storage.saveSyncResult).not.toHaveBeenCalled();
+    });
+
+    it('throws when options.signal is aborted before save', async () => {
+      const controller = new AbortController();
+
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        yield { videos: [vid('v1')], pageNumber: 1, isTruncated: false };
+      });
+
+      vi.mocked(storage.loadCachedVideos).mockImplementation(async () => {
+        controller.abort();
+        return [];
+      });
+
+      await expect(
+        syncWatchLaterQuick(undefined, { signal: controller.signal }),
+      ).rejects.toThrow('Sync aborted before save');
+
+      expect(storage.saveSyncResult).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Metadata update', () => {
+    it('saves correct video count and updates syncedPlaylistTitle when new title is yielded', async () => {
+      vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+        cachedVideoCount: 5,
+        syncedPlaylistId: 'PL_CUSTOM',
+        syncedPlaylistTitle: 'Old Playlist Title',
+      });
+      vi.mocked(storage.loadCachedVideos).mockResolvedValue([vid('old1'), vid('old2')]);
+
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        yield { videos: [vid('fresh1'), vid('old1')], pageNumber: 1, playlistTitle: 'New Updated Title', isTruncated: false };
+      });
+
+      const controller = new AbortController();
+      const result = await syncWatchLaterQuick(undefined, { signal: controller.signal });
+
+      expect(result).toEqual({ freshCount: 2, totalCached: 3 });
+      expect(storage.saveSyncResult).toHaveBeenCalledWith(
+        [vid('fresh1'), vid('old1'), vid('old2')],
+        expect.objectContaining({
+          cachedVideoCount: 3,
+          syncedPlaylistTitle: 'New Updated Title',
+          syncedPlaylistId: 'PL_CUSTOM',
+        }),
+      );
+    });
+
+    it('preserves existing syncedPlaylistTitle when playlistTitle is undefined', async () => {
+      vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+        cachedVideoCount: 2,
+        syncedPlaylistId: 'WL',
+        syncedPlaylistTitle: 'Existing Title',
+      });
+      vi.mocked(storage.loadCachedVideos).mockResolvedValue([vid('anchor'), vid('tail')]);
+
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        yield { videos: [vid('anchor')], pageNumber: 1, playlistTitle: undefined, isTruncated: false };
+      });
+
+      const controller = new AbortController();
+      const result = await syncWatchLaterQuick(undefined, { signal: controller.signal });
+
+      expect(result).toEqual({ freshCount: 1, totalCached: 2 });
+      expect(storage.saveSyncResult).toHaveBeenCalledWith(
+        [vid('anchor'), vid('tail')],
+        expect.objectContaining({
+          cachedVideoCount: 2,
+          syncedPlaylistTitle: 'Existing Title',
+          syncedPlaylistId: 'WL',
+        }),
+      );
+    });
   });
 });
 

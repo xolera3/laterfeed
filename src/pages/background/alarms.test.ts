@@ -4,12 +4,14 @@ import {
   clearFullSyncRetryAlarm,
   computeInitialDelay,
   setupFullSyncAlarm,
+  setupAlarms,
   FULL_ALARM_NAME,
   FULL_SYNC_RETRY_ALARM_NAME,
   QUICK_ALARM_NAME,
   syncAlarmsOnSettingsChange,
   TRANSIENT_RETRY_DELAYS_MINUTES,
 } from './alarms';
+import { bgLogger } from './backgroundLogger';
 import * as storage from '../../shared/storage';
 
 vi.mock('../../shared/storage', () => ({
@@ -230,6 +232,167 @@ describe('setupFullSyncAlarm', () => {
     expect(alarmInfo.periodInMinutes).toBe(1440);
     // Pure scheduling function: does NOT mutate storage
     expect(storage.saveSyncMeta).not.toHaveBeenCalled();
+  });
+});
+
+describe('setupAlarms', () => {
+  const enabledSettings = {
+    enabled: true,
+    syncInterval: '30',
+    fullSyncInterval: '1440',
+    maxVideos: 500,
+    displayMode: 'first-row' as const,
+    previousDisplayMode: 'first-row' as const,
+    videoOrder: 'default' as const,
+    filterAds: false,
+    filterWatched: false,
+    filterWatchedThreshold: 80,
+    playlistId: 'WL',
+  };
+
+  let mockAlarmCreate: ReturnType<typeof vi.fn>;
+  let mockAlarmClear: ReturnType<typeof vi.fn>;
+  let mockAlarmClearAll: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAlarmCreate = vi.fn().mockResolvedValue(true);
+    mockAlarmClear = vi.fn().mockResolvedValue(true);
+    mockAlarmClearAll = vi.fn().mockResolvedValue(true);
+
+    globalThis.chrome = {
+      alarms: {
+        create: mockAlarmCreate,
+        clear: mockAlarmClear,
+        clearAll: mockAlarmClearAll,
+      },
+    } as unknown as typeof chrome;
+
+    vi.mocked(storage.loadSettings).mockResolvedValue(enabledSettings);
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 100,
+      syncedPlaylistId: 'WL',
+      lastFullSyncTime: Date.now() - 2 * 60 * 60_000, // 2 hours ago (not overdue)
+    });
+  });
+
+  it('basic call without options schedules quick sync with immediate: false and full sync', async () => {
+    await setupAlarms();
+
+    // Clears existing alarms
+    expect(mockAlarmClear).toHaveBeenCalledWith(QUICK_ALARM_NAME);
+    expect(mockAlarmClear).toHaveBeenCalledWith(FULL_ALARM_NAME);
+    expect(mockAlarmClear).toHaveBeenCalledWith(FULL_SYNC_RETRY_ALARM_NAME);
+
+    // Creates quick sync alarm with normal interval delay (immediate: false)
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      QUICK_ALARM_NAME,
+      expect.objectContaining({
+        delayInMinutes: 30,
+        periodInMinutes: 30,
+      }),
+    );
+
+    // Creates full sync alarm
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      FULL_ALARM_NAME,
+      expect.objectContaining({
+        periodInMinutes: 1440,
+      }),
+    );
+  });
+
+  it('call with { immediateQuick: true } schedules quick sync with immediate: true when fullSyncOverdue is false', async () => {
+    // 2 hours ago with 1440 min interval -> remaining 1320 min -> fullSyncOverdue is false
+    const now = Date.now();
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 100,
+      syncedPlaylistId: 'WL',
+      lastFullSyncTime: now - 2 * 60 * 60_000,
+    });
+
+    await setupAlarms({ immediateQuick: true });
+
+    // Creates quick sync alarm with 0.1 min delay (immediate: true)
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      QUICK_ALARM_NAME,
+      expect.objectContaining({
+        delayInMinutes: 0.1,
+        periodInMinutes: 30,
+      }),
+    );
+
+    // Also sets up full sync alarm
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      FULL_ALARM_NAME,
+      expect.objectContaining({
+        periodInMinutes: 1440,
+      }),
+    );
+  });
+
+  it('call with { immediateQuick: true } suppresses immediate quick sync (immediate: false) when fullSyncOverdue is true', async () => {
+    // 25 hours ago with 1440 min interval -> overdue -> initial delay clamped to MIN_FULL_SYNC_DELAY_MINUTES (1 min)
+    const now = Date.now();
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 100,
+      syncedPlaylistId: 'WL',
+      lastFullSyncTime: now - 25 * 60 * 60_000,
+    });
+
+    await setupAlarms({ immediateQuick: true });
+
+    // Immediate quick sync should be suppressed: delayInMinutes should be 30 (not 0.1)
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      QUICK_ALARM_NAME,
+      expect.objectContaining({
+        delayInMinutes: 30,
+        periodInMinutes: 30,
+      }),
+    );
+
+    // Full sync alarm should be scheduled with 1 min delay (due to being overdue)
+    expect(mockAlarmCreate).toHaveBeenCalledWith(
+      FULL_ALARM_NAME,
+      expect.objectContaining({
+        delayInMinutes: 1,
+        periodInMinutes: 1440,
+      }),
+    );
+
+    // Logs info explaining that immediate quick sync was skipped
+    expect(bgLogger.info).toHaveBeenCalledWith(
+      'Alarms',
+      'Skipped immediate quick sync — full sync is overdue and will fire shortly.',
+    );
+  });
+
+  it('handles error in loadSettings gracefully without crashing and logs error', async () => {
+    const error = new Error('Database read failure');
+    vi.mocked(storage.loadSettings).mockRejectedValueOnce(error);
+
+    await expect(setupAlarms()).resolves.toBeUndefined();
+
+    expect(bgLogger.error).toHaveBeenCalledWith('Alarms', 'setupAlarms failed', error);
+  });
+
+  it('handles error in chrome.alarms gracefully without crashing and logs error', async () => {
+    const error = new Error('Alarms internal error');
+    vi.mocked(storage.loadSyncMeta).mockRejectedValueOnce(error);
+
+    await expect(setupAlarms()).resolves.toBeUndefined();
+
+    expect(bgLogger.error).toHaveBeenCalledWith('Alarms', 'setupAlarms failed', error);
+  });
+
+  it('clears all alarms when extension is disabled', async () => {
+    vi.mocked(storage.loadSettings).mockResolvedValue({ ...enabledSettings, enabled: false });
+
+    await setupAlarms();
+
+    expect(mockAlarmClearAll).toHaveBeenCalledTimes(1);
+    expect(mockAlarmCreate).not.toHaveBeenCalled();
+    expect(bgLogger.info).toHaveBeenCalledWith('Alarms', 'Extension is disabled, sync alarms cleared.');
   });
 });
 
