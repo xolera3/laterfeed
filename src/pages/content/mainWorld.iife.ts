@@ -213,18 +213,25 @@ function hookPageDataFetched(ytdApp: YtdAppElement): void {
 
     // Fast path: non-active pages or bridge data already available — zero delay.
     if (!isActivePage(currentPage) || bridgeData) {
-      applyFeedModification(detail);
+      try {
+        applyFeedModification(detail);
+      } catch (err) {
+        logger.error('Tier 2 fast path modification error:', err);
+      }
       return original.call(this, evt, detail);
     }
 
     // Cold-load deferral: hold the call until bridgeData arrives or timeout expires.
-    deferUntilBridgeData()
-      .then(() => {
-        applyFeedModification(detail);
-        original.call(this, evt, detail);
-      })
+    void deferUntilBridgeData()
       .catch((err) => {
         logger.error('Deferral gate encountered an error:', err);
+      })
+      .then(() => {
+        try {
+          applyFeedModification(detail);
+        } catch (err) {
+          logger.error('Tier 2 deferred modification error:', err);
+        }
         original.call(this, evt, detail);
       });
   };
@@ -275,20 +282,24 @@ function deferUntilBridgeData(): Promise<void> {
 
 
 function handleWatchLaterRemovalAction(evt: YtActionEvent): void {
-  const targetId = bridgeData?.settings?.playlistId;
-  if (!targetId) return;
+  try {
+    const targetId = bridgeData?.settings?.playlistId;
+    if (!targetId) return;
 
-  const endpoint = evt?.detail?.args?.[0]?.openPopupAction?.popup?.notificationActionRenderer?.actionButton?.buttonRenderer?.command?.playlistEditEndpoint;
-  if (endpoint?.playlistId !== targetId) return;
+    const endpoint = evt?.detail?.args?.[0]?.openPopupAction?.popup?.notificationActionRenderer?.actionButton?.buttonRenderer?.command?.playlistEditEndpoint;
+    if (endpoint?.playlistId !== targetId) return;
 
-  const removedId = endpoint.actions?.[0]?.addedVideoId;
-  if (typeof removedId === 'string' && removedId) {
-    if (bridgeData?.videos) {
-      bridgeData.videos = bridgeData.videos.filter((v) => v.id !== removedId);
+    const removedId = endpoint.actions?.[0]?.addedVideoId;
+    if (typeof removedId === 'string' && removedId) {
+      if (bridgeData?.videos) {
+        bridgeData.videos = bridgeData.videos.filter((v) => v.id !== removedId);
+      }
+      sessionManager.removeVideo(removedId);
+      emit(REMOVE_CACHED_VIDEO_EVENT, { videoId: removedId });
+      logger.debug(`[MainWorld] Removed video ${removedId} from cache.`);
     }
-    sessionManager.removeVideo(removedId);
-    emit(REMOVE_CACHED_VIDEO_EVENT, { videoId: removedId });
-    logger.debug(`[MainWorld] Removed video ${removedId} from cache.`);
+  } catch (err) {
+    logger.error('Failed to handle Watch Later removal action:', err);
   }
 }
 
@@ -298,32 +309,36 @@ function hookContinuationActions(ytdApp: YtdAppElement): void {
   if (!original) return; // todo
 
   const hooked = function (this: YtdAppElement, evt: YtActionEvent) {
-    const actionName = evt?.detail?.actionName;
+    try {
+      const actionName = evt?.detail?.actionName;
 
-    if (actionName === 'yt-open-popup-action') {
-      handleWatchLaterRemovalAction(evt);
-    }
-
-    // We intercept both 'append' (standard scroll) and 'reload' (e.g., filter chips) continuations.
-    const isContinuationAction = actionName === 'yt-append-continuation-items-action' || actionName === 'yt-reload-continuation-items-command';
-    if (isContinuationAction && isActivePage(currentPage)) {
-      // Any reload continuation on Home is a topic chip selection (clicking "All" triggers onYtPageDataFetched instead).
-      if (actionName === 'yt-reload-continuation-items-command') {
-        sessionManager.setNativeChipActive(true);
+      if (actionName === 'yt-open-popup-action') {
+        handleWatchLaterRemovalAction(evt);
       }
 
-      logger.debug('hookContinuationActions event:', evt);
-      const action = evt.detail?.args?.[0];
-      if (populateSyntheticFullFeedContinuation(action, getModifyContext())) {
-        return original.call(this, evt);
-      }
+      // We intercept both 'append' (standard scroll) and 'reload' (e.g., filter chips) continuations.
+      const isContinuationAction = actionName === 'yt-append-continuation-items-action' || actionName === 'yt-reload-continuation-items-command';
+      if (isContinuationAction && isActivePage(currentPage)) {
+        // Any reload continuation on Home is a topic chip selection (clicking "All" triggers onYtPageDataFetched instead).
+        if (actionName === 'yt-reload-continuation-items-command') {
+          sessionManager.setNativeChipActive(true);
+        }
 
-      const continuationItems =
-        action?.appendContinuationItemsAction?.continuationItems ??
-        action?.reloadContinuationItemsCommand?.continuationItems;
-      if (continuationItems && Array.isArray(continuationItems)) {
-        modifyFeedItemsFromContinuation(action, getModifyContext());
+        logger.debug('hookContinuationActions event:', evt);
+        const action = evt.detail?.args?.[0];
+        if (populateSyntheticFullFeedContinuation(action, getModifyContext())) {
+          return original.call(this, evt);
+        }
+
+        const continuationItems =
+          action?.appendContinuationItemsAction?.continuationItems ??
+          action?.reloadContinuationItemsCommand?.continuationItems;
+        if (continuationItems && Array.isArray(continuationItems)) {
+          modifyFeedItemsFromContinuation(action, getModifyContext());
+        }
       }
+    } catch (err) {
+      logger.error('Tier 3 action handling error, falling back to original action:', err);
     }
 
     return original.call(this, evt);

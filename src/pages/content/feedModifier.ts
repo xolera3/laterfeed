@@ -98,91 +98,124 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 }
 
 export function modifyFeedItemsFromContinuation(action: unknown, context: ModifyContext): void {
-  const payload = getContinuationPayload(action);
-  if (!payload?.continuationItems || !Array.isArray(payload.continuationItems)) return;
-  if (!isActiveFeedContinuationTarget(payload.targetId, context)) return;
+  try {
+    if (!isCacheOwnerValid(context)) {
+      return;
+    }
 
-  const items = payload.continuationItems;
-  const feedItems = items as YtFeedItem[];
-  if (!feedItems[0]) return;
+    const payload = getContinuationPayload(action);
+    if (!payload?.continuationItems || !Array.isArray(payload.continuationItems)) return;
+    if (!isActiveFeedContinuationTarget(payload.targetId, context)) return;
 
-  const hasFeedContent = extractFeedItems({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: feedItems } }] });
-  if (!hasFeedContent) return;
+    const items = payload.continuationItems;
+    const feedItems = items as YtFeedItem[];
+    if (!feedItems[0]) return;
 
-  // Let native continuations pass through untouched when browsing a topic chip.
-  if (context.feedSession.isNativeChipActive) {
-    return;
+    if (context.feedSession.patchedResponses.has(feedItems)) {
+      return;
+    }
+
+    const hasFeedContent = extractFeedItems({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: feedItems } }] });
+    if (!hasFeedContent) return;
+
+    // Let native continuations pass through untouched when browsing a topic chip.
+    if (context.feedSession.isNativeChipActive) {
+      return;
+    }
+
+    const modified = modifyFeedItems(feedItems, null, 'onYtAction (continuation)', context, true);
+    if (modified) {
+      context.feedSession.patchedResponses.add(feedItems);
+    }
+  } catch (error) {
+    logger.error('Continuation modification failed, leaving feed items as-is:', error);
   }
-
-  modifyFeedItems(feedItems, null, 'onYtAction (continuation)', context, true);
 }
 
 export function populateSyntheticFullFeedContinuation(action: unknown, context: ModifyContext): boolean {
-  const payload = getAppendContinuationPayload(action);
-  if (!payload?.ytwlSyntheticFullFeed) return false;
+  try {
+    const payload = getAppendContinuationPayload(action);
+    if (!payload?.ytwlSyntheticFullFeed) return false;
 
-  payload.continuationItems = [];
+    if (context.feedSession.isNativeChipActive) {
+      payload.continuationItems = [];
+      return true;
+    }
 
-  if (context.feedSession.isNativeChipActive) {
-    return true;
-  }
+    if (!isCacheOwnerValid(context)) {
+      payload.continuationItems = [];
+      return true;
+    }
 
-  if (!isCacheOwnerValid(context)) {
-    return false;
-  }
+    if (!context.bridgeData || !isActivePage(context.currentPage)) {
+      logger.log('Full-feed continuation ended: page is no longer active. Reload the page to resume.');
+      payload.continuationItems = [];
+      return true;
+    }
+    const { settings } = context.bridgeData;
+    if (!settings.enabled || !isFullFeedMode(settings.displayMode)) {
+      logger.log('Full-feed continuation ended: extension disabled or display mode changed mid-session. Reload the page to restore the full feed.');
+      payload.continuationItems = [];
+      return true;
+    }
 
-  if (!context.bridgeData || !isActivePage(context.currentPage)) {
-    logger.log('Full-feed continuation ended: page is no longer active. Reload the page to resume.');
-    return true;
-  }
-  const { settings } = context.bridgeData;
-  if (!settings.enabled || !isFullFeedMode(settings.displayMode)) {
-    logger.log('Full-feed continuation ended: extension disabled or display mode changed mid-session. Reload the page to restore the full feed.');
-    return true;
-  }
+    if (!isActiveFeedContinuationTarget(payload.targetId, context)) {
+      logger.log('Full-feed continuation ignored: belongs to a stale grid instance (page likely navigated since it was scheduled).');
+      payload.continuationItems = [];
+      return true;
+    }
 
-  if (!isActiveFeedContinuationTarget(payload.targetId, context)) {
-    logger.log('Full-feed continuation ignored: belongs to a stale grid instance (page likely navigated since it was scheduled).');
-    return true;
-  }
+    const videos = getInjectableVideos(context.bridgeData);
+    if (videos.length === 0) {
+      payload.continuationItems = [];
+      return true;
+    }
 
-  const videos = getInjectableVideos(context.bridgeData);
-  if (videos.length === 0) return true;
+    if (context.feedSession.fullFeedVideos.length === 0) {
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
+      resetFullFeedState(context, orderedVideos, {
+        targetId: payload.targetId ?? context.feedSession.targetId,
+        themedPalette: context.feedSession.fullFeedThemedPalette,
+        menuLabels: context.feedSession.fullFeedMenuLabels,
+      });
+    }
 
-  if (context.feedSession.fullFeedVideos.length === 0) {
-    const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
-    resetFullFeedState(context, orderedVideos, {
-      targetId: payload.targetId ?? context.feedSession.targetId,
+    if (context.feedSession.fullFeedOffset >= context.feedSession.fullFeedVideos.length) {
+      logger.log('Full-feed exhausted: all cached Watch Later videos shown. New syncs or setting changes won\'t appear until the page is reloaded.');
+      payload.continuationItems = [];
+      return true;
+    }
+
+    const targetId = payload.targetId ?? context.feedSession.targetId;
+    if (!targetId) {
+      logger.warn('Synthetic full-feed continuation skipped: missing rich grid targetId.');
+      payload.continuationItems = [];
+      return true;
+    }
+
+    const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
+    const playlistId = settings.playlistId;
+    const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
+      targetId,
+      continuationMode: 'finite',
       themedPalette: context.feedSession.fullFeedThemedPalette,
       menuLabels: context.feedSession.fullFeedMenuLabels,
+      playlistId,
     });
-  }
 
-  if (context.feedSession.fullFeedOffset >= context.feedSession.fullFeedVideos.length) {
-    logger.log('Full-feed exhausted: all cached Watch Later videos shown. New syncs or setting changes won\'t appear until the page is reloaded.');
+    payload.targetId = targetId;
+    payload.continuationItems = page.items;
+    context.feedSession.advanceOffset(page.nextOffset);
     return true;
+  } catch (error) {
+    logger.error('Synthetic full-feed continuation failed, degrading gracefully:', error);
+    const payload = getAppendContinuationPayload(action);
+    if (payload?.ytwlSyntheticFullFeed) {
+      payload.continuationItems = [];
+      return true;
+    }
+    return false;
   }
-
-  const targetId = payload.targetId ?? context.feedSession.targetId;
-  if (!targetId) {
-    logger.warn('Synthetic full-feed continuation skipped: missing rich grid targetId.');
-    return true;
-  }
-
-  const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
-  const playlistId = settings.playlistId;
-  const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
-    targetId,
-    continuationMode: 'finite',
-    themedPalette: context.feedSession.fullFeedThemedPalette,
-    menuLabels: context.feedSession.fullFeedMenuLabels,
-    playlistId,
-  });
-
-  payload.targetId = targetId;
-  payload.continuationItems = page.items;
-  context.feedSession.advanceOffset(page.nextOffset);
-  return true;
 }
 
 function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, context: ModifyContext, isContinuation: boolean): boolean {
@@ -194,7 +227,11 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
   let modified = false;
 
   if (settings.filterAds) {
-    modified = applyAdFiltering(feedItems, label);
+    try {
+      modified = applyAdFiltering(feedItems, label);
+    } catch (error) {
+      logger.error(`Ad filtering failed in ${label}:`, error);
+    }
   }
 
   const videosToInject = getInjectableVideos(context.bridgeData);
@@ -339,7 +376,12 @@ function isCacheOwnerValid(context: ModifyContext): boolean {
 
   const { cacheOwnerSessionIndex, cacheOwnerDelegatedSessionId } = context.bridgeData;
 
-  if (currentSession.sessionIndex !== cacheOwnerSessionIndex || currentSession.delegatedSessionId !== cacheOwnerDelegatedSessionId) {
+  const currentSessionIndex = currentSession.sessionIndex ?? null;
+  const ownerSessionIndex = cacheOwnerSessionIndex ?? null;
+  const currentDelegatedId = currentSession.delegatedSessionId ?? null;
+  const ownerDelegatedId = cacheOwnerDelegatedSessionId ?? null;
+
+  if (currentSessionIndex !== ownerSessionIndex || currentDelegatedId !== ownerDelegatedId) {
     logger.log('Feed modification blocked: bridge cache belongs to a different YouTube account.', {
       cacheOwner: { index: cacheOwnerSessionIndex, delegated: cacheOwnerDelegatedSessionId },
       currentSession: { index: currentSession.sessionIndex, delegated: currentSession.delegatedSessionId }

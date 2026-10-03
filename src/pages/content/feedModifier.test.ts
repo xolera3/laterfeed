@@ -368,3 +368,130 @@ describe('Privacy by Design (Error Logging)', () => {
     errorSpy.mockRestore();
   });
 });
+
+describe('Tier 3 Continuation Security & Resilience', () => {
+  it('blocks modifyFeedItemsFromContinuation when cache owner session does not match active session', () => {
+    // Active session in window.ytcfg is '1', but bridge data cache belongs to '0'
+    (window as any).ytcfg = {
+      get: (key: string) => (key === 'SESSION_INDEX' ? '1' : undefined),
+    };
+
+    const context = {
+      bridgeData: makeBridgeData('mixed', 10),
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+    };
+
+    // First initialize activeFeedTarget so continuation target matches
+    sessionManager.targetId = 'rich-grid-target';
+
+    const scrollItems = makeNativeItems(8);
+    const appendAction = {
+      appendContinuationItemsAction: {
+        targetId: 'rich-grid-target',
+        continuationItems: scrollItems,
+      },
+    };
+
+    modifyFeedItemsFromContinuation(appendAction, context);
+
+    // No Watch Later videos should be injected into the foreign account's continuation
+    expect(getWatchLaterIds(scrollItems)).toHaveLength(0);
+  });
+
+  it('prevents double-injection in modifyFeedItemsFromContinuation via patchedResponses', () => {
+    const context = {
+      bridgeData: makeBridgeData('mixed', 10),
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+    };
+
+    sessionManager.targetId = 'rich-grid-target';
+
+    const scrollItems = makeNativeItems(8);
+    const appendAction = {
+      appendContinuationItemsAction: {
+        targetId: 'rich-grid-target',
+        continuationItems: scrollItems,
+      },
+    };
+
+    modifyFeedItemsFromContinuation(appendAction, context);
+    const firstInjectCount = getWatchLaterIds(scrollItems).length;
+    expect(firstInjectCount).toBeGreaterThan(0);
+    expect(context.feedSession.patchedResponses.has(scrollItems)).toBe(true);
+
+    const lengthBeforeSecondCall = scrollItems.length;
+    // Replay the same continuation action
+    modifyFeedItemsFromContinuation(appendAction, context);
+    // Should be untouched (no additional items injected)
+    expect(scrollItems.length).toBe(lengthBeforeSecondCall);
+    expect(getWatchLaterIds(scrollItems).length).toBe(firstInjectCount);
+  });
+
+  it('modifyFeedItemsFromContinuation degrades gracefully and does not throw on unexpected errors', () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    const context = {
+      get bridgeData(): any {
+        return {
+          get settings(): any {
+            throw new Error('Unexpected settings explosion');
+          },
+          cacheOwnerSessionIndex: 0,
+        };
+      },
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+    };
+
+    sessionManager.targetId = 'rich-grid-target';
+
+    const scrollItems = makeNativeItems(4);
+    const appendAction = {
+      appendContinuationItemsAction: {
+        targetId: 'rich-grid-target',
+        continuationItems: scrollItems,
+      },
+    };
+
+    expect(() => modifyFeedItemsFromContinuation(appendAction, context)).not.toThrow();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('populateSyntheticFullFeedContinuation degrades gracefully without throwing on error', () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    const context = {
+      get bridgeData(): any {
+        return {
+          get settings(): any {
+            throw new Error('Boom in synthetic settings');
+          },
+          cacheOwnerSessionIndex: 0,
+        };
+      },
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+    };
+
+    const action = {
+      appendContinuationItemsAction: {
+        targetId: 'rich-grid-target',
+        continuationItems: [{}],
+        ytwlSyntheticFullFeed: true,
+      },
+    };
+
+    let result = false;
+    expect(() => {
+      result = populateSyntheticFullFeedContinuation(action, context);
+    }).not.toThrow();
+
+    expect(result).toBe(true);
+    expect(action.appendContinuationItemsAction.continuationItems).toEqual([]);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+});
