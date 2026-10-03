@@ -121,7 +121,7 @@ describe('SettingsStore', () => {
     };
 
     store.setupStorageListeners();
-    expect(localChangeListener).toBeDefined();
+    expect(typeof localChangeListener).toBe('function');
 
     // Transition to anonymous (null)
     localChangeListener!({ sessionIndex: { oldValue: undefined, newValue: null } });

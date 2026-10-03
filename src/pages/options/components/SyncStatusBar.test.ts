@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom/vitest';
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import SyncStatusBar from './SyncStatusBar.svelte';
@@ -13,9 +14,9 @@ describe('SyncStatusBar', () => {
 
     render(SyncStatusBar, { store: mockStore });
     
-    expect(screen.getByText('42')).toBeDefined();
-    expect(screen.getByText(/videos cached/i)).toBeDefined();
-    expect(screen.getByText(/1m ago/i)).toBeDefined();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText(/videos cached/i)).toBeInTheDocument();
+    expect(screen.getByText(/1m ago/i)).toBeInTheDocument();
   });
 
   it('renders syncing state with correct classes', () => {
@@ -28,12 +29,13 @@ describe('SyncStatusBar', () => {
 
     const { container } = render(SyncStatusBar, { store: mockStore });
     
-    expect(screen.getByText('Syncing YouTube playlist…')).toBeDefined();
-    expect(screen.getByText('Quick sync')).toBeDefined();
+    expect(screen.getByText('Syncing YouTube playlist…')).toBeInTheDocument();
+    expect(screen.getByText('Quick sync')).toBeInTheDocument();
     
     const dot = container.querySelector('.status-dot');
-    expect(dot?.classList.contains('warning')).toBe(true);
-    expect(dot?.classList.contains('spinning')).toBe(true);
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveClass('warning');
+    expect(dot).toHaveClass('spinning');
   });
 
   it('renders playlist changed state with warning dot and action hint', () => {
@@ -45,12 +47,13 @@ describe('SyncStatusBar', () => {
 
     const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
 
-    expect(screen.getByText('Playlist changed')).toBeDefined();
-    expect(screen.getByText('Run Full Sync to load videos')).toBeDefined();
+    expect(screen.getByText('Playlist changed')).toBeInTheDocument();
+    expect(screen.getByText('Run Full Sync to load videos')).toBeInTheDocument();
 
     const dot = container.querySelector('.status-dot');
-    expect(dot?.classList.contains('warning')).toBe(true);
-    expect(dot?.classList.contains('spinning')).toBe(false);
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveClass('warning');
+    expect(dot).not.toHaveClass('spinning');
   });
 
   it('syncing state takes precedence over isPlaylistChanged: true', () => {
@@ -64,13 +67,14 @@ describe('SyncStatusBar', () => {
 
     const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
 
-    expect(screen.getByText('Syncing…')).toBeDefined();
-    expect(screen.getByText('Full sync')).toBeDefined();
-    expect(screen.queryByText('Playlist changed')).toBeNull();
+    expect(screen.getByText('Syncing…')).toBeInTheDocument();
+    expect(screen.getByText('Full sync')).toBeInTheDocument();
+    expect(screen.queryByText('Playlist changed')).not.toBeInTheDocument();
 
     const dot = container.querySelector('.status-dot');
-    expect(dot?.classList.contains('warning')).toBe(true);
-    expect(dot?.classList.contains('spinning')).toBe(true);
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveClass('warning');
+    expect(dot).toHaveClass('spinning');
   });
 
   it('error state takes precedence over isPlaylistChanged: true', () => {
@@ -84,12 +88,13 @@ describe('SyncStatusBar', () => {
 
     const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
 
-    expect(screen.getByText('Sync failed')).toBeDefined();
-    expect(screen.getByText('Network error')).toBeDefined();
-    expect(screen.queryByText('Playlist changed')).toBeNull();
+    expect(screen.getByText('Sync failed')).toBeInTheDocument();
+    expect(screen.getByText('Network error')).toBeInTheDocument();
+    expect(screen.queryByText('Playlist changed')).not.toBeInTheDocument();
 
     const dot = container.querySelector('.status-dot');
-    expect(dot?.classList.contains('error')).toBe(true);
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveClass('error');
   });
 
   it('renders truncated sync state with warning dot and partial sync text', () => {
@@ -105,17 +110,19 @@ describe('SyncStatusBar', () => {
 
     const { container } = render(SyncStatusBar, { store: mockStore });
 
-    expect(screen.getByText('Partial sync')).toBeDefined();
-    expect(screen.getByText('(YouTube limited)')).toBeDefined();
-    expect(screen.getByText('150')).toBeDefined();
-    expect(screen.getByText(/videos preserved/i)).toBeDefined();
+    expect(screen.getByText('Partial sync')).toBeInTheDocument();
+    expect(screen.getByText('(YouTube limited)')).toBeInTheDocument();
+    expect(screen.getByText('150')).toBeInTheDocument();
+    expect(screen.getByText(/videos preserved/i)).toBeInTheDocument();
 
     const dot = container.querySelector('.status-dot');
-    expect(dot?.classList.contains('warning')).toBe(true);
-    expect(dot?.classList.contains('spinning')).toBe(false);
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveClass('warning');
+    expect(dot).not.toHaveClass('spinning');
 
     const primaryRow = container.querySelector('.sync-primary-row');
-    expect(primaryRow?.getAttribute('title')).toContain('YouTube stopped pagination early');
+    expect(primaryRow).toBeInTheDocument();
+    expect(primaryRow).toHaveAttribute('title', expect.stringContaining('YouTube stopped pagination early'));
   });
 
   it('isPlaylistChanged takes precedence over isTruncated: true', () => {
@@ -131,11 +138,12 @@ describe('SyncStatusBar', () => {
 
     const { container } = render(SyncStatusBar, { store: mockStore, isPlaylistChanged: true });
 
-    expect(screen.getByText('Playlist changed')).toBeDefined();
-    expect(screen.queryByText('Partial sync')).toBeNull();
+    expect(screen.getByText('Playlist changed')).toBeInTheDocument();
+    expect(screen.queryByText('Partial sync')).not.toBeInTheDocument();
 
     const dot = container.querySelector('.status-dot');
-    expect(dot?.classList.contains('warning')).toBe(true);
-    expect(dot?.classList.contains('spinning')).toBe(false);
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveClass('warning');
+    expect(dot).not.toHaveClass('spinning');
   });
 });

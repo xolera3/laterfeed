@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import SyncSection from './SyncSection.svelte';
@@ -59,23 +60,24 @@ describe('SyncSection', () => {
     const store = createMockStore();
     render(SyncSection, { store });
 
-    expect(screen.getByText('Watch Later')).toBeDefined();
-    expect(screen.getByText('|')).toBeDefined();
-    expect(screen.getByText('WL')).toBeDefined();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Watch Later')).toBeInTheDocument();
+    expect(screen.getByText('|')).toBeInTheDocument();
+    expect(screen.getByText('WL')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
-    expect(link.href).toBe('https://www.youtube.com/playlist?list=WL');
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=WL');
 
     const editBtn = screen.getByTitle('Edit playlist') as HTMLButtonElement;
-    expect(editBtn).toBeDefined();
+    expect(editBtn).toBeInTheDocument();
 
     const quickSyncBtn = screen.getByRole('button', { name: /quick sync/i }) as HTMLButtonElement;
-    expect(quickSyncBtn.disabled).toBe(false);
+    expect(quickSyncBtn).toBeEnabled();
 
     const fullSyncBtn = screen.getByRole('button', { name: /full sync/i }) as HTMLButtonElement;
-    expect(fullSyncBtn.classList.contains('btn-primary')).toBe(false);
-    expect(fullSyncBtn.classList.contains('btn-secondary')).toBe(true);
+    expect(fullSyncBtn).not.toHaveClass('btn-primary');
+    expect(fullSyncBtn).toHaveClass('btn-secondary');
   });
 
   it('renders custom playlist when synced', () => {
@@ -90,16 +92,17 @@ describe('SyncSection', () => {
     });
     render(SyncSection, { store });
 
-    expect(screen.getByText('Custom Playlist')).toBeDefined();
-    expect(screen.getByText('|')).toBeDefined();
-    expect(screen.getByText('PL4_custom_123')).toBeDefined();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Custom Playlist')).toBeInTheDocument();
+    expect(screen.getByText('|')).toBeInTheDocument();
+    expect(screen.getByText('PL4_custom_123')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
-    expect(link.href).toBe('https://www.youtube.com/playlist?list=PL4_custom_123');
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=PL4_custom_123');
 
     const quickSyncBtn = screen.getByRole('button', { name: /quick sync/i }) as HTMLButtonElement;
-    expect(quickSyncBtn.disabled).toBe(false);
+    expect(quickSyncBtn).toBeEnabled();
   });
 
   it('renders syncedPlaylistTitle in the prefix label when available', () => {
@@ -115,11 +118,11 @@ describe('SyncSection', () => {
     });
     render(SyncSection, { store });
 
-    expect(screen.getByText('Synthwave Mix')).toBeDefined();
-    expect(screen.getByText('|')).toBeDefined();
-    expect(screen.getByText('PL4_custom_123')).toBeDefined();
     const prefix = screen.getByText('Synthwave Mix');
-    expect(prefix.getAttribute('title')).toBe('Synthwave Mix');
+    expect(prefix).toBeInTheDocument();
+    expect(prefix).toHaveAttribute('title', 'Synthwave Mix');
+    expect(screen.getByText('|')).toBeInTheDocument();
+    expect(screen.getByText('PL4_custom_123')).toBeInTheDocument();
   });
 
   it('enters edit mode, allows cancelling with Escape, and leaves settings unchanged', async () => {
@@ -131,17 +134,18 @@ describe('SyncSection', () => {
     render(SyncSection, { store });
 
     const editBtn = screen.getByTitle('Edit playlist');
+    expect(editBtn).toBeInTheDocument();
     await fireEvent.click(editBtn);
 
     const input = screen.getByRole('textbox') as HTMLInputElement;
-    expect(input).toBeDefined();
-    expect(input.placeholder).toBe(DEFAULT_PLAYLIST_ID);
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveAttribute('placeholder', DEFAULT_PLAYLIST_ID);
 
     await fireEvent.input(input, { target: { value: 'PL_temporary_test' } });
     await fireEvent.keyDown(input, { key: 'Escape' });
 
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getByText('Watch Later')).toBeDefined();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByText('Watch Later')).toBeInTheDocument();
     expect(store.updateSetting).not.toHaveBeenCalled();
   });
 
@@ -158,31 +162,34 @@ describe('SyncSection', () => {
     render(SyncSection, { store });
 
     const editBtn = screen.getByTitle('Edit playlist');
+    expect(editBtn).toBeInTheDocument();
     await fireEvent.click(editBtn);
 
     const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input).toBeInTheDocument();
     await fireEvent.input(input, { target: { value: 'PL_new_list' } });
     await fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PL_new_list');
     expect(store.save).toHaveBeenCalled();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
     // Status bar shows playlist changed
-    expect(screen.getByText('Playlist changed')).toBeDefined();
-    expect(screen.getByText('Run Full Sync to load videos')).toBeDefined();
+    expect(screen.getByText('Playlist changed')).toBeInTheDocument();
+    expect(screen.getByText('Run Full Sync to load videos')).toBeInTheDocument();
 
     // Quick sync is disabled
     const quickSyncBtn = screen.getByRole('button', { name: /quick sync/i }) as HTMLButtonElement;
-    expect(quickSyncBtn.disabled).toBe(true);
+    expect(quickSyncBtn).toBeDisabled();
 
     // Full sync switches to btn-primary
     const fullSyncBtn = screen.getByRole('button', { name: /full sync/i }) as HTMLButtonElement;
-    expect(fullSyncBtn.classList.contains('btn-primary')).toBe(true);
+    expect(fullSyncBtn).toHaveClass('btn-primary');
 
     // External link points to the new playlist
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
-    expect(link.href).toBe('https://www.youtube.com/playlist?list=PL_new_list');
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=PL_new_list');
   });
 
   it('saves changes automatically on blur', async () => {
@@ -190,15 +197,17 @@ describe('SyncSection', () => {
     render(SyncSection, { store });
 
     const card = screen.getByRole('button', { name: /watch later/i });
+    expect(card).toBeInTheDocument();
     await fireEvent.click(card);
 
     const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input).toBeInTheDocument();
     await fireEvent.input(input, { target: { value: 'PL_blur_saved' } });
     await fireEvent.blur(input);
 
     expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PL_blur_saved');
     expect(store.save).toHaveBeenCalled();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('correctly handles pasting a full YouTube URL in edit mode', async () => {
@@ -206,9 +215,11 @@ describe('SyncSection', () => {
     render(SyncSection, { store });
 
     const editBtn = screen.getByTitle('Edit playlist');
+    expect(editBtn).toBeInTheDocument();
     await fireEvent.click(editBtn);
 
     const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input).toBeInTheDocument();
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(pasteEvent, 'clipboardData', {
       value: {
@@ -224,6 +235,7 @@ describe('SyncSection', () => {
     expect(store.save).toHaveBeenCalled();
 
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
-    expect(link.href).toBe('https://www.youtube.com/playlist?list=PLpasted_id_999');
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=PLpasted_id_999');
   });
 });

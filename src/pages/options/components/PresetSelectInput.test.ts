@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom/vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import PresetSelectInput from './PresetSelectInput.svelte';
@@ -27,14 +28,16 @@ describe('PresetSelectInput', () => {
       onchange,
     });
 
-    expect(screen.getByLabelText('Sync Frequency')).toBeDefined();
-    expect(screen.getByText('How often to sync')).toBeDefined();
+    expect(screen.getByLabelText('Sync Frequency')).toBeInTheDocument();
+    expect(screen.getByText('How often to sync')).toBeInTheDocument();
 
     const select = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
     expect(select.value).toBe('30');
 
     const customWrapper = container.querySelector('#test-sync-custom-wrapper');
-    expect(customWrapper?.classList.contains('hidden')).toBe(true);
+    expect(customWrapper).toBeInTheDocument();
+    expect(customWrapper).toHaveClass('hidden');
   });
 
   it('shows custom input when initial value is not in presets', () => {
@@ -50,12 +53,15 @@ describe('PresetSelectInput', () => {
     });
 
     const select = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
     expect(select.value).toBe('custom');
 
     const customWrapper = container.querySelector('#test-sync-custom-wrapper');
-    expect(customWrapper?.classList.contains('hidden')).toBe(false);
+    expect(customWrapper).toBeInTheDocument();
+    expect(customWrapper).not.toHaveClass('hidden');
 
     const input = screen.getByLabelText('Custom Sync Frequency') as HTMLInputElement;
+    expect(input).toBeInTheDocument();
     expect(input.value).toBe('25');
   });
 
@@ -71,6 +77,7 @@ describe('PresetSelectInput', () => {
     });
 
     const select = screen.getByRole('combobox');
+    expect(select).toBeInTheDocument();
     await fireEvent.change(select, { target: { value: '60' } });
 
     expect(onchange).toHaveBeenCalledWith('60');
@@ -88,10 +95,12 @@ describe('PresetSelectInput', () => {
     });
 
     const select = screen.getByRole('combobox');
+    expect(select).toBeInTheDocument();
     await fireEvent.change(select, { target: { value: 'custom' } });
 
     const customWrapper = container.querySelector('#test-sync-custom-wrapper');
-    expect(customWrapper?.classList.contains('hidden')).toBe(false);
+    expect(customWrapper).toBeInTheDocument();
+    expect(customWrapper).not.toHaveClass('hidden');
   });
 
   it('calls clampCustom and onchange when custom input value is committed', async () => {
@@ -109,6 +118,7 @@ describe('PresetSelectInput', () => {
     });
 
     const input = screen.getByLabelText('Custom Sync Frequency');
+    expect(input).toBeInTheDocument();
     await fireEvent.change(input, { target: { value: '45' } });
 
     expect(clampCustom).toHaveBeenCalledWith('45');
@@ -127,8 +137,9 @@ describe('PresetSelectInput', () => {
     });
 
     const select = screen.getByRole('combobox');
+    expect(select).toBeInTheDocument();
     expect(select.querySelectorAll('option')).toHaveLength(FULL_SYNC_INTERVAL_PRESETS.length); // No "Custom…" option
-    expect(container.querySelector('.custom-interval-wrapper')).toBeNull();
+    expect(container.querySelector('.custom-interval-wrapper')).not.toBeInTheDocument();
   });
 
   it('works with real SYNC_INTERVAL_PRESETS and numeric MAX_VIDEOS_PRESETS', () => {
@@ -141,7 +152,7 @@ describe('PresetSelectInput', () => {
       allowCustom: true,
       onchange: onSyncChange,
     });
-    expect(screen.getByLabelText('Sync Interval')).toBeDefined();
+    expect(screen.getByLabelText('Sync Interval')).toBeInTheDocument();
 
     const onMaxVideosChange = vi.fn();
     render(PresetSelectInput, {
@@ -152,7 +163,7 @@ describe('PresetSelectInput', () => {
       allowCustom: true,
       onchange: onMaxVideosChange,
     });
-    expect(screen.getByLabelText('Videos to cache')).toBeDefined();
+    expect(screen.getByLabelText('Videos to cache')).toBeInTheDocument();
   });
 
   it('retains the custom input value when the user enters a number that matches a preset', async () => {
@@ -171,9 +182,11 @@ describe('PresetSelectInput', () => {
     });
 
     const select = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
     await fireEvent.change(select, { target: { value: 'custom' } });
 
     const input = screen.getByLabelText('Custom Sync Frequency') as HTMLInputElement;
+    expect(input).toBeInTheDocument();
     await fireEvent.input(input, { target: { value: '30' } });
     await fireEvent.change(input, { target: { value: '30' } });
 
@@ -189,7 +202,9 @@ describe('PresetSelectInput', () => {
       onchange,
     });
 
+    expect(input).toBeInTheDocument();
     expect(input.value).toBe('30');
+    expect(select).toBeInTheDocument();
     expect(select.value).toBe('custom');
   });
 });

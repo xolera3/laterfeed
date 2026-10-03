@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom/vitest';
 import { render } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
 import DisplayModeDiagram from './DisplayModeDiagram.svelte';
@@ -7,8 +8,8 @@ describe('DisplayModeDiagram', () => {
   it('renders SVG with updated viewBox 0 0 136 76', () => {
     const { container } = render(DisplayModeDiagram, { mode: 'first-row' });
     const svg = container.querySelector('svg');
-    expect(svg).toBeDefined();
-    expect(svg?.getAttribute('viewBox')).toBe('0 0 136 76');
+    expect(svg).toBeInTheDocument();
+    expect(svg).toHaveAttribute('viewBox', '0 0 136 76');
   });
 
   it('renders all video cards with uniform height 20 in both row 1 and row 2', () => {
@@ -18,7 +19,7 @@ describe('DisplayModeDiagram', () => {
     expect(cardRects).toHaveLength(6);
 
     cardRects.forEach((rect) => {
-      expect(rect.getAttribute('height')).toBe('20');
+      expect(rect).toHaveAttribute('height', '20');
     });
 
     const row1Rects = cardRects.filter((rect) => rect.getAttribute('y') === '15');
@@ -47,7 +48,7 @@ describe('DisplayModeDiagram', () => {
       expect(row2Circles).toHaveLength(expectedRow2Playlist);
 
       circles.forEach((circle) => {
-        expect(circle.getAttribute('r')).toBe('3');
+        expect(circle).toHaveAttribute('r', '3');
       });
     });
   });
