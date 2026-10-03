@@ -540,4 +540,32 @@ describe('Tier 3 Continuation Security & Resilience', () => {
     expect(continuationIds).toEqual(['wl5', 'wl6', 'wl7', 'wl8']);
     expect(sessionManager.fullFeedOffset).toBe(8);
   });
+
+  it('preserves exact shuffled video ordering across Back navigation without reshuffling', () => {
+    const context = {
+      bridgeData: makeBridgeData('full-feed', 10, 'shuffle'),
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+    };
+
+    const initialData = makeInitialData(makeNativeItems(4));
+    // Step 1: Initial page load renders shuffled videos
+    const firstResult = modifyResponseData(initialData, 'initial load', context);
+    expect(firstResult.modified).toBe(true);
+    const initialOrder = sessionManager.fullFeedVideos.map((v) => v.id);
+    expect(initialOrder).toHaveLength(10);
+    expect(sessionManager.fullFeedOffset).toBe(4);
+
+    // Step 2: Navigate away
+    sessionManager.updateTargetIfChanged('other-grid');
+    expect(sessionManager.fullFeedVideos).toHaveLength(0);
+
+    // Step 3: Back navigation
+    const backResult = modifyResponseData(initialData, 'onYtPageDataFetched cache hit', context);
+    expect(backResult.modified).toBe(false);
+    // Exact same shuffled order must be restored without calling shuffleArray again
+    const restoredOrder = sessionManager.fullFeedVideos.map((v) => v.id);
+    expect(restoredOrder).toEqual(initialOrder);
+    expect(sessionManager.fullFeedOffset).toBe(4);
+  });
 });

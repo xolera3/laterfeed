@@ -361,48 +361,27 @@ function hookContinuationActions(ytdApp: YtdAppElement): boolean {
 function initYtdAppHooking(): void {
   const tryHook = (): boolean => {
     const ytdApp = document.getElementsByTagName('ytd-app')[0] as YtdAppElement | undefined;
-    if (ytdApp) {
-      setupYtdAppHooks(ytdApp);
-      return !!(ytdApp[SYM_TIER2_HOOKED] && ytdApp[SYM_TIER3_HOOKED]);
+    if (!ytdApp || typeof ytdApp.onYtPageDataFetched !== 'function') {
+      return false;
     }
-    return false;
+    setupYtdAppHooks(ytdApp);
+    return !!(ytdApp[SYM_TIER2_HOOKED] && ytdApp[SYM_TIER3_HOOKED]);
   };
 
-  // Immediate attempt if ytd-app already exists in DOM
+  // 1. Fast path: <ytd-app> already defined & upgraded in DOM
   if (tryHook()) return;
 
-  // Polymer legacy DOM attachment event
-  document.addEventListener('attached', () => {
-    tryHook();
-  });
-
-  // Modern custom elements lifecycle hook
+  // 2. Canonical web standard: wait for YouTube to define <ytd-app>
   if (typeof customElements !== 'undefined' && customElements.whenDefined) {
     customElements.whenDefined('ytd-app').then(() => {
       tryHook();
     }).catch(() => {});
   }
 
-  // DOMContentLoaded fallback
+  // 3. Passive fallback in case DOM parsing finishes after definition
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       tryHook();
-    });
-  }
-
-  // MutationObserver to catch <ytd-app> insertion dynamically at document_start
-  if (typeof MutationObserver !== 'undefined' && document.documentElement) {
-    const observer = new MutationObserver(() => {
-      if (tryHook()) {
-        observer.disconnect();
-      }
-    });
-
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-
-    document.addEventListener('yt-navigate-finish', () => {
-      tryHook();
-      observer.disconnect();
     }, { once: true });
   }
 }

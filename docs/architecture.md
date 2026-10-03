@@ -46,7 +46,7 @@ sequenceDiagram
         Main->>Main: Mutate detail.pageData.response in-place
         Main->>YT: Call original onYtPageDataFetched
     else bridgeData pending (Cold-Load Deferral Gate)
-        Note over Main: Defer original method call up to 150ms
+        Note over Main: Defer original method call up to 100ms
         Main->>Main: Bridge data arrives (typically 5–30ms)
         Main->>Main: Mutate detail.pageData.response in-place
         Main->>YT: Call original onYtPageDataFetched with patched data
@@ -126,7 +126,7 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
 - **Three-Tier Interception Pipeline**:
   1. **Tier 1 (`window.ytInitialData`)**: Getter/setter hook via `Object.defineProperty`. Early advisory patch on cold load.
   2. **Tier 2 (`ytd-app.onYtPageDataFetched`)**: Authoritative gate for cold load and SPA navigation.
-     - *Cold-Load Deferral Gate*: If `bridgeData` is pending on an active page, defers the original method call up to 150 ms (`deferUntilBridgeData()`). Resolves immediately once bridge data arrives.
+     - *Cold-Load Deferral Gate*: If `bridgeData` is pending on an active page, defers the original method call up to 100 ms (`deferUntilBridgeData()`). Resolves immediately once bridge data arrives.
      - *Filter Chip Lifecycle*: Inspects `cacheMetadata.isCacheHit`. Back navigation preserves active topic chip mode; fresh navigations reset `isNativeChipActive = false`.
   3. **Tier 3 (`ytd-app.onYtActionBoundListener_`)**: Action bus hook.
      - *Topic Chip Click (`yt-reload-continuation-items-command`)*: Sets `isNativeChipActive = true`, shielding category feeds from modification.

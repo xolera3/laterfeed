@@ -8,6 +8,7 @@ export interface ResetFullFeedOptions {
 
 export interface PatchedResponseMeta {
   offset: number;
+  videos: CachedVideo[];
   targetId?: string;
   themedPalette?: NativeCopiedThemedPalette;
   menuLabels?: ExtractedMenuLabels;

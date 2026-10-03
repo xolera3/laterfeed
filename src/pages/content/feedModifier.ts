@@ -84,10 +84,10 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
       context.feedSession.setNativeChipActive(false);
       const savedMeta = context.feedSession.patchedResponseMetadata.get(feedItems);
       if (savedMeta && context.bridgeData) {
-        const videos = getInjectableVideos(context.bridgeData);
-        const { settings } = context.bridgeData;
-        const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
-        context.feedSession.restoreFullFeed(orderedVideos, savedMeta.offset, {
+        const restoredVideos = savedMeta.videos && savedMeta.videos.length > 0
+          ? savedMeta.videos
+          : getInjectableVideos(context.bridgeData);
+        context.feedSession.restoreFullFeed(restoredVideos, savedMeta.offset, {
           targetId: savedMeta.targetId,
           themedPalette: savedMeta.themedPalette,
           menuLabels: savedMeta.menuLabels,
@@ -102,6 +102,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
       context.feedSession.patchedResponses.add(feedItems);
       context.feedSession.patchedResponseMetadata.set(feedItems, {
         offset: context.feedSession.fullFeedOffset,
+        videos: [...context.feedSession.fullFeedVideos],
         targetId: context.feedSession.targetId,
         themedPalette: context.feedSession.fullFeedThemedPalette,
         menuLabels: context.feedSession.fullFeedMenuLabels,
