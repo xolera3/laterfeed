@@ -8,12 +8,8 @@ This document defines the architectural principles, codebase map, data flows, an
 
 ## 0. Agent Thinking Protocol
 
-### Scope Analysis (Before writing ANY code)
-
-1. **Understand the full scope**: Don't fix only the described location. Search the entire codebase (grep, semantic search) for the same pattern, bug, or anti-pattern. Apply the fix everywhere it's relevant.
-2. **Map the blast radius**: Before changing a function, type, or interface — find all callers/importers. Identify if the change affects `types.ts`, `schemas.ts`, or shared contracts. Check if tests need updating.
-3. **Ask "Where else?"**: After solving the problem in one place, explicitly ask: "Does this same issue exist in other files/modules?" Search for it. Fix it proactively.
-4. **Cross-cutting changes require cross-cutting fixes**: If you rename a type, update ALL usages. If you fix a pattern, fix ALL instances. A partial fix is worse than no fix.
+1. **Full Scope & Blast Radius**: Do not fix only the reported symptom. Search the codebase for the same pattern and identify all callers, importers, types, and tests affected before changing shared contracts.
+2. **Cross-cutting Consistency**: Any type, interface, or pattern change must be propagated to all call sites and usages across the project. Partial fixes are strictly prohibited.
 
 ### Engineering Judgment (How to think, not just what to code)
 
@@ -137,8 +133,8 @@ Match verification strictly to the blast radius of changes. **Do NOT default to 
 
 > [!IMPORTANT]
 > - **Cross-cutting (requires `yarn verify`)**: changes to `src/shared/` (`types.ts`, `schemas.ts`, `storage.ts`), multi-module refactors, dependencies, or completing full multi-step tasks.
-> - **Local changes**: NEVER run `yarn verify`. Run targeted test (`yarn test <file.test.ts>`) and/or `yarn typecheck`.
-> - **DO NOT run `yarn build` / `yarn build:all`** after routine edits; packaging verification only when explicitly asked.
+> - **Local changes**: Do not run `yarn verify`. Run targeted tests (`yarn test <file.test.ts>`) and/or `yarn typecheck`.
+> - **Avoid build commands**: Do not run `yarn build` or `yarn build:all` after routine edits; packaging verification is performed only when explicitly requested.
 
 ### 4.2 Useful Commands for AI Agents
 
