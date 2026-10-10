@@ -404,6 +404,45 @@ describe('videoMapper', () => {
     expect('publishedTimeText' in (cached ?? {})).toBe(false);
   });
 
+  it('maps LockupView extracting setVideoId from direct property or nested menu onTap command', () => {
+    const lockupDirectSetId = fakeNode('LockupView', {
+      ...lockupViewSample,
+      set_video_id: 'lockup_set_123',
+    });
+
+    const cachedDirect = mapLockupView(lockupDirectSetId as any);
+    expect(cachedDirect?.setVideoId).toBe('lockup_set_123');
+
+    const lockupNestedSetId = fakeNode('LockupView', {
+      ...lockupViewSample,
+      metadata: {
+        ...lockupViewSample.metadata,
+        menu_button: {
+          button_view_model: {
+            on_tap: {
+              innertube_command: {
+                show_sheet_command: {
+                  sheet_items: [
+                    {
+                      service_endpoint: {
+                        playlist_edit_endpoint: {
+                          actions: [{ action: 'ACTION_REMOVE_VIDEO_BY_SET_ID', set_video_id: 'lockup_set_456' }],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const cachedNested = mapLockupView(lockupNestedSetId as any);
+    expect(cachedNested?.setVideoId).toBe('lockup_set_456');
+  });
+
   it('mapToCachedVideo chooses the correct mapper based on node type', () => {
     const lockupMapped = mapToCachedVideo(lockupViewSample as any);
     expect(lockupMapped?.id).toBe('MGmrCV6AbAI');

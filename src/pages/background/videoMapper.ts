@@ -158,6 +158,45 @@ export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null
 }
 
 /**
+ * Safely extracts setVideoId from a LockupView node.
+ * Checks direct properties as well as nested menu button onTap commands across InnerTube API revisions.
+ */
+function extractLockupSetVideoId(raw: YTNodes.LockupView): string | undefined {
+  const asRecord = (val: unknown): Record<string, unknown> | undefined =>
+    val && typeof val === 'object' ? (val as Record<string, unknown>) : undefined;
+
+  const rawRec = asRecord(raw);
+  if (!rawRec) return undefined;
+
+  // 1. Direct property check on LockupView node
+  const directId = readNonEmptyString(
+    (typeof rawRec.set_video_id === 'string' ? rawRec.set_video_id : undefined) ??
+      (typeof rawRec.setVideoId === 'string' ? rawRec.setVideoId : undefined)
+  );
+  if (directId) return directId;
+
+  // 2. Nested menu button command traversal
+  const metadata = asRecord(rawRec.metadata);
+  const menuButton = asRecord(metadata?.menu_button ?? metadata?.menuButton);
+  const buttonViewModel = asRecord(menuButton?.button_view_model ?? menuButton?.buttonViewModel);
+  const onTap = asRecord(buttonViewModel?.on_tap ?? buttonViewModel?.onTap);
+
+  if (onTap) {
+    try {
+      const stringified = JSON.stringify(onTap);
+      const match = /"(?:set_video_id|setVideoId)"\s*:\s*"([^"]+)"/.exec(stringified);
+      if (match?.[1]) {
+        return readNonEmptyString(match[1]);
+      }
+    } catch {
+      // Ignore serialization errors
+    }
+  }
+
+  return undefined;
+}
+
+/**
  * Maps a modern ViewModel LockupView node to a CachedVideo object.
  * Field paths below are snake_case only — confirmed against real youtubei.js output;
  * there is no camelCase variant to fall back to.
@@ -201,6 +240,8 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
   const authorUrl = avatarContext?.payload?.canonicalBaseUrl ?? avatarContext?.metadata?.url;
   const authorId = avatarContext?.payload?.browseId;
 
+  const setVideoId = extractLockupSetVideoId(raw);
+
   return {
     id,
     title,
@@ -215,6 +256,7 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
     ...(viewCountText ? { viewCountText } : {}),
     ...(publishedTimeText ? { publishedTimeText } : {}),
     ...(percentDurationWatched !== undefined ? { percentDurationWatched } : {}),
+    ...(setVideoId ? { setVideoId } : {}),
   };
 }
 

@@ -46,9 +46,10 @@ Refactor positional parameters into a consolidated `InjectorOptions` interface (
 - **Date:** 2026-08-12
 - **Location:** `src/pages/background/videoMapper.ts`
 - **Priority:** Low
+- **Status:** Resolved (Implemented `extractLockupSetVideoId` helper to safely parse `setVideoId` from direct fields and nested `onTap` command structures across InnerTube revisions)
 
 ### Current State
-In modern YouTube `LockupView` nodes, `setVideoId` is nested deep inside `metadata.menuButton.buttonViewModel.onTap.innertubeCommand.showSheetCommand`.
+`mapLockupView` extracts `setVideoId` using `extractLockupSetVideoId`, supporting both direct property access and deep `menu_button` `on_tap` command payloads.
 
 ### Target Architecture
 Create a dedicated zero-copy extractor helper in `videoMapper.ts` to safely parse `setVideoId` from `LockupView` nodes across different InnerTube API revisions.
