@@ -388,6 +388,7 @@ function getCurrentSessionInfo(win: YtWindow): { sessionIndex?: number | null, d
 function isCacheOwnerValid(context: ModifyContext): boolean {
   if (!context.bridgeData) return false;
   
+  // Guard for Node.js test environments (e.g. Vitest runs without DOM window simulation in isolated unit tests).
   if (typeof window === 'undefined') return true;
 
   const win = window as unknown as YtWindow;
