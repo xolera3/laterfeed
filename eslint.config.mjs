@@ -45,7 +45,8 @@ export default tseslint.config(
       ],
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-deprecated': 'error',
-      // Explicit contract: allow intentional fire-and-forget calls when marked with `void`
+      // `void` marks intentional non-awaiting, not error handling. These calls must
+      // handle failures internally or have a terminal rejection handler (AGENTS.md).
       '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }],
       '@typescript-eslint/no-misused-promises': 'error',
       '@typescript-eslint/await-thenable': 'error',

@@ -33,12 +33,12 @@
     "firefox:package": "web-ext build",
     "prepare": "husky",
     "knip": "knip --no-config-hints",
-    "lint": "eslint src/",
+    "lint": "eslint src/ --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest",
     "check:svelte": "svelte-check --tsconfig ./tsconfig.json",
     "typecheck": "tsc --noEmit",
-    "verify": "yarn typecheck && yarn check:svelte && yarn knip && yarn test"
+    "verify": "yarn lint && yarn typecheck && yarn check:svelte && yarn knip && yarn test"
   },
   "type": "module",
   "engines": {

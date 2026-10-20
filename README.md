@@ -50,7 +50,10 @@ yarn install
 | `yarn dev:firefox` | Start Firefox development build with file watcher |
 | `yarn firefox:run` | Launch Firefox with auto-reload and isolated dev profile via `web-ext` |
 | `yarn build:all` | Build production extensions for both browsers |
-| `yarn verify` | Run full verification suite (`typecheck` + `knip` + `test`) |
+| `yarn lint` | Lint production source; warnings fail the check |
+| `yarn verify` | Run ESLint + TypeScript + Svelte check + Knip + Vitest |
+
+Use the Node version in `.nvmrc` and Yarn Classic. CI runs `yarn verify` on pull requests targeting `main` and pushes to `main`, using a frozen lockfile. Pre-commit only lints staged TypeScript/Svelte files; it does not replace the full check. See [AGENTS.md](./AGENTS.md) for verification by change scope.
 
 ---
 
