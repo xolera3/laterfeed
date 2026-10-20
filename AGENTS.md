@@ -55,7 +55,7 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 | CSS | Inspect the affected rendered UI; no code checks required for styling alone |
 
 - Lint changed source files during iteration with `yarn eslint <paths> --max-warnings 0 --no-warn-ignored`, or use `yarn lint` for all production source.
-- **`yarn verify` is the canonical full check:** ESLint (zero warnings), TypeScript, Svelte, Knip and Vitest. CI runs it for pull requests targeting `main` and pushes to `main`. The pre-commit hook only lints staged TS/Svelte files, using the same warning policy.
+- **`yarn verify` is the canonical full check:** ESLint (zero warnings), TypeScript, Svelte, Knip and Vitest. Run it locally when required by the change scope. The pre-commit hook only lints staged TS/Svelte files, using the same warning policy.
 - Run the full check once for a completed change that requires it. Repeat checks when subsequent edits, failures or unresolved risks justify it.
 - Do not run `yarn build` / `yarn build:all` for routine edits; packaging verification remains on explicit request.
 - Test observable behavior. Keep tests beside their source, mock external boundaries and make time/randomness deterministic. Add regression coverage for behavior changes where needed; do not add tests that merely mirror implementation.
@@ -65,4 +65,4 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 
 - Review the final diff for correctness, scope, accidental type bypasses, unsupported fallbacks, missing error ownership and orphaned code.
 - Update only documentation affected by the change. Architecture, message, storage or configuration changes require the corresponding architecture documentation to match the verified implementation.
-- Report what changed, which checks actually ran and any remaining limitations. Do not claim browser behavior or CI execution was verified from unit tests alone.
+- Report what changed, which checks actually ran and any remaining limitations. Do not claim browser behavior was verified from unit tests alone.

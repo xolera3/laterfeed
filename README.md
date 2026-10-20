@@ -53,7 +53,7 @@ yarn install
 | `yarn lint` | Lint production source; warnings fail the check |
 | `yarn verify` | Run ESLint + TypeScript + Svelte check + Knip + Vitest |
 
-Use the Node version in `.nvmrc` and Yarn Classic. CI runs `yarn verify` on pull requests targeting `main` and pushes to `main`, using a frozen lockfile. Pre-commit only lints staged TypeScript/Svelte files; it does not replace the full check. See [AGENTS.md](./AGENTS.md) for verification by change scope.
+Use the Node version in `.nvmrc` and Yarn Classic. Run `yarn verify` locally when required by the change scope. Pre-commit only lints staged TypeScript/Svelte files; it does not replace the full check. See [AGENTS.md](./AGENTS.md) for verification by change scope.
 
 ---
 
