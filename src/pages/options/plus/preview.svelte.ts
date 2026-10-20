@@ -1,0 +1,141 @@
+import { getContext, setContext } from 'svelte';
+import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
+import { DEFAULT_PLAYLIST_ID } from '../../../shared/types';
+import { SettingsStore } from '../stores/settings.svelte';
+import {
+  FREE_SYNC_LIMIT, PREVIEW_STORAGE_KEY, readPreviewState, writePreviewState,
+  type PendingPlusChange, type PlusPreviewState,
+} from './previewState';
+
+const PLUS_PREVIEW_CONTEXT = Symbol('plus-preview');
+const PREVIEW_CACHED_COUNT = 270;
+const PREVIEW_ACCOUNT_ID = 'preview-account';
+
+/** A UI-only service stub. It never reads or writes chrome.storage. */
+export class PlusPreviewStore extends SettingsStore {
+  access = $state<PlusPreviewState['access']>('free');
+  pending = $state<PendingPlusChange | null>(null);
+  feature = $state<PlusPreviewState['feature']>(null);
+  phase = $state<PlusPreviewState['phase']>('offer');
+  error = $state('');
+  onRequest = () => { window.location.hash = 'plus'; };
+  private stopPreviewListener: (() => void) | undefined;
+
+  constructor() {
+    super();
+    this.displayedAccountId = PREVIEW_ACCOUNT_ID;
+    this.selectedAccountId = PREVIEW_ACCOUNT_ID;
+    this.activeAccountId = PREVIEW_ACCOUNT_ID;
+    this.loaded = true;
+    this.refresh();
+    this.syncMeta = { cachedVideoCount: PREVIEW_CACHED_COUNT, syncedPlaylistId: this.settings.playlistId };
+  }
+
+  get hasAccess(): boolean { return this.access !== 'free'; }
+  get canUseFullFeed(): boolean { return this.hasAccess || this.settings.displayMode === 'full-feed'; }
+  get canUsePlaylist(): boolean { return this.hasAccess || this.settings.playlistId !== DEFAULT_PLAYLIST_ID; }
+  get canUseLargeSync(): boolean { return this.hasAccess || this.settings.maxVideos > FREE_SYNC_LIMIT; }
+
+  refresh(): void {
+    const state = readPreviewState();
+    this.settings = state.settings;
+    this.access = state.access;
+    this.pending = state.pending;
+    this.feature = state.feature;
+    this.phase = state.phase;
+  }
+
+  private persist(): boolean {
+    const saved = writePreviewState({
+      settings: $state.snapshot(this.settings), access: this.access,
+      pending: $state.snapshot(this.pending), feature: this.feature, phase: this.phase,
+    });
+    if (!saved) this.refresh();
+    this.error = saved ? '' : 'Changes could not be saved. Please try again.';
+    return saved;
+  }
+
+  override async loadAll(): Promise<void> { this.refresh(); }
+  override async save(): Promise<void> {
+    if (this.persist()) this.showToast('Settings saved');
+    else this.showToast(this.error, true);
+  }
+
+  override triggerSync(): void { this.showToast('UI preview — no YouTube sync was started'); }
+
+  override setupListeners(): () => void {
+    const update = (event: StorageEvent) => {
+      if (event.key === PREVIEW_STORAGE_KEY || event.key === null) this.refresh();
+    };
+    window.addEventListener('storage', update);
+    this.stopPreviewListener = () => window.removeEventListener('storage', update);
+    return this.stopPreviewListener;
+  }
+
+  override destroy(): void {
+    this.stopPreviewListener?.();
+    super.destroy();
+  }
+
+  request(change?: PendingPlusChange, feature: PlusPreviewState['feature'] = change?.key ?? null): void {
+    this.pending = change ?? null;
+    this.feature = feature;
+    this.phase = 'offer';
+    if (!this.persist()) return;
+    this.onRequest();
+  }
+
+  setPhase(phase: PlusPreviewState['phase']): void {
+    this.refresh();
+    this.phase = phase;
+    this.persist();
+  }
+
+  simulateAccess(access: Exclude<PlusPreviewState['access'], 'free'>): void {
+    this.refresh();
+    this.access = access;
+    this.phase = 'complete';
+    this.persist();
+  }
+
+  continueSelection(): boolean {
+    this.refresh();
+    const change = this.pending;
+    if (!this.hasAccess) return false;
+    if (change && this.settings[change.key] !== change.previous) {
+      this.error = 'Your settings changed in another view. Return to settings to choose again.';
+      return false;
+    }
+    if (change?.key === 'displayMode') this.settings.displayMode = change.value;
+    if (change?.key === 'playlistId') this.settings.playlistId = change.value;
+    if (change?.key === 'maxVideos') this.settings.maxVideos = change.value;
+    this.pending = null;
+    this.feature = null;
+    this.phase = 'offer';
+    return this.persist();
+  }
+
+  openFullView(phase: 'checkout' | 'restore' | 'offer'): void {
+    this.setPhase(phase);
+    if (this.error) return;
+    const url = new SvelteURL('../preview/app.html', window.location.href);
+    const params = new SvelteURLSearchParams(window.location.search);
+    url.searchParams.set('surface', 'full');
+    if (params.get('icon') === 'diamond') {
+      url.searchParams.set('icon', 'diamond');
+    }
+    const edit = params.get('edit');
+    if (edit === 'corner' || edit === 'inline') url.searchParams.set('edit', edit);
+    url.hash = 'plus';
+    const opened = window.open(url.href, 'laterfeed-plus-preview');
+    if (!opened) this.error = 'The new view was blocked. Allow pop-ups and try again.';
+  }
+}
+
+export function setPlusPreviewContext(store: PlusPreviewStore | undefined): void {
+  setContext(PLUS_PREVIEW_CONTEXT, store);
+}
+
+export function getPlusPreviewContext(): PlusPreviewStore | undefined {
+  return getContext<PlusPreviewStore | undefined>(PLUS_PREVIEW_CONTEXT);
+}

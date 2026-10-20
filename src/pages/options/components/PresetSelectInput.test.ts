@@ -83,6 +83,22 @@ describe('PresetSelectInput', () => {
     expect(onchange).toHaveBeenCalledWith('60');
   });
 
+  it('recognizes and selects presets inside a named group', async () => {
+    const onchange = vi.fn();
+    render(PresetSelectInput, {
+      id: 'grouped-limit', label: 'Videos to cache', value: 1000,
+      presets: [{ value: 500, label: '500 videos' }],
+      presetGroup: { label: 'LaterFeed Plus', presets: [{ value: 1000, label: '1000 videos' }] },
+      allowCustom: true, onchange,
+    });
+    const select = screen.getByRole('combobox', { name: 'Videos to cache' });
+    expect(select).toHaveValue('1000');
+    expect(screen.getByRole('group', { name: 'LaterFeed Plus' })).toContainElement(screen.getByRole('option', { name: '1000 videos' }));
+    await fireEvent.change(select, { target: { value: '500' } });
+    await fireEvent.change(select, { target: { value: '1000' } });
+    expect(onchange).toHaveBeenLastCalledWith(1000);
+  });
+
   it('reveals custom input when user selects Custom option', async () => {
     const onchange = vi.fn();
     const { container } = render(PresetSelectInput, {

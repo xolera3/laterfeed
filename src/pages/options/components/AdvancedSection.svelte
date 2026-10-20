@@ -13,8 +13,14 @@
   } from '../formatters';
   import { MAX_VIDEOS_PRESETS, SYNC_INTERVAL_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
+  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import { FREE_SYNC_LIMIT } from '../plus/previewState';
 
   const store = getSettingsContext();
+  const plus = getPlusPreviewContext();
+  const freeVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value <= FREE_SYNC_LIMIT);
+  const plusVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value > FREE_SYNC_LIMIT);
+  const needsLargeSyncAccess = $derived(plus && !plus.canUseLargeSync);
 
   function handleSyncIntervalChange(val: string) {
     store.updateSetting('syncInterval', val);
@@ -22,6 +28,10 @@
   }
 
   function handleMaxVideosChange(val: number) {
+    if (val > FREE_SYNC_LIMIT && plus && !plus.canUseLargeSync) {
+      plus.request({ key: 'maxVideos', value: val, previous: store.settings.maxVideos });
+      return;
+    }
     store.updateSetting('maxVideos', val);
     void store.save();
   }
@@ -94,7 +104,8 @@
         label="Videos to cache"
         description="Maximum videos saved during Full Sync. Shorts and unplayable items are excluded."
         value={store.settings.maxVideos}
-        presets={MAX_VIDEOS_PRESETS}
+        presets={needsLargeSyncAccess ? freeVideoPresets : MAX_VIDEOS_PRESETS}
+        presetGroup={needsLargeSyncAccess ? { label: 'LaterFeed Plus', presets: plusVideoPresets } : undefined}
         allowCustom={true}
         customUnit="videos"
         customMin={MIN_MAX_VIDEOS}

@@ -7,6 +7,7 @@
     description?: string;
     value: T;
     presets: readonly PresetOption<T>[];
+    presetGroup?: { label: string; presets: readonly PresetOption<T>[] };
     allowCustom?: boolean;
     customUnit?: string;
     customMin?: number;
@@ -23,6 +24,7 @@
     description,
     value,
     presets,
+    presetGroup,
     allowCustom = false,
     customUnit = 'min',
     customMin,
@@ -36,7 +38,8 @@
   let userChoseCustom = $state(false);
   let customInputEntered = $state<string | null>(null);
 
-  const isPresetValue = $derived(presets.some((p) => String(p.value) === String(value)));
+  const allPresets = $derived([...presets, ...(presetGroup?.presets ?? [])]);
+  const isPresetValue = $derived(allPresets.some((p) => String(p.value) === String(value)));
   const isCustomActive = $derived(allowCustom && (userChoseCustom || !isPresetValue));
   const selectValue = $derived(isCustomActive ? 'custom' : String(value));
   const displayedCustomValue = $derived(
@@ -51,7 +54,7 @@
     } else {
       userChoseCustom = false;
       customInputEntered = null;
-      const matched = presets.find((p) => String(p.value) === selected);
+      const matched = allPresets.find((p) => String(p.value) === selected);
       if (matched) {
         onchange(matched.value);
       }
@@ -95,6 +98,13 @@
       {#each presets as preset (preset.value)}
         <option value={String(preset.value)}>{preset.label}</option>
       {/each}
+      {#if presetGroup}
+        <optgroup label={presetGroup.label}>
+          {#each presetGroup.presets as preset (preset.value)}
+            <option value={String(preset.value)}>{preset.label}</option>
+          {/each}
+        </optgroup>
+      {/if}
       {#if allowCustom}
         <option value="custom">Custom…</option>
       {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { SettingsStore, setSettingsContext } from './stores/settings.svelte';
   import AppHeader from './components/AppHeader.svelte';
   import AboutPage from './components/AboutPage.svelte';
@@ -11,11 +11,21 @@
   import Toast from './components/Toast.svelte';
   import StatusBanner from './components/StatusBanner.svelte';
   import type { StorageErrorCode } from '../../shared/storageAccess';
+  import PlusPage from './plus/PlusPage.svelte';
+  import PlusIcon from './icons/PlusIcon.svelte';
+  import { setPlusPreviewContext, type PlusPreviewStore } from './plus/preview.svelte';
 
-  const store = new SettingsStore();
+  const { settingsStore, plusPreview, surface = 'full' }: {
+    settingsStore?: SettingsStore;
+    plusPreview?: PlusPreviewStore;
+    surface?: 'popup' | 'full';
+  } = $props();
+  // Context services are fixed for the lifetime of this app instance.
+  const store = untrack(() => settingsStore ?? new SettingsStore());
   setSettingsContext(store);
+  setPlusPreviewContext(untrack(() => plusPreview));
 
-  let currentView = $state<'settings' | 'about'>('settings');
+  let currentView = $state<'settings' | 'about' | 'plus'>('settings');
 
   type StorageRecoveryAction = 'retry' | 'reload' | 'help';
   const storageRecovery: Record<StorageErrorCode, {
@@ -112,11 +122,15 @@
 
     function syncViewFromHash() {
       const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-      const targetView = (rawHash === 'about' || rawHash === 'help' || rawHash === 'faq') ? 'about' : 'settings';
+      const targetView = rawHash === 'plus' && plusPreview ? 'plus' :
+        (rawHash === 'about' || rawHash === 'help' || rawHash === 'faq') ? 'about' : 'settings';
       if (currentView !== targetView) {
         currentView = targetView;
       }
       scrollToTop();
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>('main h2')?.focus({ preventScroll: true });
+      });
     }
 
     if (window.location.hash) {
@@ -138,6 +152,8 @@
   <main class="settings-card">
     {#if currentView === 'about'}
       <AboutPage onBack={() => navigateTo('settings')} />
+    {:else if currentView === 'plus' && plusPreview}
+      <PlusPage preview={plusPreview} {surface} onBack={() => { window.location.hash = ''; }} />
     {:else}
       {#if store.storageError}
         <section class="storage-error" role="alert" aria-live="assertive">
@@ -185,6 +201,15 @@
           <AdvancedSection />
         {/key}
       </fieldset>
+
+      {#if plusPreview}
+        <section class="settings-group nav-group">
+          <button type="button" class="nav-row-btn" onclick={() => plusPreview.request()}>
+            <span class="nav-tile-title"><PlusIcon size={18} /> LaterFeed Plus</span>
+            <span class="nav-row-chevron" aria-hidden="true">›</span>
+          </button>
+        </section>
+      {/if}
 
       <!-- Help & FAQ -->
       <section class="settings-group nav-group">
@@ -305,6 +330,7 @@
 .nav-tile-title {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   font-size: var(--text-xl);
   font-weight: 600;
   letter-spacing: -0.15px;

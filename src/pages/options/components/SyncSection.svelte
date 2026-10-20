@@ -7,6 +7,8 @@
   import FullSyncIcon from '../icons/FullSyncIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import EditIcon from '../icons/EditIcon.svelte';
+  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import PlusEditIcon from '../icons/PlusEditIcon.svelte';
 
   interface Props {
     store?: SettingsStore;
@@ -14,6 +16,7 @@
 
   const props: Props = $props();
   const store = $derived(props.store ?? getSettingsContext());
+  const plus = getPlusPreviewContext();
 
   function getInitialPlaylistId(): string {
     const s = props.store ?? getSettingsContext();
@@ -38,6 +41,10 @@
   async function applyPlaylistId(raw: string) {
     const extracted = extractPlaylistId(raw);
     const finalVal = extracted === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
+    if (finalVal !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
+      plus.request({ key: 'playlistId', value: finalVal, previous: store.settings.playlistId });
+      return;
+    }
     localPlaylistId = finalVal === DEFAULT_PLAYLIST_ID ? '' : finalVal;
     draftPlaylistId = localPlaylistId;
 
@@ -49,6 +56,10 @@
 
   function startEditing() {
     if (!store.canEdit) return;
+    if (plus && !plus.canUsePlaylist) {
+      plus.request(undefined, 'playlistId');
+      return;
+    }
     draftPlaylistId = localPlaylistId;
     isEditing = true;
     queueMicrotask(() => {
@@ -177,14 +188,19 @@
         <button
           type="button"
           class="ghost-icon-btn"
-          title="Edit playlist"
+          class:playlist-edit-plus={plus && !plus.canUsePlaylist}
+          title={plus && !plus.canUsePlaylist ? 'Edit playlist · Available with LaterFeed Plus' : 'Edit playlist'}
           aria-label="Edit playlist"
           onclick={(e) => {
             e.stopPropagation();
             startEditing();
           }}
         >
-          <EditIcon size={14} />
+          {#if plus && !plus.canUsePlaylist}
+            <PlusEditIcon />
+          {:else}
+            <EditIcon size={14} />
+          {/if}
         </button>
       </div>
     {:else}
@@ -338,6 +354,12 @@
     color: var(--text-main);
     border-color: var(--border-color);
     background-color: rgba(255, 255, 255, 0.04);
+}
+
+.playlist-edit-plus {
+    width: auto;
+    min-width: 28px;
+    padding-inline: 3px;
 }
 
 .ghost-icon-btn:focus-visible {

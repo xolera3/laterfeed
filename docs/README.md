@@ -31,6 +31,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | Document | Description |
 | --- | --- |
 | [`../AGENTS.md`](../AGENTS.md) | Agent scope, trust boundaries, error ownership and local verification workflow. |
+| [`ui-studio.md`](./ui-studio.md) | Default UI development workflow, A/B comparison, review links and preview scenarios. |
 | [`event-debugger.md`](./event-debugger.md) | Usage guide for `eventDebugger.ts`, DevTools console commands (`window.__ytDebug`), and YouTube DOM event monitoring. |
 | [`experiment-debugger.md`](./experiment-debugger.md) | Usage guide for `experimentDebugger.ts`, DevTools console commands (`window.__ytExperiments`), presets (Canary/Wiz, Classic), and YouTube feature flag simulation. |
 | [`youtube/account-identity-2026-10-26.md`](./youtube/account-identity-2026-10-26.md) | Source evidence and proposed profile identifier for per-account settings, including validation limits and browser checks still required. |

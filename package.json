@@ -28,6 +28,7 @@
     "dev": "nodemon --config nodemon.chrome.json",
     "dev:chrome": "nodemon --config nodemon.chrome.json",
     "dev:firefox": "nodemon --config nodemon.firefox.json",
+    "preview:ui": "vite --config vite.config.preview.ts --open /src/pages/options/preview/index.html",
     "firefox:run": "web-ext run",
     "firefox:lint": "web-ext lint",
     "firefox:package": "web-ext build",

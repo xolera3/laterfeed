@@ -6,6 +6,8 @@
     "src/pages/content/mainWorld.iife.ts",
     "src/pages/options/main.ts",
     "src/pages/options/App.svelte",
+    "src/pages/options/preview/main.ts",
+    "src/pages/options/preview/shell.ts",
     "custom-vite-plugins.ts"
   ],
   "project": [

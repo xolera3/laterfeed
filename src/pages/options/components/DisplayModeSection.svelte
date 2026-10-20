@@ -4,11 +4,18 @@
   import { DISPLAY_MODE_CARDS } from '../constants';
   import CheckIcon from '../icons/CheckIcon.svelte';
   import DisplayModeDiagram from './DisplayModeDiagram.svelte';
+  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import PlusMarker from '../plus/PlusMarker.svelte';
 
   const store = getSettingsContext();
+  const plus = getPlusPreviewContext();
   const selectedMode = $derived(store.settings.displayMode);
 
   function handleModeSelect(mode: DisplayMode) {
+    if (mode === 'full-feed' && plus && !plus.canUseFullFeed) {
+      plus.request({ key: 'displayMode', value: mode, previous: store.settings.displayMode });
+      return;
+    }
     store.updateSetting('displayMode', mode);
     void store.save();
   }
@@ -49,7 +56,7 @@
           onchange={() => handleModeSelect(card.mode)}
         />
         <div class="mode-card-header">
-          <h3>{card.label}</h3>
+          <h3>{card.label}{#if card.mode === 'full-feed' && plus && !plus.canUseFullFeed}<PlusMarker />{/if}</h3>
           <div class="card-select-indicator" aria-hidden="true">
             <CheckIcon />
           </div>
@@ -150,6 +157,8 @@
 }
 
 .mode-card h3 {
+    display: flex;
+    align-items: center;
     font-size: 14px;
     font-weight: 500;
     color: var(--text-main);

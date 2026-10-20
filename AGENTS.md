@@ -70,6 +70,13 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 - Test observable behavior. Keep tests beside their source, mock external boundaries and make time/randomness deterministic. Add regression coverage for behavior changes where needed; do not add tests that merely mirror implementation.
 - Treat check duration as a measured baseline, not a fixed correctness requirement. Investigate meaningful slowdowns when they affect iteration; do not weaken coverage to satisfy an arbitrary time limit.
 
+## UI studio
+
+- Use `yarn preview:ui` as the default workflow for extension UI work; see [UI studio](docs/ui-studio.md).
+- Render real Svelte components with isolated preview data. Keep extension settings, YouTube operations and payments untouched.
+- Compare candidates against the accepted design in the studio. Keep scenario controls outside the product UI.
+- Inspect popup and full-page layouts, relevant states, keyboard navigation and hover/focus behavior. Preserve useful review views in URLs.
+
 ## Completion
 
 - Review the final diff for correctness, scope, accidental type bypasses, unsupported fallbacks, missing error ownership and orphaned code.

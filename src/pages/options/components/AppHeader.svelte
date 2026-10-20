@@ -2,8 +2,10 @@
   import { getSettingsContext } from '../stores/settings.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import { logger } from '../../../shared/logger';
+  import { getPlusPreviewContext } from '../plus/preview.svelte';
 
   const store = getSettingsContext();
+  const plusPreview = getPlusPreviewContext();
 
   function handleMasterSwitchChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
@@ -12,6 +14,12 @@
   }
 
   function openInTab() {
+    if (plusPreview) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('surface', 'full');
+      window.open(url.href, 'laterfeed-settings-preview');
+      return;
+    }
     if (chrome.runtime?.openOptionsPage) {
       chrome.runtime.openOptionsPage().catch((err) => {
         logger.warn('Failed to open options page, falling back to tab', err);
