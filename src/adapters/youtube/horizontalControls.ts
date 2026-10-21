@@ -9,7 +9,7 @@ export interface HorizontalArrow {
 export function createHorizontalArrow(direction: 'left' | 'right', label: string): HorizontalArrow {
   const host = document.createElement('ytd-button-renderer');
   if ('data' in host) {
-    const model = { style: 'STYLE_DEFAULT', size: 'SIZE_DEFAULT',
+    const model = { style: 'STYLE_MONO_FILLED', size: 'SIZE_DEFAULT',
       icon: { iconType: direction === 'left' ? 'CHEVRON_LEFT' : 'CHEVRON_RIGHT' },
       accessibility: { label }, isDisabled: false };
     host.data = model;

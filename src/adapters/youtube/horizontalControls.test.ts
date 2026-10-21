@@ -17,7 +17,7 @@ describe('native horizontal controls boundary', () => {
     customElements.define('ytd-button-renderer', NativeButton);
     const arrow = createHorizontalArrow('right', 'Next saved videos');
     if (!(arrow.element instanceof NativeButton)) throw new Error('Missing native wrapper');
-    expect(arrow.element.data).toMatchObject({ icon: { iconType: 'CHEVRON_RIGHT' }, accessibility: { label: 'Next saved videos' }, isDisabled: false });
+    expect(arrow.element.data).toMatchObject({ style: 'STYLE_MONO_FILLED', icon: { iconType: 'CHEVRON_RIGHT' }, accessibility: { label: 'Next saved videos' }, isDisabled: false });
     const original = arrow.element.data;
     arrow.setDisabled(false);
     expect(arrow.element.data).toBe(original);

@@ -41,6 +41,7 @@ export class HorizontalRowView {
   private ready = false;
   private disposed = false;
   private needsMeasure = false;
+  private scrolling = false;
 
   constructor(
     private readonly contents: HTMLElement,
@@ -70,11 +71,15 @@ export class HorizontalRowView {
       if (this.viewport.scrollTop !== 0) this.viewport.scrollTop = 0;
       this.schedule();
     }, { passive: true, signal });
+    this.viewport.addEventListener('scrollend', (event) => {
+      if (event.target === this.viewport) this.scrolling = false;
+    }, { passive: true, signal });
     this.viewport.addEventListener('wheel', (event) => {
       const delta = horizontalWheelDelta(event, this.viewport.scrollLeft,
         this.maximumOffset(), this.rowWidth);
       if (delta === null) return;
       event.preventDefault();
+      this.scrolling = false;
       this.viewport.scrollLeft += delta;
     }, { passive: false, signal });
     this.previous.element.addEventListener('click', () => this.move(-this.columns), { signal });
@@ -160,6 +165,7 @@ export class HorizontalRowView {
     // content supplies the height; unrelated native titles cannot size our row.
     this.track.style.height = `${Math.ceil(Math.max(...nativeCards.slice(0, columns).map(card => card.getBoundingClientRect().height)))}px`;
     for (const [index, card] of this.cards) this.position(card, index);
+    this.scrolling = false;
     this.viewport.scrollLeft = position * (width + gap);
     return true;
   }
@@ -245,9 +251,13 @@ export class HorizontalRowView {
   }
 
   private move(amount: number, smooth = true): void {
+    if (smooth && this.scrolling) return;
     const left = Math.max(0, Math.min(this.maximumOffset(), this.viewport.scrollLeft + amount * (this.width + this.gap)));
-    this.viewport.scrollTo({ left,
-      behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    if (Math.abs(left - this.viewport.scrollLeft) <= 1 && !this.scrolling) return;
+    // Ignore repeated paging until the browser finishes the current animation.
+    // Without scrollend support, use immediate paging instead of a timed lock.
+    this.scrolling = smooth && 'onscrollend' in this.viewport && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.viewport.scrollTo({ left, behavior: this.scrolling ? 'smooth' : 'instant' });
   }
 
   dispose(): void {

@@ -53,6 +53,7 @@ beforeEach(() => {
   const element = row.root.querySelector('.ytwl-horizontal-viewport');
   if (!(element instanceof HTMLElement)) throw new Error('Missing viewport');
   viewport = element;
+  Object.defineProperty(viewport, 'onscrollend', { configurable: true, value: null });
   viewport.scrollTo = vi.fn((options?: ScrollToOptions | number) => {
     if (typeof options !== 'object') return;
     viewport.scrollLeft = options.left ?? 0;
@@ -177,6 +178,83 @@ describe('custom viewport observable behavior', () => {
     expect(viewport.scrollLeft).toBe(4 * 436);
     expect(viewport.scrollTo).toHaveBeenCalledWith({ left: 4 * 436, behavior: 'smooth' });
     expect(setTop).not.toHaveBeenCalled();
+  });
+
+  it('ignores repeated paging during animation and accepts the next click after scrollend', async () => {
+    await tick();
+    vi.mocked(viewport.scrollTo).mockImplementation(() => {});
+    const next = row.root.querySelector<HTMLElement>('.ytwl-horizontal-next');
+    next?.click();
+    viewport.scrollLeft = 200;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    next?.click();
+    next?.click();
+    viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(1);
+    expect(viewport.scrollTo).toHaveBeenLastCalledWith({ left: 4 * 436, behavior: 'smooth' });
+    viewport.scrollLeft = 4 * 436;
+    viewport.dispatchEvent(new Event('scrollend'));
+    next?.click();
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(2);
+    expect(viewport.scrollTo).toHaveBeenLastCalledWith({ left: 8 * 436, behavior: 'smooth' });
+  });
+
+  it('allows Home to interrupt an animation before its first movement', async () => {
+    await tick();
+    vi.mocked(viewport.scrollTo).mockImplementation(() => {});
+    const next = row.root.querySelector<HTMLElement>('.ytwl-horizontal-next');
+    next?.click();
+    viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(viewport.scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'instant' });
+    next?.click();
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows wheel movement and a layout change to interrupt button paging', async () => {
+    await tick();
+    vi.mocked(viewport.scrollTo).mockImplementation(() => {});
+    const next = row.root.querySelector<HTMLElement>('.ytwl-horizontal-next');
+    next?.click();
+    viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true }));
+    next?.click();
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(2);
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 380.5, 300));
+    notifyResize([native]);
+    await tick();
+    next?.click();
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(3);
+  });
+
+  it('pages immediately without a lock when scrollend is unavailable', async () => {
+    await tick();
+    Reflect.deleteProperty(viewport, 'onscrollend');
+    expect('onscrollend' in viewport).toBe(false);
+    const next = row.root.querySelector<HTMLElement>('.ytwl-horizontal-next');
+    next?.click();
+    next?.click();
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(2);
+    expect(viewport.scrollTo).toHaveBeenLastCalledWith({ left: 8 * 436, behavior: 'instant' });
+  });
+
+  it('respects reduced motion without locking subsequent clicks', async () => {
+    await tick();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const next = row.root.querySelector<HTMLElement>('.ytwl-horizontal-next');
+    next?.click();
+    next?.click();
+    expect(viewport.scrollTo).toHaveBeenCalledTimes(2);
+    expect(viewport.scrollTo).toHaveBeenLastCalledWith({ left: 8 * 436, behavior: 'instant' });
+  });
+
+  it('does not wait for scrollend when an edge adjustment is below browser precision', async () => {
+    await tick();
+    const maximum = 5000 * 436 - 16 - 1728;
+    viewport.scrollLeft = maximum - 0.25;
+    viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(viewport.scrollTo).not.toHaveBeenCalled();
+    viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(viewport.scrollTo).toHaveBeenCalledWith({ left: maximum - 0.25 - 436, behavior: 'smooth' });
   });
 
   it('does not trap vertical wheel movement at either edge or zoom input', async () => {
