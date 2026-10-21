@@ -13,10 +13,11 @@ describe('native horizontal controls boundary', () => {
   });
 
   it('passes the observed model through a supported native wrapper', () => {
-    class NativeButton extends HTMLElement { data: unknown = null; }
+    class NativeButton extends HTMLElement { data: unknown = null; forceModernIconButton = false; }
     customElements.define('ytd-button-renderer', NativeButton);
     const arrow = createHorizontalArrow('right', 'Next saved videos');
     if (!(arrow.element instanceof NativeButton)) throw new Error('Missing native wrapper');
+    expect(arrow.element.forceModernIconButton).toBe(true);
     expect(arrow.element.data).toMatchObject({ style: 'STYLE_MONO_FILLED', icon: { iconType: 'CHEVRON_RIGHT' }, accessibility: { label: 'Next saved videos' }, isDisabled: false });
     const original = arrow.element.data;
     arrow.setDisabled(false);
