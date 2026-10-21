@@ -5,6 +5,10 @@ import { YtInitialPagePayloadSchema } from '../../shared/schemas';
 export interface YtRichGrid {
   contents?: YtFeedItem[];
   targetId?: string;
+  reflowOptions?: {
+    minimumRowsOfVideosAtStart?: number;
+    [key: string]: unknown;
+  };
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   resetFullFeedState,
 } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
+import { extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import type { BridgePayload, CachedVideo, DisplayMode, VideoOrder, YtFeedItem } from '../../shared/types';
 import { logger } from '../../shared/logger';
@@ -118,6 +119,7 @@ function getContentId(item: unknown): string | undefined {
 let sessionManager: FeedSessionManager;
 
 beforeEach(() => {
+  vi.mocked(getColumnCount).mockClear();
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
@@ -137,6 +139,54 @@ beforeEach(() => {
 });
 
 describe('horizontal first-row prototype', () => {
+  it('allows a leading section while preserving the other native reflow settings', () => {
+    const data = makeInitialData(makeNativeItems(3));
+    const grid = extractRichGrid(data);
+    if (!grid) throw new Error('Missing test rich grid');
+    const originalOptions = { minimumRowsOfVideosAtStart: 1, minimumRowsOfVideosBetweenSections: 1 };
+    grid.reflowOptions = originalOptions;
+    const context = {
+      bridgeData: makeBridgeData('first-row', 8),
+      currentPage: 'home',
+      feedSession: sessionManager,
+    } as const;
+
+    expect(modifyResponseData(data, 'ytInitialData', context).modified).toBe(true);
+    expect(grid.reflowOptions).toEqual({ minimumRowsOfVideosAtStart: 0, minimumRowsOfVideosBetweenSections: 1 });
+    expect(originalOptions.minimumRowsOfVideosAtStart).toBe(1);
+  });
+
+  it.each(['mixed', 'first-row-and-mixed', 'full-feed'] as const)(
+    'preserves native section placement in %s mode',
+    (mode) => {
+      const data = makeInitialData(makeNativeItems(8));
+      const grid = extractRichGrid(data);
+      if (!grid) throw new Error('Missing test rich grid');
+      const options = { minimumRowsOfVideosAtStart: 1, minimumRowsOfVideosBetweenSections: 1 };
+      grid.reflowOptions = options;
+      const context = { bridgeData: makeBridgeData(mode, 8), currentPage: 'home', feedSession: sessionManager } as const;
+
+      modifyResponseData(data, 'ytInitialData', context);
+      expect(grid.reflowOptions).toBe(options);
+    },
+  );
+
+  it('does not change native section placement when no videos are injected', () => {
+    const data = makeInitialData(makeNativeItems(3));
+    const grid = extractRichGrid(data);
+    if (!grid) throw new Error('Missing test rich grid');
+    const options = { minimumRowsOfVideosAtStart: 1 };
+    grid.reflowOptions = options;
+    const context = {
+      bridgeData: makeBridgeData('first-row', 0),
+      currentPage: 'home',
+      feedSession: sessionManager,
+    } as const;
+
+    expect(modifyResponseData(data, 'ytInitialData', context).modified).toBe(false);
+    expect(grid.reflowOptions).toBe(options);
+  });
+
   it('uses watched filtering and does not modify a native continuation', () => {
     const bridgeData = makeBridgeData('first-row', 5);
     bridgeData.settings.filterWatched = true;
@@ -152,16 +202,15 @@ describe('horizontal first-row prototype', () => {
     expect(nativeItems[0]).toMatchObject({
       richSectionRenderer: {
         content: {
-          shelfRenderer: {
-            content: {
-              horizontalListRenderer: {
-                items: ['wl1', 'wl3', 'wl4', 'wl5'].map((id) => ({ lockupViewModel: { contentId: id } })),
-              },
-            },
+          richShelfRenderer: {
+            contents: ['wl1', 'wl3', 'wl4', 'wl5'].map((id) => ({
+              richItemRenderer: { content: { lockupViewModel: { contentId: id } } },
+            })),
           },
         },
       },
     });
+    expect(extractRichGrid(data)?.reflowOptions?.minimumRowsOfVideosAtStart).toBe(0);
     expect(getColumnCount).not.toHaveBeenCalled();
 
     // Tier 1/Tier 2 replay must not insert another section.

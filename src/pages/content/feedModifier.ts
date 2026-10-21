@@ -340,8 +340,17 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     case 'first-row-and-mixed':
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
-    default:
-      return injectHorizontalFirstRow(feedItems, orderedVideos, { themedPalette, menuLabels, playlistId }) > 0;
+    default: {
+      const injected = injectHorizontalFirstRow(feedItems, orderedVideos, { themedPalette, menuLabels, playlistId }) > 0;
+      if (injected) {
+        const grid = extractRichGrid(data);
+        if (grid) {
+          // Native reflow otherwise postpones leading sections until after video rows.
+          grid.reflowOptions = { ...grid.reflowOptions, minimumRowsOfVideosAtStart: 0 };
+        }
+      }
+      return injected;
+    }
   }
 }
 

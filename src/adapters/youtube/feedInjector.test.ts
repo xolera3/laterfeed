@@ -116,14 +116,13 @@ describe('injectHorizontalFirstRow', () => {
     expect(feed[0]).toMatchObject({
       richSectionRenderer: {
         content: {
-          shelfRenderer: {
-            hideHeader: true,
-            content: {
-              horizontalListRenderer: {
-                force16By9ThumbnailAspectRatio: true,
-                previousButton: { buttonRenderer: { icon: { iconType: 'CHEVRON_LEFT' } } },
-                nextButton: { buttonRenderer: { icon: { iconType: 'CHEVRON_RIGHT' } } },
-                items: wlVideos.map((video) => ({
+          richShelfRenderer: {
+            isExpanded: false,
+            previousButton: { buttonViewModel: { iconName: 'CHEVRON_LEFT' } },
+            nextButton: { buttonViewModel: { iconName: 'CHEVRON_RIGHT' } },
+            contents: wlVideos.map((video) => ({
+              richItemRenderer: {
+                content: {
                   lockupViewModel: {
                     contentId: video.id,
                     metadata: { lockupMetadataViewModel: { title: { content: video.title } } },
@@ -131,9 +130,9 @@ describe('injectHorizontalFirstRow', () => {
                       commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: video.id } } } },
                     },
                   },
-                })),
+                },
               },
-            },
+            })),
           },
         },
       },

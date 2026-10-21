@@ -207,11 +207,13 @@ export function injectFirstRow(
 
 function createHorizontalArrow(iconType: 'CHEVRON_LEFT' | 'CHEVRON_RIGHT', label: string) {
   return {
-    buttonRenderer: {
-      style: 'STYLE_DEFAULT',
-      size: 'SIZE_DEFAULT',
-      icon: { iconType },
-      accessibilityData: { accessibilityData: { label } },
+    buttonViewModel: {
+      iconName: iconType,
+      accessibilityText: label,
+      style: 'BUTTON_VIEW_MODEL_STYLE_MONO',
+      type: 'BUTTON_VIEW_MODEL_TYPE_OUTLINE',
+      state: 'BUTTON_VIEW_MODEL_STATE_ACTIVE',
+      buttonSize: 'BUTTON_VIEW_MODEL_SIZE_DEFAULT',
     },
   };
 }
@@ -224,23 +226,19 @@ export function injectHorizontalFirstRow(
 ): number {
   if (videos.length === 0 || feedItems.length === 0) return 0;
 
-  const items = videos.map((video) => createWatchLaterItem(video, options).richItemRenderer.content);
+  const items = createFeedItems(videos, options);
 
   // RULE EXCEPTION: This branch prototypes a source-verified renderer chain absent
   // from our homepage captures. See docs/youtube/horizontal-row-prototype.md.
   feedItems.unshift({
     richSectionRenderer: {
       content: {
-        shelfRenderer: {
-          hideHeader: true,
-          content: {
-            horizontalListRenderer: {
-              items,
-              force16By9ThumbnailAspectRatio: true,
-              previousButton: createHorizontalArrow('CHEVRON_LEFT', 'Previous'),
-              nextButton: createHorizontalArrow('CHEVRON_RIGHT', 'Next'),
-            },
-          },
+        richShelfRenderer: {
+          title: { runs: [{ text: 'Saved videos' }] },
+          isExpanded: false,
+          contents: items,
+          previousButton: createHorizontalArrow('CHEVRON_LEFT', 'Previous'),
+          nextButton: createHorizontalArrow('CHEVRON_RIGHT', 'Next'),
         },
       },
     },

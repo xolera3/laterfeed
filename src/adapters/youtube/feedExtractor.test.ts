@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { extractFeedItems } from './feedExtractor';
+import { extractFeedItems, extractRichGrid } from './feedExtractor';
 
-function makeInitialData(items: unknown[]) {
+function makeInitialData(items: unknown[], reflowOptions?: unknown) {
   return {
     contents: {
       twoColumnBrowseResultsRenderer: {
@@ -11,6 +11,7 @@ function makeInitialData(items: unknown[]) {
               content: {
                 richGridRenderer: {
                   contents: items,
+                  reflowOptions,
                 },
               },
             },
@@ -82,4 +83,22 @@ describe('extractFeedItems', () => {
       .tabs[0].tabRenderer.content.richGridRenderer;
     expect(grid.contents[0]).toEqual({ injected: true });
   });
+});
+
+describe('rich-grid reflow options', () => {
+  it('keeps validated options and the original mutable grid reference', () => {
+    const options = { minimumRowsOfVideosAtStart: 1, minimumRowsOfVideosBetweenSections: 1 };
+    const data = makeInitialData(sampleItems, options);
+    const grid = extractRichGrid(data);
+
+    expect(grid).toBe(data.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.richGridRenderer);
+    expect(grid?.reflowOptions).toBe(options);
+  });
+
+  it.each([null, [], 'invalid', { minimumRowsOfVideosAtStart: '1' }].map((options) => ({ options })))(
+    'rejects malformed reflow configuration at the external payload boundary: $options',
+    ({ options }) => {
+      expect(extractRichGrid(makeInitialData(sampleItems, options))).toBeNull();
+    },
+  );
 });

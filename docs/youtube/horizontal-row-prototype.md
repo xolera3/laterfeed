@@ -1,66 +1,57 @@
 # Native horizontal first-row prototype
 
-Branch: `codex/prototype-horizontal-watch-later`. This is an experiment, not a verified production YouTube payload contract.
+Branch: `codex/prototype-horizontal-watch-later`. Experimental YouTube payload; browser validation is required.
 
-## Behavior
+## Current iteration
 
-On this branch, the existing **First row** display mode inserts one horizontal section before the native homepage feed. It receives every cached video that passes the existing watched filter, in the current default or shuffled order. The order is chosen once when the response is patched. Reprocessing the same response does not add another section or reshuffle it.
+First row now inserts `richSectionRenderer.content.richShelfRenderer`, with the entire filtered, ordered cache as `contents[].richItemRenderer.content.lockupViewModel`. Both native chevron button view models enable Polymer's horizontal mode; no compact sizing override is supplied. The native header is `Saved videos`. There is no supported hide-header switch for this component.
 
-The section uses YouTube's own renderers:
+All cards are stamped during shelf rendering. Arrow clicks then move the visible range without the old list's six-card lazy stage. This moves DOM work to initial rendering; it does not provide virtualization or reduce total DOM cost.
 
-```text
-richGridRenderer.contents[]
-  richSectionRenderer.content
-    shelfRenderer.content
-      horizontalListRenderer.items[]
-        lockupViewModel
-```
+After successful injection, the owning grid gets `reflowOptions.minimumRowsOfVideosAtStart: 0`; other options are retained. Native reflow otherwise postpones a leading section until after its minimum video rows, even when it is first in the source array. The change affects that grid's leading-row policy for native sections too, rather than just the extension section. Input array order and between-section spacing options are preserved. Other modes and skipped/empty injections retain their original reflow options.
 
-`createWatchLaterItem` retains its existing card payload. The horizontal list receives its inner `richItemRenderer.content`, without the grid-specific outer wrapper. Existing video links, menus and hover actions remain in that lockup payload. No custom DOM, CSS, event handlers, synthetic continuation or background fetch is added.
+Existing card links, menus and hover actions remain in their payloads. No custom DOM, CSS, event handlers, network fetches or synthetic continuations were added. Original feed items and continuation retain their references and array order. Reprocessing a response does not duplicate the shelf or reshuffle it. Mixed, First row & mixed, and Full feed retain their previous behavior. No setting, permission or migration was added. The list ends without looping; live cache updates take effect on the next fresh feed render.
 
-The native recommendations, sections and continuation keep their original object references and order. First-row injection is skipped on continuation responses. **Mixed**, **First row & mixed**, and **Full feed** keep their existing behavior; in particular, First row & mixed still has its ordinary grid first row. There is no new persistent setting or migration. Switching branches restores the previous meaning of First row.
+## Browser evidence from the first iteration
 
-This is a finite traversal of the cached playlist, without repetition after its end. New cache contents are used on the next fresh feed render; this prototype does not reconcile an already-rendered horizontal list in place.
+The user tested `shelfRenderer.content.horizontalListRenderer`: it appeared in the second/third row, used six miniature cards with blank space, and stalled on first Next **only when the row had not filled**. A later refresh produced a full row and smooth scrolling.
 
-## Evidence and deliberate exception
+Read-only live DOM inspection found four native cards before the extension section, four main-grid columns, regular card width 420 px versus horizontal-list width 214 px, and 401 stamped saved cards after interaction. Source confirms initialCount=6, a synchronous fill of the remainder on Next, and a resize path that can fill remaining items when rendered contents are narrower than their container. This explains possible different timing; no cold-start performance trace was captured.
 
-The new wrapper is based on renderer code, not an observed horizontal regular-video shelf from our homepage capture. Its construction therefore has a local `RULE EXCEPTION` comment as required by the agent guide. Browser validation is required before treating it as a supported payload shape.
+The new rich-shelf iteration tests standard sizing and complete initial population. Existing Shorts DOM IDs matched the Polymer template.
 
-Evidence comes from the supplied `dev-data/yt-webclient-source/fullpage/` snapshot, prepared under `dev-data/yt-webclient-source/agent_work/horizontal-scroll/`. The original main bundle SHA-256 is `cba7ab20925d76be0ab553aa6fd4c0e872c437e1a890214fad87cffa9fd51fce`. The following lines refer to the 464,466-line prepared bundle, not the older September bundle:
+## Current browser check (2026-10-21)
 
-| Contract | Source location |
+After the user manually reloaded the updated extension and homepage, read-only DOM inspection confirmed the saved-video section is the grid's first child, with `has-chevron-buttons` and four visible columns. Before any arrow interaction, it already contained 401 native lockup cards. Their width was 420 px, matching the regular cards below; closing the guide changed both to 462 px, and reopening it restored both to 420 px while the section remained first.
+
+Next moved the fifth card to the first visible position, Previous returned to the start and became disabled, and the count remained 401 throughout. The old horizontal-list component was absent. A local screenshot is saved under `dev-data/yt-webclient-source/agent_work/horizontal-scroll/prototype-rich-shelf.png` (not committed). This verifies placement, sizing and native arrow operation in this browser session; it is not a frame-time measurement or proof of low initial-render cost.
+
+## Source contract and deliberate exception
+
+The construction retains a local `RULE EXCEPTION`: no homepage capture contains this exact regular-video horizontal shelf. It is based on verified renderer source and a downloads-shelf producer, rather than a server-proven homepage contract.
+
+Source snapshot: `dev-data/yt-webclient-source/fullpage/`, prepared in `agent_work/horizontal-scroll/`. Original main JS SHA-256: `cba7ab20925d76be0ab553aa6fd4c0e872c437e1a890214fad87cffa9fd51fce`. References below use its 464,466-line formatted bundle.
+
+| Contract | Source lines |
 | --- | --- |
-| Rich grid accepts rich sections | 359792–359822 |
-| Rich section accepts `shelfRenderer` | 358790 |
-| Shelf accepts `content.horizontalListRenderer` | 237290–237317 |
-| Horizontal list stamps direct `lockupViewModel` items | 204970–204983 |
-| Previous/next slots accept `buttonRenderer`, with locally bound callbacks | 205024–205045; 177536–177565 |
-| Optional title and `hideHeader` behavior | 237503–237513 |
-| `force16By9ThumbnailAspectRatio` reaches the native card | 204975–204983 |
-| Initial item count, native lazy-list and scrolling behavior | 205056–205072; 176886–176908; 177112–177137; 177362–177435 |
+| Grid to section to rich shelf to regular lockup | 359792–359822; 358762–358779; 231343–231362; 229737–229789 |
+| Both arrows expose all contents; clicks move range | 231292–231323; 231659–231691; 231867–231896 |
+| Standard sizing without compact override | 231397–231437; 49800–49828 |
+| Producer's native chevron button view models | 51519–51541 |
+| Reflow section postponement and options | 306212–306215; 306312–306324; 360363–360403 |
+| Previous list's initial six, first-click fill and resize fill | 205056–205072; 177002–177021; 177362–177379; 177398–177401; 177441–177449 |
 
-The arrow button structure is based on `dev-data/raw-captures/ytInitialData.raw.json` at `contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.richGridRenderer.header.feedFilterChipBarRenderer.{previousButton,nextButton}.buttonRenderer`: `STYLE_DEFAULT`, `SIZE_DEFAULT`, `CHEVRON_LEFT` / `CHEVRON_RIGHT`, and nested `accessibilityData.accessibilityData.label`. The prototype does not copy tracking data or commands from the capture. The list's local callbacks handle the arrow clicks without a service endpoint. These buttons were captured in a chip bar, so their use in this list also requires browser validation.
+Arrow models use iconName, accessibilityText, MONO/OUTLINE/ACTIVE style/type/state and default size as in the producer, without tracking directives or endpoints. Native callbacks perform scrolling. The captured initial rich grid has minimumRowsOfVideosAtStart=1 and minimumRowsOfVideosBetweenSections=1. The new external-payload schema validates the option before mutation; only the first setting is replaced.
 
-## Known limits
+## Remaining limits and manual checks
 
-- Home horizontal-list cards use native compact sizing (source base width 210 px); they are not guaranteed to match the current rich-grid card dimensions. The prototype forces 16:9 thumbnails but does not override native layout.
-- The list initially stamps a small subset, but its first next/wheel/drag/focus interaction can stamp all remaining items. This is not viewport virtualization. The settings allow 5000 cached videos; costs at that scale are unmeasured.
-- Native wheel handling reads horizontal delta, or a dominant delta with Shift. Actual mouse, touchpad, touch and keyboard behavior must be checked in the browser.
-- The arrow accessibility labels are currently English (`Previous`, `Next`). The shelf header is hidden. Localization is deferred until the native wrapper is proven.
-- The selected renderer type bypasses the `web_enable_cow_rich_shelf_renderer` switch. This does not establish compatibility with every other YouTube experiment or runtime variant.
-- Unsupported shapes might fail silently in YouTube after injection. The extension catches construction errors before inserting the section, but it cannot infer successful native rendering from a successful payload mutation. There is no speculative automatic DOM fallback.
-- Removal, Undo, live sync and Back/Forward position restoration inside this new container have not been verified. Existing cached-response deduplication is covered by tests; that is not a browser restoration test.
+- All-card rendering may cause initial-load cost for 401 items and especially 5000. Measure initial rendering separately from first-click responsiveness.
+- Dimensions and guide-driven resize were checked in the session above. Further viewport sizes, pointer/keyboard behavior, removal/Undo, live sync and Back/Forward position restoration remain unverified.
+- Horizontal rich-shelf arrows are established for Polymer only. CoW's shelf is expansion-based; this prototype neither forces experiment flags nor adds a speculative fallback.
+- Header and arrow labels are English. There is no custom layout CSS or DOM recovery.
 
-## Running and evaluating
+Use Node from `.nvmrc` and Yarn Classic. Run `yarn dev:chrome` (or the existing Firefox development workflow), manually reload the unpacked extension, then reload the homepage. The agent must ask for the manual extension reload when the updated development bundle is ready; its browser tool cannot access `chrome://extensions/`.
 
-Use Node from `.nvmrc` and Yarn Classic. Build the local development copy with `yarn dev:chrome` (or the existing Firefox development workflow), then manually reload that unpacked extension and a YouTube homepage tab. Select the existing First row mode. Keep a working copy of the ordinary main-branch extension available for comparison.
+On the first page load, check that the shelf precedes recommendations, has standard-sized cards and fills the visible width before clicking. Check Next/Previous to the end and back, menu/hover actions, focus, viewport resize, guide open/closed, and normal vertical pagination. Test other display modes and watched/empty states. Profile 50/500/5000 cards in a suitable test setup before claiming scale support.
 
-The prototype does not require a new extension permission, account connection or sync strategy. Do not change the active account or playlist just to test the container.
-
-1. Use a cache larger than one visible row. Confirm the first section has native video cards, and that all ordinary recommendations and vertical continuation remain below it. Check the browser console for renderer errors or a blank shelf.
-2. Click next and previous; reach the final video and return to the first. Check horizontal wheel/Shift+wheel or touchpad input and keyboard focus. Open a video menu, dismiss it, and verify hover actions without invoking destructive playlist changes.
-3. Resize the viewport and open/close the guide. Inspect card aspect ratio, clipping, controls and reachable end items. Check Back/Forward after navigating through a video; distinguish preserved data from restored scroll position.
-4. Check watched filtering, default/shuffled order, empty cache and extension disabled states. Confirm each other display mode retains its previous behavior.
-5. Profile 50, 500 and 5000 cached items in a disposable test setup. Measure DOM count before/after the first horizontal interaction, interaction latency and memory. Do not claim large-list suitability from payload-only unit tests.
-
-Automated regression tests cover the injected payload, preservation of the vertical feed/continuation, filtering, response replay and shuffle stability. A completed browser check must be recorded separately; passing `yarn verify` does not establish native rendering.
+Automated tests cover payload/order/filtering, response replay, feed references/continuation, preserved reflow settings and invalid option input. Passing `yarn verify` is not a native rendering or frame-time test.
