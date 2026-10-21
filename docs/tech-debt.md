@@ -10,6 +10,17 @@ This document tracks deferred refactoring tasks, architectural improvements, and
 
 ---
 
+## [DEBT-0004] Inline Ad Preview Overlap in Custom Horizontal Row
+
+- **Date:** 2026-10-21
+- **Location:** `src/pages/content/HorizontalRowView.ts`
+- **Priority:** High
+- **Status:** Deferred at the user's request; preferred direction is native preview dismissal on row layout change.
+
+The user observed an autoplay ad overlay over the saved row, with its actual ad thumbnail below. Source analysis supports cached preview coordinates becoming stale after row insertion; the exact race has not been independently reproduced. The native no-payload `yt-terminate-video-preview-action` clears the pending preview and its state. Dismissing it can stop the current ad autoplay while leaving the ad card intact; automatic resumption is not established. No dismissal code has been added. Preserve native feed behavior and verify the action in the browser before implementing. Evidence, source references and the preserved local screenshot are in [the prototype research record](youtube/custom-scroll-prototype.md#deferred-inline-ad-preview-overlap).
+
+---
+
 ## Template (Flexible)
 
 ### [DEBT-0000] Refactoring / Optimization Title

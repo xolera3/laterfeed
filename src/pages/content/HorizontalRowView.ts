@@ -10,8 +10,7 @@ const STYLE = `
 .ytwl-horizontal-viewport::-webkit-scrollbar { display:none; }
 .ytwl-horizontal-track { position:relative; }
 .ytwl-horizontal-card { position:absolute !important; top:0; margin:0 !important; min-width:0 !important; max-width:none !important; }
-.ytwl-horizontal-card h3 a { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; }
+.ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; transform:translateY(-50%); }
 .ytwl-horizontal-arrow[hidden] { display:none !important; }
 .ytwl-horizontal-arrow-fallback { border:1px solid var(--yt-spec-10-percent-layer,#555); border-radius:50%; background:var(--yt-spec-raised-background,#212121); color:var(--yt-spec-text-primary,#fff); cursor:pointer; font:28px/1 Arial; padding:0; box-shadow:0 2px 6px #0003; }
 .ytwl-horizontal-arrow:focus-visible,.ytwl-horizontal-viewport:focus-visible { outline:2px solid var(--yt-spec-call-to-action,#3ea6ff); outline-offset:2px; }
@@ -36,6 +35,8 @@ export class HorizontalRowView {
   private gap = 0;
   private columns = 1;
   private rowWidth = 0;
+  private rowHeight = 0;
+  private nativeReference: Element | null = null;
   private menuMayBeOpen = false;
   private ready = false;
   private disposed = false;
@@ -91,7 +92,7 @@ export class HorizontalRowView {
       if (event.target.closest('.ytwl-horizontal-card yt-lockup-metadata-view-model button')) this.menuMayBeOpen = true;
     }, { signal });
     this.resize = new ResizeObserver((entries) => {
-      this.needsMeasure ||= entries.some(entry => entry.target === this.contents);
+      this.needsMeasure ||= entries.some(entry => entry.target === this.contents || entry.target === this.nativeReference);
       this.schedule();
     });
   }
@@ -132,25 +133,32 @@ export class HorizontalRowView {
         && element.getBoundingClientRect().width > 0);
     const native = nativeCards[0];
     if (!native) return false;
+    if (this.nativeReference !== native) {
+      if (this.nativeReference) this.resize.unobserve(this.nativeReference);
+      this.nativeReference = native;
+      this.resize.observe(native);
+    }
     const width = native.getBoundingClientRect().width;
     const style = getComputedStyle(this.contents);
     const gap = Number.parseFloat(style.getPropertyValue('--ytd-rich-grid-item-margin'));
     const columns = Number.parseInt(style.getPropertyValue('--ytd-rich-grid-items-per-row'), 10);
     if (!(width > 0 && Number.isFinite(gap) && gap >= 0 && columns > 0)) return false;
     if (getComputedStyle(this.contents).direction === 'rtl') throw new Error('RTL layout not supported by this prototype');
+    const rowWidth = Math.min(this.contents.clientWidth - gap, columns * (width + gap) - gap);
+    if (!(rowWidth > 0)) return false;
     const previousPitch = this.width + this.gap;
-    if (this.width === width && this.gap === gap && this.columns === columns) return true;
+    if (this.width === width && this.gap === gap && this.columns === columns && this.rowWidth === rowWidth) return true;
     const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
     this.width = width;
     this.gap = gap;
     this.columns = columns;
-    this.rowWidth = Math.min(this.contents.clientWidth - gap, columns * (width + gap) - gap);
+    this.rowWidth = rowWidth;
+    this.rowHeight = 0;
     this.root.style.width = `${this.rowWidth}px`;
     this.track.style.width = `${this.videos.length * (width + gap) - gap}px`;
-    // Match the native first row's height for this geometry. Overscan, long titles
-    // and retained focus outside the viewport must not push recommendations down.
+    // Reserve space while the first saved card renders. Once ready, its own
+    // content supplies the height; unrelated native titles cannot size our row.
     this.track.style.height = `${Math.ceil(Math.max(...nativeCards.slice(0, columns).map(card => card.getBoundingClientRect().height)))}px`;
-    this.previous.element.style.top = this.next.element.style.top = `${width * 9 / 32 - 20}px`;
     for (const [index, card] of this.cards) this.position(card, index);
     this.viewport.scrollLeft = position * (width + gap);
     return true;
@@ -209,6 +217,16 @@ export class HorizontalRowView {
       if (!this.cards.has(index)) this.addCard(index);
     }
     const cards = Array.from(this.cards.values());
+    // Retain the largest observed height for this geometry. Recycling cards
+    // must not shrink the row; a width/column change starts a fresh measurement.
+    this.rowHeight = Math.max(this.rowHeight, Math.ceil(Math.max(...cards.map(card => card.getBoundingClientRect().height))));
+    this.track.style.height = `${this.rowHeight}px`;
+    const thumbnail = cards[0]?.querySelector('yt-thumbnail-view-model');
+    if (thumbnail) {
+      const bounds = thumbnail.getBoundingClientRect();
+      const top = bounds.top - this.track.getBoundingClientRect().top + bounds.height / 2;
+      this.previous.element.style.top = this.next.element.style.top = `${top}px`;
+    }
     // Native feedback extends outside the card's layout box. Reserve its measured
     // overflow in our viewport instead of clipping or changing YouTube's internals.
     const inset = Math.ceil(Math.max(0, ...cards.map(card => Math.max(

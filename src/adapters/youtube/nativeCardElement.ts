@@ -6,7 +6,6 @@ export function createNativeCardElement(video: CachedVideo, options: CreateCardO
   const card = document.createElement('ytd-rich-item-renderer');
   const data = createWatchLaterItem(video, options).richItemRenderer;
   if (!data || !('data' in card)) return null;
-  if ('force16By9ThumbnailAspectRatio' in card) card.force16By9ThumbnailAspectRatio = true;
 
   // RULE EXCEPTION: This branch tests independent native component mounting rather
   // than payload-only rendering (ADR 0001). No private factory or minified handle.

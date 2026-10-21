@@ -18,21 +18,33 @@ vi.mock('../../adapters/youtube/nativeCardElement', () => ({
 let row: HorizontalRowView;
 let viewport: HTMLElement;
 let failure: Mock<(reason: unknown) => void>;
+let notifyResize: (targets: Element[]) => void;
+let native: Element;
+let availableWidth: number;
 const tick = async () => { await vi.advanceTimersByTimeAsync(20); };
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) {
+      notifyResize = targets => callback(targets.map(target => ({ target,
+        contentRect: target.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [],
+      })), this);
+    }
+    observe() {} unobserve() {} disconnect() {}
+  });
   document.body.innerHTML = '<div id="grid"><div id="contents" style="--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:4"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></div>';
   const contents = document.getElementById('contents');
-  const native = contents?.firstElementChild;
-  if (!contents || !native) throw new Error('Missing fixture');
+  const reference = contents?.firstElementChild;
+  if (!contents || !reference) throw new Error('Missing fixture');
+  native = reference;
   vi.spyOn(native, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 336));
   const ad = document.createElement('ytd-rich-item-renderer');
   ad.innerHTML = '<div id="content"><ytd-ad-slot-renderer><yt-lockup-view-model></yt-lockup-view-model></ytd-ad-slot-renderer></div>';
   vi.spyOn(ad, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 900));
   contents.prepend(ad);
-  Object.defineProperty(contents, 'clientWidth', { value: 1744 });
+  availableWidth = 1744;
+  Object.defineProperty(contents, 'clientWidth', { get: () => availableWidth });
   failure = vi.fn();
   row = new HorizontalRowView(contents, Array.from({ length: 5000 }, (_, index) => ({
     id: `video${index}`, title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg',
@@ -56,6 +68,64 @@ afterEach(() => {
 });
 
 describe('custom viewport observable behavior', () => {
+  it('fits taller saved metadata and retains its height after those cards are recycled', async () => {
+    await tick();
+    const card = row.root.querySelector('.ytwl-horizontal-card');
+    if (!card) throw new Error('Missing saved card');
+    vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 371.4));
+    notifyResize([card]);
+    await tick();
+    const track = row.root.querySelector('.ytwl-horizontal-track');
+    expect(track?.getAttribute('style')).toContain('height: 372px');
+    viewport.scrollLeft = 100 * 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    expect(card.isConnected).toBe(false);
+    expect(track?.getAttribute('style')).toContain('height: 372px');
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('remeasures after native card resizing even when the contents size stays unchanged', async () => {
+    await tick();
+    viewport.scrollLeft = 4 * 436;
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 380.5, 300));
+    notifyResize([native]);
+    await tick();
+    const cards = row.root.querySelectorAll<HTMLElement>('.ytwl-horizontal-card');
+    expect(cards[0]?.style.width).toBe('380.5px');
+    expect(row.root.style.width).toBe('1570px');
+    expect(viewport.scrollLeft).toBe(4 * 396.5);
+  });
+
+  it('allows a smaller row height after a geometry change and uses measured thumbnail height', async () => {
+    await tick();
+    const card = row.root.querySelector('.ytwl-horizontal-card');
+    if (!card) throw new Error('Missing saved card');
+    vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 400));
+    notifyResize([card]);
+    await tick();
+    expect(row.root.querySelector('.ytwl-horizontal-track')?.getAttribute('style')).toContain('height: 400px');
+    vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 380.5, 280));
+    const thumbnail = card.querySelector('yt-thumbnail-view-model');
+    if (!thumbnail) throw new Error('Missing thumbnail');
+    vi.spyOn(thumbnail, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 380.5, 200));
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 380.5, 300));
+    notifyResize([native]);
+    await tick();
+    expect(row.root.querySelector('.ytwl-horizontal-track')?.getAttribute('style')).toContain('height: 336px');
+    expect(row.root.querySelector<HTMLElement>('.ytwl-horizontal-next')?.style.top).toBe('100px');
+  });
+
+  it('updates the available row width without requiring a different native card width', async () => {
+    await tick();
+    availableWidth = 1600;
+    const contents = document.getElementById('contents');
+    if (!contents) throw new Error('Missing native contents');
+    notifyResize([contents]);
+    await tick();
+    expect(row.root.style.width).toBe('1584px');
+  });
+
   it('retains bounded cards even after jumping through a large playlist', async () => {
     await tick();
     expect(row.root.querySelectorAll('.ytwl-horizontal-card')).toHaveLength(8);
