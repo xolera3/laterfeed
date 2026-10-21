@@ -16,12 +16,12 @@ Use `git switch codex/prototype-horizontal-watch-later` to return to the measure
 
 ## Required stability boundary
 
-The user requires resilient behavior built on established mechanisms, with controlled loss of extension functionality when incompatible with YouTube.
+The user requires resilient behavior built on established mechanisms, with controlled loss of extension functionality when incompatible with YouTube. Internal YouTube mechanisms are acceptable dependencies: the existing extension already uses them. Undocumented does not automatically mean unsuitable. Avoid overtly brittle solutions, and present consequential compatibility trade-offs to the user for assessment before implementing them.
 
-- No runtime calls through minified function names, bundle namespace scans, private factory discovery, source-text matching or code injection into the bundle. Reading minified source to understand a contract is allowed; depending on its generated identifiers at runtime is not.
-- No new global renderer/prototype patches, forced YouTube experiment flags or guessed component methods to make custom mounting work. Existing interception infrastructure is not evidence that a new mounting mechanism is supported.
+- The user's stated criterion excludes runtime dependency on minified function names or similarly transient implementation handles. Reading minified source to understand a contract is allowed. If a candidate would require such a dependency, explain that conflict and discuss alternatives; do not silently introduce it.
+- Bundle namespace scans, private factory discovery, source-text matching, new global renderer/prototype patches and forced experiment flags are signs of potentially brittle coupling, not a blanket prohibition on internal APIs. Present the concrete dependency, evidence, likely failure modes, impact on native YouTube, detection/recovery and alternatives before proceeding with such a design. The user assesses the options.
 - Use browser standards for the extension-owned container, scrolling, input handling and lifecycle. Scope styles and listeners to the extension's own UI.
-- Native cards may be used only through a confirmed component/data contract. Registration of a custom element alone is insufficient proof of independent mounting, event handling, cleanup or compatibility across renderer implementations.
+- Prefer observed component/data contracts and validate candidate mounting routes in a limited experiment. Registration of a custom element alone is insufficient proof of independent mounting, event handling, cleanup or compatibility across renderer implementations.
 - An undocumented component/data contract remains a YouTube dependency, even after a successful browser experiment. Web-standard element creation does not make the YouTube component a public or versioned API. Detect unsupported behavior and remove/omit the extension row; preserve the native feed.
 - Avoid relocating or cloning existing recommendation nodes, stealing their component instances, rebuilding their ancestors, or repeatedly fighting YouTube's DOM updates. Establish a verified insertion point outside the grid-managed item list before mounting.
 - A bounded wait may allow component registration and page readiness without blocking native rendering. On failure, stop the attempt for that page lifecycle; no automatic reload or perpetual repair loop.
@@ -32,7 +32,7 @@ The existing `createWatchLaterItem()` constructs `richItemRenderer.content.locku
 
 Creating a fresh registered `ytd-rich-item-renderer` and assigning the rich-item data is a candidate to test, not an established independent-mount API. The observed producers use YouTube's stamper/component framework. There is no verified public standalone mounting or disposal API in the research so far.
 
-Start with one new card inside an extension-owned light-DOM container under the normal YouTube application ancestry. Verify rendering, sizing, navigation, menus, hover behavior and cleanup/remount. Do not promote this candidate by reaching into private factories if direct component mounting fails. Record the failed hypothesis and reassess the approach.
+Start with one new card inside an extension-owned light-DOM container under the normal YouTube application ancestry. Verify rendering, sizing, navigation, menus, hover behavior and cleanup/remount. If direct component mounting fails, record the failed hypothesis. Present alternatives and their additional coupling to the user before escalating to a different internal integration mechanism.
 
 Only after that boundary works should the prototype add horizontal overflow, controls and a bounded window of cards. Validate navigation away/back, filter chips, guide/viewport resize, account and settings changes, open menus/focus during window updates, and preservation of native feed pagination. Passing one render test does not establish long-term stability.
 
