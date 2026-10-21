@@ -21,7 +21,6 @@ export class CustomHorizontalRow {
   private frame = 0;
   private failed = false;
   private navigating = false;
-  private departingHome = false;
   private options: CreateCardOptions = {};
   private chipEvents: AbortController | null = null;
 
@@ -32,7 +31,9 @@ export class CustomHorizontalRow {
     this.chipEvents = null;
     this.failed = false;
     this.options = {};
-    if (this.departingHome && this.isHomeVisible()) {
+    // A refreshed payload does not invalidate a snapshot still owned by the
+    // native cached home. Native container replacement is observed separately.
+    if (this.view?.isAttached && this.homeBrowse()) {
       this.stopWaiting();
       return;
     }
@@ -46,14 +47,12 @@ export class CustomHorizontalRow {
 
   navigateStart(): void {
     this.navigating = true;
-    this.departingHome = this.view !== null;
     this.beginFeed();
   }
 
   navigateFinish(): void {
     this.navigating = false;
     this.failed = false;
-    if (isActivePage(this.context().currentPage)) this.departingHome = false;
     this.refresh();
   }
 
@@ -71,17 +70,21 @@ export class CustomHorizontalRow {
   }
 
   private reconcile(): void {
-    // Navigation events can precede the native page switch. Keep the outgoing
-    // row in layout until YouTube hides its home browse, including bridge updates.
-    if (this.navigating || this.departingHome && this.isHomeVisible()) return;
-    this.departingHome = false;
+    if (this.navigating) return;
     const context = this.context();
     const bridge = context.bridgeData;
-    if (!isActivePage(context.currentPage)
-      || !bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings)) {
+    if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings)) {
       this.chipEvents?.abort();
       this.chipEvents = null;
       this.clear();
+      return;
+    }
+    if (this.view && (!this.view.isAttached || !this.homeBrowse())) this.clear();
+    if (!isActivePage(context.currentPage)) {
+      this.chipEvents?.abort();
+      this.chipEvents = null;
+      this.stopWaiting();
+      this.view?.setActive(this.isHomeVisible());
       return;
     }
     if (context.feedSession.isNativeChipActive) {
@@ -89,11 +92,13 @@ export class CustomHorizontalRow {
       return;
     }
     if (this.failed) return;
-    // A mounted row keeps its snapshot until a new feed/navigation. Storage
-    // messages must not replace focused cards or reset the user's scroll position.
+    // Keep the owned snapshot across storage updates and cached navigation.
+    // Native container replacement or explicit clearing ends its lifetime.
     if (this.view) {
+      const visible = this.isHomeVisible();
+      this.view.setActive(visible);
       const grid = this.view.root.parentElement;
-      if (grid) this.trackChipActions(grid);
+      if (visible && grid) this.trackChipActions(grid);
       return;
     }
     if (!isCacheOwnerValid(context)) return;
@@ -128,24 +133,30 @@ export class CustomHorizontalRow {
       { ...this.options, playlistId: bridge.settings.playlistId }, reason => this.fail(reason));
     this.view.mount();
     this.removal = new MutationObserver(() => {
-      if (this.departingHome && !this.isHomeVisible()) {
-        this.clear();
-        if (!this.navigating) this.refresh();
+      if (this.view && (!this.view.isAttached || this.view.root.parentElement !== grid || !this.homeBrowse())) {
+        this.fail('Native grid removed the extension row; no automatic repair attempted');
         return;
       }
-      if (this.view && (!this.view.root.isConnected || this.view.root.parentElement !== grid)) {
-        this.fail('Native grid removed the extension row; no automatic repair attempted');
-      }
+      this.view?.setActive(this.isHomeVisible());
+      if (!this.navigating) this.refresh();
     });
     this.removal.observe(grid, { childList: true });
     const home = grid.closest('ytd-browse[page-subtype="home"]');
     if (grid.parentElement && grid.parentElement !== home) this.removal.observe(grid.parentElement, { childList: true });
-    if (home) this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+    if (home) {
+      this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden', 'page-subtype'] });
+      if (home.parentElement) this.removal.observe(home.parentElement, { childList: true });
+    }
+  }
+
+  private homeBrowse(): HTMLElement | null {
+    const home = this.view?.root.closest('ytd-browse[page-subtype="home"]');
+    return home instanceof HTMLElement ? home : null;
   }
 
   private isHomeVisible(): boolean {
-    const home = this.view?.root.closest('ytd-browse[page-subtype="home"]');
-    return home instanceof HTMLElement && home.isConnected && !home.hidden;
+    const home = this.homeBrowse();
+    return home !== null && home.isConnected && !home.hidden;
   }
 
   private wait(): void {
@@ -189,7 +200,6 @@ export class CustomHorizontalRow {
   }
 
   private clear(): void {
-    this.departingHome = false;
     this.stopWaiting();
     this.removal?.disconnect();
     this.removal = null;

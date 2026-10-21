@@ -42,6 +42,8 @@ export class HorizontalRowView {
   private disposed = false;
   private needsMeasure = false;
   private scrolling = false;
+  private active = true;
+  private offset = 0;
 
   constructor(
     private readonly contents: HTMLElement,
@@ -63,6 +65,8 @@ export class HorizontalRowView {
     this.root.append(style, this.viewport, this.previous.element, this.next.element);
     const signal = this.abort.signal;
     this.viewport.addEventListener('scroll', () => {
+      if (!this.active) return;
+      this.offset = this.viewport.scrollLeft;
       if (this.menuMayBeOpen) {
         this.menuMayBeOpen = false;
         closeNativePopup(this.root);
@@ -75,12 +79,14 @@ export class HorizontalRowView {
       if (event.target === this.viewport) this.scrolling = false;
     }, { passive: true, signal });
     this.viewport.addEventListener('wheel', (event) => {
+      if (!this.active) return;
       const delta = horizontalWheelDelta(event, this.viewport.scrollLeft,
         this.maximumOffset(), this.rowWidth);
       if (delta === null) return;
       event.preventDefault();
       this.scrolling = false;
       this.viewport.scrollLeft += delta;
+      this.offset = this.viewport.scrollLeft;
     }, { passive: false, signal });
     this.previous.element.addEventListener('click', () => this.move(-this.columns), { signal });
     this.next.element.addEventListener('click', () => this.move(this.columns), { signal });
@@ -111,6 +117,43 @@ export class HorizontalRowView {
     this.resize.observe(this.contents);
     if (!this.measure()) throw new Error('Native card geometry unavailable');
     const card = this.addCard(0);
+    this.startProbe(card);
+  }
+
+  get isAttached(): boolean {
+    return this.root.isConnected && this.contents.isConnected
+      && this.root.parentElement === this.contents.parentElement;
+  }
+
+  /** Keep the cached DOM and its geometry, but do no work on a hidden page. */
+  setActive(active: boolean): void {
+    if (this.disposed || this.active === active) return;
+    this.active = active;
+    this.scrolling = false;
+    this.menuMayBeOpen = false;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    if (!active) {
+      this.resize.disconnect();
+      this.probe?.disconnect();
+      clearTimeout(this.probeTimer);
+      return;
+    }
+    this.resize.observe(this.contents);
+    if (this.nativeReference?.isConnected) this.resize.observe(this.nativeReference);
+    for (const card of this.cards.values()) this.resize.observe(card);
+    this.viewport.scrollLeft = this.offset;
+    this.needsMeasure = true;
+    if (!this.ready) {
+      const card = this.cards.get(0);
+      if (card) this.startProbe(card);
+    }
+    this.schedule();
+  }
+
+  private startProbe(card: HTMLElement): void {
+    this.probe?.disconnect();
+    clearTimeout(this.probeTimer);
     this.probe = new MutationObserver(() => this.checkProbe(card));
     this.probe.observe(card, { childList: true, subtree: true });
     this.probeTimer = setTimeout(() => {
@@ -120,7 +163,7 @@ export class HorizontalRowView {
   }
 
   private checkProbe(card: HTMLElement): void {
-    if (this.disposed || this.ready) return;
+    if (this.disposed || !this.active || this.ready) return;
     const lockup = card.querySelector('yt-lockup-view-model');
     const link = lockup?.querySelector('h3 a[href]');
     const image = lockup?.querySelector('yt-thumbnail-view-model img');
@@ -167,6 +210,7 @@ export class HorizontalRowView {
     for (const [index, card] of this.cards) this.position(card, index);
     this.scrolling = false;
     this.viewport.scrollLeft = position * (width + gap);
+    this.offset = this.viewport.scrollLeft;
     return true;
   }
 
@@ -195,7 +239,7 @@ export class HorizontalRowView {
   }
 
   private schedule(): void {
-    if (this.frame || this.disposed) return;
+    if (this.frame || this.disposed || !this.active) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       try {
@@ -251,6 +295,7 @@ export class HorizontalRowView {
   }
 
   private move(amount: number, smooth = true): void {
+    if (!this.active) return;
     if (smooth && this.scrolling) return;
     const left = Math.max(0, Math.min(this.maximumOffset(), this.viewport.scrollLeft + amount * (this.width + this.gap)));
     if (Math.abs(left - this.viewport.scrollLeft) <= 1 && !this.scrolling) return;
@@ -258,6 +303,7 @@ export class HorizontalRowView {
     // Without scrollend support, use immediate paging instead of a timed lock.
     this.scrolling = smooth && 'onscrollend' in this.viewport && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.viewport.scrollTo({ left, behavior: this.scrolling ? 'smooth' : 'instant' });
+    this.offset = this.viewport.scrollLeft;
   }
 
   dispose(): void {

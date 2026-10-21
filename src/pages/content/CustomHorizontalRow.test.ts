@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, type BridgePayload, type CachedVideo } from '../../sh
 import type { ModifyContext } from './feedModifier';
 
 const fake = vi.hoisted(() => ({
-  mounts: vi.fn(), disposals: vi.fn(),
+  mounts: vi.fn(), disposals: vi.fn(), activity: vi.fn(),
   fail: null as ((reason: unknown) => void) | null,
 }));
 vi.mock('./HorizontalRowView', () => ({
@@ -16,6 +16,8 @@ vi.mock('./HorizontalRowView', () => ({
       fake.fail = onFailure;
     }
     mount() { this.contents.before(this.root); }
+    get isAttached() { return this.root.isConnected && this.contents.isConnected && this.root.parentElement === this.contents.parentElement; }
+    setActive(active: boolean) { fake.activity(active); }
     dispose() { fake.disposals(); this.root.remove(); }
   },
 }));
@@ -34,6 +36,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   fake.mounts.mockClear();
   fake.disposals.mockClear();
+  fake.activity.mockClear();
   document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
   if (!customElements.get('ytd-rich-item-renderer')) customElements.define('ytd-rich-item-renderer', class extends HTMLElement {});
   const native = document.querySelector('ytd-rich-item-renderer');
@@ -51,6 +54,7 @@ beforeEach(() => {
   row = new CustomHorizontalRow(() => context);
 });
 afterEach(async () => {
+  bridge.settings.enabled = false;
   document.querySelector('ytd-browse')?.setAttribute('hidden', '');
   row.navigateStart();
   context.currentPage = 'unknown';
@@ -62,7 +66,7 @@ afterEach(async () => {
 });
 
 describe('custom row lifecycle and degradation', () => {
-  it('retains the outgoing row through navigation events and bridge updates until home is hidden', async () => {
+  it('retains the outgoing row through navigation and pauses it on the hidden cached home', async () => {
     row.refresh();
     await tick();
     const root = grid.querySelector('section');
@@ -81,24 +85,30 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.disposals).not.toHaveBeenCalled();
     document.querySelector('ytd-browse')?.setAttribute('hidden', '');
     await tick();
-    expect(root?.isConnected).toBe(false);
-    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(root?.isConnected).toBe(true);
+    expect(fake.disposals).not.toHaveBeenCalled();
+    expect(fake.activity).toHaveBeenLastCalledWith(false);
     expect(grid.querySelector('#contents > ytd-rich-item-renderer')).not.toBeNull();
   });
 
-  it.each([false, true])('cleans up on home hiding and returns when unhide follows finish: %s', async unhideAfterFinish => {
+  it.each([false, true])('reuses cached cards when home unhide follows finish: %s', async unhideAfterFinish => {
     row.refresh();
     await tick();
+    const root = grid.querySelector('section');
     row.navigateStart();
     const home = document.querySelector('ytd-browse');
     home?.setAttribute('hidden', '');
     await tick();
-    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(fake.disposals).not.toHaveBeenCalled();
+    expect(fake.activity).toHaveBeenLastCalledWith(false);
     context.currentPage = 'unknown';
     row.navigateFinish();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     row.navigateStart();
+    // A page-data notification does not imply that the native container changed.
+    row.beginFeed();
+    row.captureFeed([]);
     if (!unhideAfterFinish) home?.removeAttribute('hidden');
     context.currentPage = 'home';
     row.navigateFinish();
@@ -108,7 +118,27 @@ describe('custom row lifecycle and degradation', () => {
       home?.removeAttribute('hidden');
       await tick();
     }
-    expect(fake.mounts).toHaveBeenCalledTimes(2);
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    expect(grid.querySelector('section')).toBe(root);
+    expect(fake.activity).toHaveBeenLastCalledWith(true);
+  });
+
+  it.each(['contents', 'home', 'subtype'])('disposes a cached row when its native %s changes', async target => {
+    row.refresh();
+    await tick();
+    const home = document.querySelector('ytd-browse');
+    row.navigateStart();
+    home?.setAttribute('hidden', '');
+    context.currentPage = 'unknown';
+    row.navigateFinish();
+    await tick();
+    expect(fake.disposals).not.toHaveBeenCalled();
+    if (target === 'contents') grid.querySelector('#contents')?.remove();
+    if (target === 'home') home?.remove();
+    if (target === 'subtype') home?.setAttribute('page-subtype', 'channels');
+    await tick();
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the same view and restores chip handling when navigation returns to the visible home', async () => {

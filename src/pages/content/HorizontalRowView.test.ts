@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { HorizontalRowView } from './HorizontalRowView';
 import type { CachedVideo } from '../../shared/types';
+import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
 
 // Simulate the native boundary, not YouTube's implementation. Browser verification
 // is still required to establish that real native cards satisfy this contract.
 vi.mock('../../adapters/youtube/nativeCardElement', () => ({
-  createNativeCardElement: (video: CachedVideo) => {
+  createNativeCardElement: vi.fn((video: CachedVideo) => {
     const card = document.createElement('article');
     card.dataset.videoId = video.id;
     card.innerHTML = '<yt-lockup-view-model><h3><a href="/watch">Title</a></h3><yt-thumbnail-view-model><img></yt-thumbnail-view-model><yt-lockup-metadata-view-model><button>Menu</button></yt-lockup-metadata-view-model></yt-lockup-view-model>';
     vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 336));
     Object.defineProperties(card, { scrollWidth: { value: 432 }, scrollHeight: { value: 348 } });
     return card;
-  },
+  }),
 }));
 
 let row: HorizontalRowView;
@@ -69,6 +70,59 @@ afterEach(() => {
 });
 
 describe('custom viewport observable behavior', () => {
+  it('preserves wheel movement even before the asynchronous scroll event arrives', async () => {
+    await tick();
+    viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, cancelable: true }));
+    row.setActive(false);
+    viewport.scrollLeft = 0;
+    row.setActive(true);
+    await tick();
+    expect(viewport.scrollLeft).toBe(120);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('preserves cached cards, height and scroll position through a hidden page with zero geometry', async () => {
+    await tick();
+    viewport.scrollLeft = 8 * 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    const card = row.root.querySelector('.ytwl-horizontal-card');
+    const height = row.root.querySelector('.ytwl-horizontal-track')?.getAttribute('style');
+    row.setActive(false);
+    viewport.scrollLeft = 0;
+    viewport.dispatchEvent(new Event('scroll'));
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect());
+    notifyResize([native]);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(row.isAttached).toBe(true);
+    expect(row.root.querySelector('.ytwl-horizontal-card')).toBe(card);
+    expect(failure).not.toHaveBeenCalled();
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 336));
+    row.setActive(true);
+    await tick();
+    expect(viewport.scrollLeft).toBe(8 * 436);
+    expect(row.root.querySelector('.ytwl-horizontal-card')).toBe(card);
+    expect(row.root.querySelector('.ytwl-horizontal-track')?.getAttribute('style')).toBe(height);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('pauses an incomplete render probe while cached and bounds its resumed attempt', async () => {
+    const card = row.root.querySelector('.ytwl-horizontal-card');
+    const contents = document.getElementById('contents');
+    if (!(card instanceof HTMLElement) || !contents) throw new Error('Missing fixture');
+    card.querySelector('img')?.remove();
+    row.dispose();
+    vi.mocked(createNativeCardElement).mockReturnValueOnce(card);
+    row = new HorizontalRowView(contents, [{ id: 'saved', title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg' }], {}, failure);
+    row.mount();
+    row.setActive(false);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(failure).not.toHaveBeenCalled();
+    row.setActive(true);
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(failure).toHaveBeenCalledTimes(1);
+  });
+
   it('fits taller saved metadata and retains its height after those cards are recycled', async () => {
     await tick();
     const card = row.root.querySelector('.ytwl-horizontal-card');
