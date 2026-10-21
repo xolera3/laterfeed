@@ -32,3 +32,4 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | [`event-debugger.md`](./event-debugger.md) | Usage guide for `eventDebugger.ts`, DevTools console commands (`window.__ytDebug`), and YouTube DOM event monitoring. |
 | [`experiment-debugger.md`](./experiment-debugger.md) | Usage guide for `experimentDebugger.ts`, DevTools console commands (`window.__ytExperiments`), presets (Canary/Wiz, Classic), and YouTube feature flag simulation. |
 | [`youtube/horizontal-row-prototype.md`](./youtube/horizontal-row-prototype.md) | Experimental native horizontal first row: scope, source evidence, limitations, and manual browser checks. |
+| [`youtube/custom-scroll-prototype.md`](./youtube/custom-scroll-prototype.md) | Planned custom horizontal container with native cards: preserved experiments, stability requirements and compatibility gate. |
