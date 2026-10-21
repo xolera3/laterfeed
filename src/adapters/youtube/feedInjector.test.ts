@@ -5,7 +5,6 @@ import {
   extractThemedPalette,
   extractMenuLabels,
   injectFirstRow,
-  injectHorizontalFirstRow,
   injectMixed,
   injectFirstRowAndMixed,
   injectFullFeed,
@@ -97,58 +96,6 @@ describe('injectFirstRow', () => {
     const videosCopy = [...wlVideos];
     injectFirstRow(feed, wlVideos, 2, { playlistId: 'WL' });
     expect(wlVideos).toEqual(videosCopy);
-  });
-});
-
-describe('injectHorizontalFirstRow', () => {
-  it('puts every cached video in one native section and preserves the vertical feed', () => {
-    const nativeItems = [makeVideoItem('a'), makeVideoItem('b')];
-    const continuation = { continuationItemRenderer: { trigger: 'CONTINUATION_TRIGGER_ON_ITEM_SHOWN' } };
-    const feed: YtFeedItem[] = [...nativeItems, continuation];
-    const originalVideos = structuredClone(wlVideos);
-
-    expect(injectHorizontalFirstRow(feed, wlVideos, { playlistId: 'WL' })).toBe(3);
-
-    expect(feed).toHaveLength(4);
-    expect(feed.slice(1)).toEqual([...nativeItems, continuation]);
-    expect(feed[1]).toBe(nativeItems[0]);
-    expect(feed.at(-1)).toBe(continuation);
-    expect(feed[0]).toMatchObject({
-      richSectionRenderer: {
-        content: {
-          richShelfRenderer: {
-            isExpanded: false,
-            previousButton: { buttonViewModel: { iconName: 'CHEVRON_LEFT' } },
-            nextButton: { buttonViewModel: { iconName: 'CHEVRON_RIGHT' } },
-            contents: wlVideos.map((video) => ({
-              richItemRenderer: {
-                content: {
-                  lockupViewModel: {
-                    contentId: video.id,
-                    metadata: { lockupMetadataViewModel: { title: { content: video.title } } },
-                    rendererContext: {
-                      commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: video.id } } } },
-                    },
-                  },
-                },
-              },
-            })),
-          },
-        },
-      },
-    });
-    expect(wlVideos).toEqual(originalVideos);
-  });
-
-  it('leaves the feed unchanged without videos or native feed contents', () => {
-    const nativeItem = makeVideoItem('a');
-    const feed: YtFeedItem[] = [nativeItem];
-    expect(injectHorizontalFirstRow(feed, [], { playlistId: 'WL' })).toBe(0);
-    expect(feed).toEqual([nativeItem]);
-
-    const emptyFeed: YtFeedItem[] = [];
-    expect(injectHorizontalFirstRow(emptyFeed, wlVideos, { playlistId: 'WL' })).toBe(0);
-    expect(emptyFeed).toEqual([]);
   });
 });
 

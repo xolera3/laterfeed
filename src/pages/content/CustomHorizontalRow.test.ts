@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CustomHorizontalRow } from './CustomHorizontalRow';
+import { FeedSessionManager } from './FeedSessionManager';
+import { DEFAULT_SETTINGS, type BridgePayload, type CachedVideo } from '../../shared/types';
+import type { ModifyContext } from './feedModifier';
+
+const fake = vi.hoisted(() => ({
+  mounts: vi.fn(), disposals: vi.fn(),
+  fail: null as ((reason: unknown) => void) | null,
+}));
+vi.mock('./HorizontalRowView', () => ({
+  HorizontalRowView: class {
+    root = document.createElement('section');
+    constructor(private contents: HTMLElement, videos: CachedVideo[], options: unknown, onFailure: (reason: unknown) => void) {
+      fake.mounts(videos, options);
+      fake.fail = onFailure;
+    }
+    mount() { this.contents.before(this.root); }
+    dispose() { fake.disposals(); this.root.remove(); }
+  },
+}));
+vi.mock('./feedModifier', async importOriginal => {
+  const original = await importOriginal<typeof import('./feedModifier')>();
+  return { ...original, isCacheOwnerValid: (context: ModifyContext) => context.bridgeData?.cacheOwnerSessionIndex === 0 };
+});
+
+let bridge: BridgePayload;
+let context: ModifyContext;
+let row: CustomHorizontalRow;
+let grid: HTMLElement;
+const tick = async () => { await vi.advanceTimersByTimeAsync(20); };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fake.mounts.mockClear();
+  fake.disposals.mockClear();
+  document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents"><ytd-rich-item-renderer><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
+  if (!customElements.get('ytd-rich-item-renderer')) customElements.define('ytd-rich-item-renderer', class extends HTMLElement {});
+  const native = document.querySelector('ytd-rich-item-renderer');
+  if (!native) throw new Error('Missing fixture');
+  vi.spyOn(native, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 320));
+  const element = document.querySelector('ytd-rich-grid-renderer');
+  if (!(element instanceof HTMLElement)) throw new Error('Missing fixture grid');
+  grid = element;
+  bridge = {
+    videos: Array.from({ length: 5 }, (_, index) => ({ id: `saved${index}`, title: `Saved ${index}`, thumbnailUrl: 'https://example.com/image.jpg' })),
+    settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'first-row', filterWatched: true },
+    cacheStatus: 'ready', cacheOwnerSessionIndex: 0, cacheOwnerDelegatedSessionId: undefined,
+  };
+  context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
+  row = new CustomHorizontalRow(() => context);
+});
+afterEach(() => {
+  row.navigateStart();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+describe('custom row lifecycle and degradation', () => {
+  it('filters watched videos, keeps source data and native contents intact, and coalesces replays', async () => {
+    bridge.videos[1].percentDurationWatched = 100;
+    const contents = grid.querySelector('#contents');
+    const native = contents?.firstElementChild;
+    row.captureFeed([]);
+    row.refresh();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    expect(fake.mounts.mock.calls[0][0].map((video: CachedVideo) => video.id)).toEqual(['saved0', 'saved2', 'saved3', 'saved4']);
+    expect(bridge.videos).toHaveLength(5);
+    expect(contents?.firstElementChild).toBe(native);
+    row.captureFeed([]);
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['disabled', 'chip', 'account', 'route', 'mode', 'empty'])(
+    'omits the row for %s without touching native contents', async reason => {
+      if (reason === 'disabled') bridge.settings.enabled = false;
+      if (reason === 'chip') context.feedSession.setNativeChipActive(true);
+      if (reason === 'account') bridge.cacheOwnerSessionIndex = 1;
+      if (reason === 'route') context.currentPage = 'unknown';
+      if (reason === 'mode') bridge.settings.displayMode = 'mixed';
+      if (reason === 'empty') bridge.videos = [];
+      const original = grid.innerHTML;
+      row.refresh();
+      await tick();
+      expect(fake.mounts).not.toHaveBeenCalled();
+      expect(grid.innerHTML).toBe(original);
+    },
+  );
+
+  it('cleans up on chip selection and allows returning to All', async () => {
+    row.refresh();
+    await tick();
+    context.feedSession.setNativeChipActive(true);
+    row.refresh();
+    await tick();
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    context.feedSession.setNativeChipActive(false);
+    row.refresh();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles native default-chip cache restoration without waiting for a page response', async () => {
+    row.refresh();
+    await tick();
+    // Native grid can consume the action before ytd-app's action hook sees it.
+    grid.addEventListener('yt-action', event => event.stopPropagation());
+    const chip = document.createElement('yt-chip-cloud-chip-renderer');
+    grid.prepend(chip);
+    const action = (actionName: unknown) => new CustomEvent('yt-action', { detail: { actionName }, bubbles: true });
+    chip.dispatchEvent(action('yt-chip-cloud-chip-select-action'));
+    expect(context.feedSession.isNativeChipActive).toBe(true);
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    chip.dispatchEvent(action('yt-chip-cloud-chip-deselect-action'));
+    await tick();
+    expect(context.feedSession.isNativeChipActive).toBe(false);
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
+    chip.dispatchEvent(action(42));
+    chip.dispatchEvent(action('unknown-action'));
+    grid.dispatchEvent(action('yt-chip-cloud-chip-select-action'));
+    expect(context.feedSession.isNativeChipActive).toBe(false);
+  });
+
+  it('does not fight YouTube removing the row; a new navigation permits a new attempt', async () => {
+    row.refresh();
+    await tick();
+    grid.querySelector('section')?.remove();
+    await tick();
+    row.refresh();
+    await tick();
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    row.navigateStart();
+    row.navigateFinish();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting after the deadline and cancels readiness work on navigation', async () => {
+    grid.remove();
+    row.refresh();
+    await vi.advanceTimersByTimeAsync(15_100);
+    document.querySelector('ytd-browse')?.append(grid);
+    row.refresh();
+    await tick();
+    expect(fake.mounts).not.toHaveBeenCalled();
+    row.navigateStart();
+    row.refresh();
+    await tick();
+    expect(fake.mounts).not.toHaveBeenCalled();
+    row.navigateFinish();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the custom view on a component failure without retrying on storage updates', async () => {
+    row.refresh();
+    await tick();
+    fake.fail?.(new Error('Unsupported native component'));
+    bridge.videos = [...bridge.videos];
+    row.refresh();
+    await tick();
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    expect(grid.querySelector('#contents > ytd-rich-item-renderer')).not.toBeNull();
+    row.beginFeed();
+    row.captureFeed([]);
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
+  });
+});

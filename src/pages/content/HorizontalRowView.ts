@@ -1,0 +1,240 @@
+import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
+import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
+import type { CachedVideo } from '../../shared/types';
+import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
+
+const STYLE = `
+.ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
+.ytwl-horizontal-viewport { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; direction:ltr; }
+.ytwl-horizontal-viewport::-webkit-scrollbar { display:none; }
+.ytwl-horizontal-track { position:relative; }
+.ytwl-horizontal-card { position:absolute !important; top:0; margin:0 !important; min-width:0 !important; max-width:none !important; }
+.ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; border:1px solid var(--yt-spec-10-percent-layer,#555); border-radius:50%; background:var(--yt-spec-raised-background,#212121); color:var(--yt-spec-text-primary,#fff); cursor:pointer; font:28px/1 Arial; padding:0; box-shadow:0 2px 6px #0003; }
+.ytwl-horizontal-arrow:disabled { visibility:hidden; }
+.ytwl-horizontal-arrow:focus-visible,.ytwl-horizontal-viewport:focus-visible { outline:2px solid var(--yt-spec-call-to-action,#3ea6ff); outline-offset:2px; }
+.ytwl-horizontal-prev { left:-18px; }
+.ytwl-horizontal-next { right:-18px; }
+`;
+
+/** Own scrolling and a bounded DOM window; YouTube owns each card's internals. */
+export class HorizontalRowView {
+  readonly root = document.createElement('section');
+  private readonly viewport = document.createElement('div');
+  private readonly track = document.createElement('div');
+  private readonly previous = document.createElement('button');
+  private readonly next = document.createElement('button');
+  private readonly abort = new AbortController();
+  private readonly cards = new Map<number, HTMLElement>();
+  private readonly resize: ResizeObserver;
+  private probe: MutationObserver | null = null;
+  private probeTimer: ReturnType<typeof setTimeout> | undefined;
+  private frame = 0;
+  private width = 0;
+  private gap = 0;
+  private columns = 1;
+  private rowWidth = 0;
+  private pinned: number | null = null;
+  private ready = false;
+  private disposed = false;
+  private needsMeasure = false;
+
+  constructor(
+    private readonly contents: HTMLElement,
+    private readonly videos: CachedVideo[],
+    private readonly options: CreateCardOptions,
+    private readonly onFailure: (reason: unknown) => void,
+  ) {
+    this.root.className = 'ytwl-horizontal-row';
+    this.root.setAttribute('aria-label', 'Saved videos');
+    this.viewport.className = 'ytwl-horizontal-viewport';
+    this.viewport.tabIndex = 0;
+    this.viewport.setAttribute('aria-label', 'Saved videos');
+    this.track.className = 'ytwl-horizontal-track';
+    this.previous.className = 'ytwl-horizontal-arrow ytwl-horizontal-prev';
+    this.next.className = 'ytwl-horizontal-arrow ytwl-horizontal-next';
+    this.previous.textContent = '‹';
+    this.next.textContent = '›';
+    this.previous.setAttribute('aria-label', 'Попередні збережені відео');
+    this.next.setAttribute('aria-label', 'Наступні збережені відео');
+    this.previous.type = this.next.type = 'button';
+    const style = document.createElement('style');
+    style.textContent = STYLE;
+    this.viewport.append(this.track);
+    this.root.append(style, this.viewport, this.previous, this.next);
+    const signal = this.abort.signal;
+    this.viewport.addEventListener('scroll', () => this.schedule(), { passive: true, signal });
+    this.viewport.addEventListener('wheel', (event) => {
+      const delta = horizontalWheelDelta(event, this.viewport.scrollLeft,
+        this.maximumOffset(), this.rowWidth);
+      if (delta === null) return;
+      event.preventDefault();
+      this.viewport.scrollLeft += delta;
+    }, { passive: false, signal });
+    this.previous.addEventListener('click', () => this.move(-this.columns), { signal });
+    this.next.addEventListener('click', () => this.move(this.columns), { signal });
+    this.viewport.addEventListener('keydown', (event) => {
+      if (event.target !== this.viewport || event.ctrlKey || event.metaKey || event.altKey) return;
+      const moves: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, Home: -this.videos.length, End: this.videos.length };
+      const amount = moves[event.key];
+      if (amount === undefined) return;
+      event.preventDefault();
+      this.move(amount, event.key !== 'Home' && event.key !== 'End');
+    }, { signal });
+    this.root.addEventListener('pointerdown', (event) => {
+      if (!(event.target instanceof Element)) return;
+      // A native popup can move focus outside the row: retain its source card.
+      const card = event.target.closest('.ytwl-horizontal-card');
+      for (const [index, element] of this.cards) {
+        if (element === card) this.pinned = index;
+      }
+    }, { signal });
+    this.resize = new ResizeObserver((entries) => {
+      this.needsMeasure ||= entries.some(entry => entry.target === this.contents);
+      this.schedule();
+    });
+  }
+
+  mount(): void {
+    const grid = this.contents.parentElement;
+    if (!grid) throw new Error('Native grid detached before mount');
+    // RULE EXCEPTION: Extension-owned sibling of #contents; never move native items
+    // or participate in YouTube's stamper/reflow collection (ADR 0001 prototype).
+    grid.insertBefore(this.root, this.contents);
+    this.resize.observe(this.contents);
+    if (!this.measure()) throw new Error('Native card geometry unavailable');
+    const card = this.addCard(0);
+    this.probe = new MutationObserver(() => this.checkProbe(card));
+    this.probe.observe(card, { childList: true, subtree: true });
+    this.probeTimer = setTimeout(() => {
+      if (!this.ready) this.onFailure('Native card did not render within 3 seconds');
+    }, 3000);
+    this.checkProbe(card);
+  }
+
+  private checkProbe(card: HTMLElement): void {
+    if (this.disposed || this.ready) return;
+    const lockup = card.querySelector('yt-lockup-view-model');
+    const link = lockup?.querySelector('h3 a[href]');
+    const image = lockup?.querySelector('yt-thumbnail-view-model img');
+    if (!link?.textContent || !image || !lockup?.querySelector('button')) return;
+    this.ready = true;
+    this.probe?.disconnect();
+    clearTimeout(this.probeTimer);
+    this.root.style.visibility = 'visible';
+    this.schedule();
+  }
+
+  private measure(): boolean {
+    const native = Array.from(this.contents.querySelectorAll(':scope > ytd-rich-item-renderer'))
+      .find((element) => element.getBoundingClientRect().width > 0);
+    if (!native) return false;
+    const width = native.getBoundingClientRect().width;
+    const style = getComputedStyle(this.contents);
+    const gap = Number.parseFloat(style.getPropertyValue('--ytd-rich-grid-item-margin'));
+    const columns = Number.parseInt(style.getPropertyValue('--ytd-rich-grid-items-per-row'), 10);
+    if (!(width > 0 && Number.isFinite(gap) && gap >= 0 && columns > 0)) return false;
+    if (getComputedStyle(this.contents).direction === 'rtl') throw new Error('RTL layout not supported by this prototype');
+    const previousPitch = this.width + this.gap;
+    if (this.width === width && this.gap === gap && this.columns === columns) return true;
+    const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
+    this.width = width;
+    this.gap = gap;
+    this.columns = columns;
+    this.rowWidth = Math.min(this.contents.clientWidth - gap, columns * (width + gap) - gap);
+    this.root.style.width = `${this.rowWidth}px`;
+    this.track.style.width = `${this.videos.length * (width + gap) - gap}px`;
+    this.previous.style.top = this.next.style.top = `${width * 9 / 32 - 20}px`;
+    for (const [index, card] of this.cards) this.position(card, index);
+    this.viewport.scrollLeft = position * (width + gap);
+    return true;
+  }
+
+  private position(card: HTMLElement, index: number): void {
+    card.style.setProperty('width', `${this.width}px`, 'important');
+    card.style.left = `${index * (this.width + this.gap)}px`;
+  }
+
+  private addCard(index: number): HTMLElement {
+    const card = createNativeCardElement(this.videos[index], this.options);
+    if (!card) throw new Error('Native rich item data property unavailable');
+    card.classList.add('ytwl-horizontal-card');
+    this.position(card, index);
+    let before: HTMLElement | null = null;
+    let nextIndex = Infinity;
+    for (const [existing, element] of this.cards) {
+      if (existing > index && existing < nextIndex) {
+        before = element;
+        nextIndex = existing;
+      }
+    }
+    this.cards.set(index, card);
+    this.track.insertBefore(card, before);
+    this.resize.observe(card);
+    return card;
+  }
+
+  private schedule(): void {
+    if (this.frame || this.disposed) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      try {
+        if (!this.root.isConnected) throw new Error('YouTube removed the custom row');
+        if (this.needsMeasure) {
+          this.needsMeasure = false;
+          if (!this.measure()) throw new Error('Native grid geometry no longer available');
+        }
+        if (this.ready) this.renderWindow();
+      } catch (error) {
+        this.onFailure(error);
+      }
+    });
+  }
+
+  private renderWindow(): void {
+    const { start, end } = horizontalWindow(this.videos.length, this.viewport.scrollLeft, this.width + this.gap, this.columns);
+    for (const [index, card] of this.cards) {
+      if (index >= start && index < end || index === this.pinned || card.contains(document.activeElement)) continue;
+      card.remove();
+      this.resize.unobserve(card);
+      this.cards.delete(index);
+    }
+    for (let index = start; index < end; index++) {
+      if (!this.cards.has(index)) this.addCard(index);
+    }
+    const cards = Array.from(this.cards.values());
+    // Native feedback extends outside the card's layout box. Reserve its measured
+    // overflow in our viewport instead of clipping or changing YouTube's internals.
+    const inset = Math.ceil(Math.max(0, ...cards.map(card => Math.max(
+      card.scrollWidth - card.getBoundingClientRect().width,
+      card.scrollHeight - card.getBoundingClientRect().height,
+    ))));
+    this.viewport.style.padding = `${inset}px`;
+    this.viewport.style.margin = `${-inset}px`;
+    this.track.style.height = `${Math.ceil(Math.max(...cards.map(card => card.getBoundingClientRect().height)))}px`;
+    this.viewport.scrollTop = 0;
+    this.previous.disabled = this.viewport.scrollLeft <= 1;
+    this.next.disabled = this.viewport.scrollLeft >= this.maximumOffset() - 1;
+    this.root.dataset.ytwlReady = 'true';
+  }
+
+  private maximumOffset(): number {
+    return Math.max(0, this.videos.length * (this.width + this.gap) - this.gap - this.rowWidth);
+  }
+
+  private move(amount: number, smooth = true): void {
+    const left = Math.max(0, Math.min(this.maximumOffset(), this.viewport.scrollLeft + amount * (this.width + this.gap)));
+    this.viewport.scrollTo({ left,
+      behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.abort.abort();
+    this.resize.disconnect();
+    this.probe?.disconnect();
+    clearTimeout(this.probeTimer);
+    cancelAnimationFrame(this.frame);
+    this.root.remove();
+    this.cards.clear();
+  }
+}

@@ -205,48 +205,6 @@ export function injectFirstRow(
   return cards.length;
 }
 
-function createHorizontalArrow(iconType: 'CHEVRON_LEFT' | 'CHEVRON_RIGHT', label: string) {
-  return {
-    buttonViewModel: {
-      iconName: iconType,
-      accessibilityText: label,
-      style: 'BUTTON_VIEW_MODEL_STYLE_MONO',
-      type: 'BUTTON_VIEW_MODEL_TYPE_OUTLINE',
-      state: 'BUTTON_VIEW_MODEL_STATE_ACTIVE',
-      buttonSize: 'BUTTON_VIEW_MODEL_SIZE_DEFAULT',
-    },
-  };
-}
-
-/** Prototype: let YouTube scroll one ordered snapshot of the cached playlist. */
-export function injectHorizontalFirstRow(
-  feedItems: YtFeedItem[],
-  videos: CachedVideo[],
-  options: InjectOptions,
-): number {
-  if (videos.length === 0 || feedItems.length === 0) return 0;
-
-  const items = createFeedItems(videos, options);
-
-  // RULE EXCEPTION: This branch prototypes a source-verified renderer chain absent
-  // from our homepage captures. See docs/youtube/horizontal-row-prototype.md.
-  feedItems.unshift({
-    richSectionRenderer: {
-      content: {
-        richShelfRenderer: {
-          title: { runs: [{ text: 'Saved videos' }] },
-          isExpanded: false,
-          contents: items,
-          previousButton: createHorizontalArrow('CHEVRON_LEFT', 'Previous'),
-          nextButton: createHorizontalArrow('CHEVRON_RIGHT', 'Next'),
-        },
-      },
-    },
-  });
-
-  return items.length;
-}
-
 /**
  * Injects Watch Later videos mixed into the feed at regular intervals.
  * @param feedItems - Mutable reference to the feed contents array.

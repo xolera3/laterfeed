@@ -8,7 +8,6 @@ import {
   buildFullFeedPage,
   extractThemedPalette,
   extractMenuLabels,
-  injectHorizontalFirstRow,
   injectFullFeed,
   injectMixed,
   injectFirstRowAndMixed,
@@ -27,6 +26,7 @@ export interface ModifyContext {
   bridgeData: BridgePayload | null;
   currentPage: YtPageType;
   feedSession: FeedSessionManager;
+  captureFirstRow?: (items: YtFeedItem[]) => void;
 }
 
 export interface ModifyResult {
@@ -81,6 +81,10 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
+      if (context.bridgeData?.settings.enabled && context.bridgeData.settings.displayMode === 'first-row') {
+        if (!isContinuation) context.captureFirstRow?.(feedItems);
+        return { data, modified: false };
+      }
       context.feedSession.setNativeChipActive(false);
       const savedMeta = context.feedSession.patchedResponseMetadata.get(feedItems);
       if (savedMeta && context.bridgeData) {
@@ -253,6 +257,13 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
     }
   }
 
+  // This prototype owns its first row outside the native item collection.
+  // Capture presentation metadata without stamping the saved cache into the feed.
+  if (settings.displayMode === 'first-row') {
+    if (!isContinuation) context.captureFirstRow?.(feedItems);
+    return modified;
+  }
+
   const videosToInject = getInjectableVideos(context.bridgeData);
 
   if (videosToInject.length > 0) {
@@ -340,17 +351,8 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     case 'first-row-and-mixed':
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
-    default: {
-      const injected = injectHorizontalFirstRow(feedItems, orderedVideos, { themedPalette, menuLabels, playlistId }) > 0;
-      if (injected) {
-        const grid = extractRichGrid(data);
-        if (grid) {
-          // Native reflow otherwise postpones leading sections until after video rows.
-          grid.reflowOptions = { ...grid.reflowOptions, minimumRowsOfVideosAtStart: 0 };
-        }
-      }
-      return injected;
-    }
+    default:
+      return false;
   }
 }
 
@@ -380,7 +382,7 @@ function isActiveFeedContinuationTarget(targetId: string | undefined, context: M
 
 
 
-function getInjectableVideos(bridgeData: BridgePayload): CachedVideo[] {
+export function getInjectableVideos(bridgeData: BridgePayload): CachedVideo[] {
   const { videos, settings } = bridgeData;
   if (!settings.filterWatched) return videos;
   return videos.filter(v => (v.percentDurationWatched ?? 0) < settings.filterWatchedThreshold);
@@ -394,7 +396,7 @@ function getCurrentSessionInfo(win: YtWindow): { sessionIndex?: number | null, d
   return extractSessionInfoFromYtcfg(win.ytcfg) ?? { sessionIndex: null };
 }
 
-function isCacheOwnerValid(context: ModifyContext): boolean {
+export function isCacheOwnerValid(context: ModifyContext): boolean {
   if (!context.bridgeData) return false;
   
   // Guard for Node.js test environments (e.g. Vitest runs without DOM window simulation in isolated unit tests).

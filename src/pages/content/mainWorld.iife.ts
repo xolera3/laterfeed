@@ -13,7 +13,7 @@
 import { LOG_EVENT, EXPERIMENTS_REQUEST_EVENT, EXPERIMENTS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
 
 import { resolvePageType, isActivePage } from '../../shared/pageRouter';
-import type { BridgePayload, YtWindow, YtdAppElement, PageDataDetail, YtActionEvent, YtPageType } from '../../shared/types';
+import type { BridgePayload, YtWindow, YtdAppElement, PageDataDetail, YtActionEvent, YtPageType, YtFeedItem } from '../../shared/types';
 import { toast, closeToast } from '../../adapters/youtube/notifier';
 import type { ToastOptions } from '../../adapters/youtube/notifier';
 import { logger } from '../../shared/logger';
@@ -23,6 +23,7 @@ import { initYtExperimentDebugger } from './experimentDebugger';
 import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
 import { benchmarkBridgeData, startFeedBenchmark } from './feedBenchmark';
+import { CustomHorizontalRow } from './CustomHorizontalRow';
 
 import { createLogEntry } from '../../shared/logFormatter';
 
@@ -61,7 +62,9 @@ const getModifyContext = () => ({
   bridgeData: __DEV__ ? benchmarkBridgeData(bridgeData, benchmark) : bridgeData,
   currentPage,
   feedSession: sessionManager,
+  captureFirstRow: (items: YtFeedItem[]) => customRow.captureFeed(items),
 });
+const customRow = new CustomHorizontalRow(getModifyContext);
 
 // ---------------------------------------------------------------------------
 // On-demand Diagnostics Handler
@@ -107,7 +110,9 @@ if (__DEV__) {
 
 document.addEventListener('yt-navigate-finish', () => {
   currentPage = resolvePageType(window.location.pathname);
+  customRow.navigateFinish();
 });
+document.addEventListener('yt-navigate-start', () => customRow.navigateStart());
 
 // ---------------------------------------------------------------------------
 // Tier 1: ytInitialData Property Interception (safety net for cold loads)
@@ -267,11 +272,13 @@ function applyFeedModification(detail: PageDataDetail): void {
   // Cache hit on Back navigation restores previous chip state; fresh load / "All" tab resets to default feed.
   if (!isCacheHit) {
     sessionManager.setNativeChipActive(false);
+    customRow.beginFeed();
   }
 
   if (detail?.pageData?.response) {
     modifyResponseData(detail.pageData.response, 'onYtPageDataFetched', getModifyContext());
   }
+  customRow.refresh();
 }
 
 /**
@@ -319,6 +326,7 @@ function handleWatchLaterRemovalAction(evt: YtActionEvent): void {
         bridgeData.videos = bridgeData.videos.filter((v) => v.id !== removedId);
       }
       sessionManager.removeVideo(removedId);
+      customRow.refresh();
       emit(REMOVE_CACHED_VIDEO_EVENT, { videoId: removedId });
       logger.debug(`[MainWorld] Removed video ${removedId} from cache.`);
     }
@@ -346,6 +354,7 @@ function hookContinuationActions(ytdApp: YtdAppElement): boolean {
         // Any reload continuation on Home is a topic chip selection (clicking "All" triggers onYtPageDataFetched instead).
         if (actionName === 'yt-reload-continuation-items-command') {
           sessionManager.setNativeChipActive(true);
+          customRow.refresh();
         }
 
         logger.debug('hookContinuationActions event:', evt);
@@ -420,6 +429,7 @@ listenForDataViaPostMessage((parsed) => {
 
   // Best-effort: patch ytInitialData if it was captured by Tier 1.
   patchInitialDataIfReady('ytInitialData (Bridge Event)');
+  customRow.refresh();
 });
 
 // Signal to content.ts that we are ready to receive data via postMessage

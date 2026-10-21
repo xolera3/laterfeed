@@ -2,6 +2,8 @@
 
 Branch: `codex/prototype-horizontal-watch-later`. Experimental YouTube payload; browser validation is required.
 
+Historical experiment, retained at `experiment/rich-shelf-measured`. The active custom-container branch is documented in [custom-scroll-prototype.md](custom-scroll-prototype.md); its runtime no longer injects this shelf.
+
 ## Current iteration
 
 First row now inserts `richSectionRenderer.content.richShelfRenderer`, with the entire filtered, ordered cache as `contents[].richItemRenderer.content.lockupViewModel`. Both native chevron button view models enable Polymer's horizontal mode; no compact sizing override is supplied. The native header is `Saved videos`. There is no supported hide-header switch for this component.
