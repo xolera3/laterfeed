@@ -136,6 +136,71 @@ beforeEach(() => {
   sessionManager.resetFullFeed([]);
 });
 
+describe('horizontal first-row prototype', () => {
+  it('uses watched filtering and does not modify a native continuation', () => {
+    const bridgeData = makeBridgeData('first-row', 5);
+    bridgeData.settings.filterWatched = true;
+    bridgeData.videos[1].percentDurationWatched = 90;
+    const context = { bridgeData, currentPage: 'home', feedSession: sessionManager } as const;
+    const nativeItems = makeNativeItems(3);
+    const originalNativeItems = [...nativeItems];
+    const data = makeInitialData(nativeItems);
+
+    expect(modifyResponseData(data, 'ytInitialData', context).modified).toBe(true);
+    expect(nativeItems).toHaveLength(4);
+    expect(nativeItems.slice(1)).toEqual(originalNativeItems);
+    expect(nativeItems[0]).toMatchObject({
+      richSectionRenderer: {
+        content: {
+          shelfRenderer: {
+            content: {
+              horizontalListRenderer: {
+                items: ['wl1', 'wl3', 'wl4', 'wl5'].map((id) => ({ lockupViewModel: { contentId: id } })),
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(getColumnCount).not.toHaveBeenCalled();
+
+    // Tier 1/Tier 2 replay must not insert another section.
+    expect(modifyResponseData(data, 'onYtPageDataFetched', context).modified).toBe(false);
+    expect(nativeItems).toHaveLength(4);
+
+    const nextNativeItems = makeNativeItems(4);
+    const originalNextItems = [...nextNativeItems];
+    const action = { appendContinuationItemsAction: { targetId: 'rich-grid-target', continuationItems: nextNativeItems } };
+    modifyFeedItemsFromContinuation(action, context);
+    expect(nextNativeItems).toEqual(originalNextItems);
+  });
+
+  it('keeps the horizontal video order stable when an already-patched response is reused', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const context = {
+        bridgeData: makeBridgeData('first-row', 4, 'shuffle'),
+        currentPage: 'home',
+        feedSession: sessionManager,
+      } as const;
+      const nativeItems = makeNativeItems(2);
+      const data = makeInitialData(nativeItems);
+
+      expect(modifyResponseData(data, 'ytInitialData', context).modified).toBe(true);
+      const section = structuredClone(nativeItems[0]);
+      expect(random).toHaveBeenCalledTimes(3);
+
+      sessionManager.reset();
+      expect(modifyResponseData(data, 'Back', context).modified).toBe(false);
+      expect(nativeItems[0]).toEqual(section);
+      expect(nativeItems).toHaveLength(3);
+      expect(random).toHaveBeenCalledTimes(3);
+    } finally {
+      random.mockRestore();
+    }
+  });
+});
+
 describe('populateSyntheticFullFeedContinuation', () => {
   it('fills a synthetic full-feed action with the next local page', () => {
     const data = makeInitialData();

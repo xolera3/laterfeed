@@ -134,7 +134,7 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
      - *Watch Later Removal (`yt-open-popup-action`)*: Intercepts Undo toast notifications across all YouTube pages, extracts the removed video's ID, immediately purges in-memory arrays (`bridgeData.videos`, `FeedSessionManager.fullFeedVideos` with offset adjustment), and relays `YTWL_REMOVE_CACHED_VIDEO` to `content.ts` for atomic deletion from `chrome.storage.local`.
 - **Feed State Management (`FeedSessionManager.ts`)**: Tracks grid `targetId`, `fullFeedOffset`, `fullFeedVideos`, `isNativeChipActive`, and `patchedResponses` (`WeakSet`).
 - **Feed Injection Modes (`feedInjector.ts` & `feedModifier.ts`)**:
-  - `first-row`: Prepends N cards (`feedItems.unshift(...cards)`) calculated from dynamic columns.
+  - `first-row` (**horizontal prototype branch**): Prepends one `richSectionRenderer.content.shelfRenderer` containing a native `horizontalListRenderer`. Its direct lockup items include the entire filtered, ordered cache. Native arrows and horizontal-list behavior handle navigation through that array; no synthetic continuation or additional network request is introduced. The homepage recommendations and their continuation are retained. See [prototype scope and verification](youtube/horizontal-row-prototype.md).
   - `mixed`: Inserts cards at regular intervals (`splice(i, 0, card)`).
   - `first-row-and-mixed`: Prepends first row and interleaves remaining videos.
   - `full-feed`: Clears feed (`splice(0)`), fills with local page (`columns * 4`), and appends synthetic continuation sentinel. Finite mode ends when cached videos are exhausted.

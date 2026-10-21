@@ -40,7 +40,7 @@ export interface CreateCardOptions {
 export function createWatchLaterItem(
   video: CachedVideo,
   options: CreateCardOptions = {},
-): YtFeedItem {
+) {
   const { themedPalette, playlistId, menuLabels } = options;
 
   const overlays = [];
@@ -109,7 +109,7 @@ export function createWatchLaterItem(
         },
       },
     },
-  };
+  } satisfies YtFeedItem;
 }
 
 /**

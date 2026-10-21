@@ -8,7 +8,7 @@ import {
   buildFullFeedPage,
   extractThemedPalette,
   extractMenuLabels,
-  injectFirstRow,
+  injectHorizontalFirstRow,
   injectFullFeed,
   injectMixed,
   injectFirstRowAndMixed,
@@ -341,7 +341,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
     case 'first-row-and-mixed':
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     default:
-      return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, menuLabels, playlistId }) > 0;
+      return injectHorizontalFirstRow(feedItems, orderedVideos, { themedPalette, menuLabels, playlistId }) > 0;
   }
 }
 
