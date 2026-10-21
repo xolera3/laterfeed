@@ -49,6 +49,7 @@ function makeBridgeData(displayMode: DisplayMode, count: number, videoOrder: Vid
     settings: {
       ...DEFAULT_SETTINGS,
       displayMode,
+      horizontalTopRow: true,
       videoOrder,
       filterAds: false,
       filterWatched: false,
@@ -139,6 +140,35 @@ beforeEach(() => {
 });
 
 describe('custom first row leaves native rendering intact', () => {
+  it('uses the ordinary first row when the horizontal toggle is off', () => {
+    const items = makeNativeItems(3);
+    const bridgeData = makeBridgeData('first-row', 8);
+    bridgeData.settings.horizontalTopRow = false;
+    const captureFirstRow = vi.fn();
+    modifyResponseData(makeInitialData(items), 'ordinary row', { bridgeData, currentPage: 'home', feedSession: sessionManager, captureFirstRow });
+    expect(items).toHaveLength(4);
+    expect(getContentId(items[0])).toBe('wl1');
+    expect(captureFirstRow).not.toHaveBeenCalled();
+  });
+
+  it('captures the horizontal row and mixes videos below it without another top row', () => {
+    const items = makeNativeItems(8);
+    const bridgeData = makeBridgeData('first-row-and-mixed', 8);
+    const captureFirstRow = vi.fn();
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      modifyResponseData(makeInitialData(items), 'horizontal plus mixed', { bridgeData, currentPage: 'home', feedSession: sessionManager, captureFirstRow });
+      expect(getContentId(items[0])).toBe('native1');
+      expect(items.some(item => getContentId(item)?.startsWith('wl'))).toBe(true);
+      expect(captureFirstRow).toHaveBeenCalledTimes(1);
+      const continuation = makeNativeItems(8);
+      modifyFeedItemsFromContinuation({ appendContinuationItemsAction: { targetId: 'rich-grid-target', continuationItems: continuation } },
+        { bridgeData, currentPage: 'home', feedSession: sessionManager, captureFirstRow });
+      expect(continuation.some(item => getContentId(item)?.startsWith('wl'))).toBe(true);
+      expect(captureFirstRow).toHaveBeenCalledTimes(1);
+    } finally { vi.mocked(Math.random).mockRestore(); }
+  });
+
   it('captures native metadata without changing recommendations or reflow', () => {
     const nativeItems = makeNativeItems(3);
     const data = makeInitialData(nativeItems);

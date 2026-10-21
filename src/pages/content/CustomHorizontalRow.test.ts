@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   fake.mounts.mockClear();
   fake.disposals.mockClear();
-  document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents"><ytd-rich-item-renderer><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
+  document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
   if (!customElements.get('ytd-rich-item-renderer')) customElements.define('ytd-rich-item-renderer', class extends HTMLElement {});
   const native = document.querySelector('ytd-rich-item-renderer');
   if (!native) throw new Error('Missing fixture');
@@ -44,7 +44,7 @@ beforeEach(() => {
   grid = element;
   bridge = {
     videos: Array.from({ length: 5 }, (_, index) => ({ id: `saved${index}`, title: `Saved ${index}`, thumbnailUrl: 'https://example.com/image.jpg' })),
-    settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'first-row', filterWatched: true },
+    settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'first-row', horizontalTopRow: true, filterWatched: true },
     cacheStatus: 'ready', cacheOwnerSessionIndex: 0, cacheOwnerDelegatedSessionId: undefined,
   };
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
@@ -58,6 +58,16 @@ afterEach(() => {
 });
 
 describe('custom row lifecycle and degradation', () => {
+  it('mounts using a regular video when an ad occupies the first rich item', async () => {
+    const ad = document.createElement('ytd-rich-item-renderer');
+    ad.innerHTML = '<div id="content"><ytd-ad-slot-renderer><yt-lockup-view-model></yt-lockup-view-model></ytd-ad-slot-renderer></div>';
+    grid.querySelector('#contents')?.prepend(ad);
+    row.refresh();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    expect(ad.isConnected).toBe(true);
+  });
+
   it('filters watched videos, keeps source data and native contents intact, and coalesces replays', async () => {
     bridge.videos[1].percentDurationWatched = 100;
     const contents = grid.querySelector('#contents');
@@ -74,7 +84,7 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['disabled', 'chip', 'account', 'route', 'mode', 'empty'])(
+  it.each(['disabled', 'chip', 'account', 'route', 'mode', 'empty', 'toggle'])(
     'omits the row for %s without touching native contents', async reason => {
       if (reason === 'disabled') bridge.settings.enabled = false;
       if (reason === 'chip') context.feedSession.setNativeChipActive(true);
@@ -82,6 +92,7 @@ describe('custom row lifecycle and degradation', () => {
       if (reason === 'route') context.currentPage = 'unknown';
       if (reason === 'mode') bridge.settings.displayMode = 'mixed';
       if (reason === 'empty') bridge.videos = [];
+      if (reason === 'toggle') bridge.settings.horizontalTopRow = false;
       const original = grid.innerHTML;
       row.refresh();
       await tick();
@@ -89,6 +100,23 @@ describe('custom row lifecycle and degradation', () => {
       expect(grid.innerHTML).toBe(original);
     },
   );
+
+  it('keeps a mounted snapshot through cache refreshes without flicker', async () => {
+    row.refresh();
+    await tick();
+    bridge.videos = [...bridge.videos, { id: 'new', title: 'New', thumbnailUrl: 'https://example.com/new.jpg' }];
+    row.refresh();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    expect(fake.disposals).not.toHaveBeenCalled();
+  });
+
+  it('supports the horizontal row in Top Row & Mixed', async () => {
+    bridge.settings.displayMode = 'first-row-and-mixed';
+    row.refresh();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+  });
 
   it('cleans up on chip selection and allows returning to All', async () => {
     row.refresh();

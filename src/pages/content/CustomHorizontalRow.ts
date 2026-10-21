@@ -1,9 +1,9 @@
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/feedInjector';
-import type { BridgePayload, YtFeedItem } from '../../shared/types';
+import type { YtFeedItem } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { isActivePage } from '../../shared/pageRouter';
-import { getInjectableVideos, isCacheOwnerValid, type ModifyContext } from './feedModifier';
+import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
 import { HorizontalRowView } from './HorizontalRowView';
 import * as v from 'valibot';
 
@@ -22,8 +22,6 @@ export class CustomHorizontalRow {
   private failed = false;
   private navigating = false;
   private options: CreateCardOptions = {};
-  private renderedBridge: BridgePayload | null = null;
-  private renderedVideos: BridgePayload['videos'] | null = null;
   private chipEvents: AbortController | null = null;
 
   constructor(private readonly context: () => ModifyContext) {}
@@ -68,7 +66,7 @@ export class CustomHorizontalRow {
     const context = this.context();
     const bridge = context.bridgeData;
     if (this.navigating || !isActivePage(context.currentPage)
-      || !bridge?.settings.enabled || bridge.settings.displayMode !== 'first-row' || !isCacheOwnerValid(context)) {
+      || !bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings)) {
       this.chipEvents?.abort();
       this.chipEvents = null;
       this.clear();
@@ -79,13 +77,10 @@ export class CustomHorizontalRow {
       return;
     }
     if (this.failed) return;
-    const settings = bridge.settings;
-    const previous = this.renderedBridge?.settings;
-    if (this.view && this.renderedVideos === bridge.videos && previous
-      && previous.playlistId === settings.playlistId && previous.videoOrder === settings.videoOrder
-      && previous.filterWatched === settings.filterWatched
-      && previous.filterWatchedThreshold === settings.filterWatchedThreshold) return;
-    if (this.view) this.clear();
+    // A mounted row keeps its snapshot until a new feed/navigation. Storage
+    // messages must not replace focused cards or reset the user's scroll position.
+    if (this.view) return;
+    if (!isCacheOwnerValid(context)) return;
     const videos = getInjectableVideos(bridge);
     if (videos.length === 0) {
       this.clear();
@@ -94,9 +89,11 @@ export class CustomHorizontalRow {
 
     const grid = document.querySelector('ytd-browse[page-subtype="home"]:not([hidden]) ytd-rich-grid-renderer');
     const contents = grid?.querySelector(':scope > #contents');
-    const native = contents?.querySelector(':scope > ytd-rich-item-renderer');
+    const native = Array.from(contents?.querySelectorAll(':scope > ytd-rich-item-renderer') ?? [])
+      .find(card => card.querySelector(':scope > #content > yt-lockup-view-model h3 a[href]')
+        && card.getBoundingClientRect().width > 0);
     if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement)
-      || !native?.querySelector('yt-lockup-view-model h3 a[href]') || native.getBoundingClientRect().width <= 0
+      || !native
       || !customElements.get('ytd-rich-item-renderer')) {
       this.wait();
       return;
@@ -113,8 +110,6 @@ export class CustomHorizontalRow {
     }
     this.view = new HorizontalRowView(contents, ordered,
       { ...this.options, playlistId: bridge.settings.playlistId }, reason => this.fail(reason));
-    this.renderedBridge = bridge;
-    this.renderedVideos = bridge.videos;
     this.view.mount();
     this.removal = new MutationObserver(() => {
       if (this.view && (!this.view.root.isConnected || this.view.root.parentElement !== grid)) {
@@ -170,7 +165,5 @@ export class CustomHorizontalRow {
     this.removal = null;
     this.view?.dispose();
     this.view = null;
-    this.renderedBridge = null;
-    this.renderedVideos = null;
   }
 }

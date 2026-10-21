@@ -2,6 +2,7 @@ import { createNativeCardElement } from '../../adapters/youtube/nativeCardElemen
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
+import { createHorizontalArrow, closeNativePopup } from '../../adapters/youtube/horizontalControls';
 
 const STYLE = `
 .ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
@@ -9,8 +10,10 @@ const STYLE = `
 .ytwl-horizontal-viewport::-webkit-scrollbar { display:none; }
 .ytwl-horizontal-track { position:relative; }
 .ytwl-horizontal-card { position:absolute !important; top:0; margin:0 !important; min-width:0 !important; max-width:none !important; }
-.ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; border:1px solid var(--yt-spec-10-percent-layer,#555); border-radius:50%; background:var(--yt-spec-raised-background,#212121); color:var(--yt-spec-text-primary,#fff); cursor:pointer; font:28px/1 Arial; padding:0; box-shadow:0 2px 6px #0003; }
-.ytwl-horizontal-arrow:disabled { visibility:hidden; }
+.ytwl-horizontal-card h3 a { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; }
+.ytwl-horizontal-arrow[hidden] { display:none !important; }
+.ytwl-horizontal-arrow-fallback { border:1px solid var(--yt-spec-10-percent-layer,#555); border-radius:50%; background:var(--yt-spec-raised-background,#212121); color:var(--yt-spec-text-primary,#fff); cursor:pointer; font:28px/1 Arial; padding:0; box-shadow:0 2px 6px #0003; }
 .ytwl-horizontal-arrow:focus-visible,.ytwl-horizontal-viewport:focus-visible { outline:2px solid var(--yt-spec-call-to-action,#3ea6ff); outline-offset:2px; }
 .ytwl-horizontal-prev { left:-18px; }
 .ytwl-horizontal-next { right:-18px; }
@@ -21,8 +24,8 @@ export class HorizontalRowView {
   readonly root = document.createElement('section');
   private readonly viewport = document.createElement('div');
   private readonly track = document.createElement('div');
-  private readonly previous = document.createElement('button');
-  private readonly next = document.createElement('button');
+  private readonly previous = createHorizontalArrow('left', 'Попередні збережені відео');
+  private readonly next = createHorizontalArrow('right', 'Наступні збережені відео');
   private readonly abort = new AbortController();
   private readonly cards = new Map<number, HTMLElement>();
   private readonly resize: ResizeObserver;
@@ -33,7 +36,7 @@ export class HorizontalRowView {
   private gap = 0;
   private columns = 1;
   private rowWidth = 0;
-  private pinned: number | null = null;
+  private menuMayBeOpen = false;
   private ready = false;
   private disposed = false;
   private needsMeasure = false;
@@ -50,19 +53,22 @@ export class HorizontalRowView {
     this.viewport.tabIndex = 0;
     this.viewport.setAttribute('aria-label', 'Saved videos');
     this.track.className = 'ytwl-horizontal-track';
-    this.previous.className = 'ytwl-horizontal-arrow ytwl-horizontal-prev';
-    this.next.className = 'ytwl-horizontal-arrow ytwl-horizontal-next';
-    this.previous.textContent = '‹';
-    this.next.textContent = '›';
-    this.previous.setAttribute('aria-label', 'Попередні збережені відео');
-    this.next.setAttribute('aria-label', 'Наступні збережені відео');
-    this.previous.type = this.next.type = 'button';
+    this.previous.element.classList.add('ytwl-horizontal-arrow', 'ytwl-horizontal-prev');
+    this.next.element.classList.add('ytwl-horizontal-arrow', 'ytwl-horizontal-next');
     const style = document.createElement('style');
     style.textContent = STYLE;
     this.viewport.append(this.track);
-    this.root.append(style, this.viewport, this.previous, this.next);
+    this.root.append(style, this.viewport, this.previous.element, this.next.element);
     const signal = this.abort.signal;
-    this.viewport.addEventListener('scroll', () => this.schedule(), { passive: true, signal });
+    this.viewport.addEventListener('scroll', () => {
+      if (this.menuMayBeOpen) {
+        this.menuMayBeOpen = false;
+        closeNativePopup(this.root);
+      }
+      // Assigning even an unchanged scrollTop aborts a horizontal smooth scroll.
+      if (this.viewport.scrollTop !== 0) this.viewport.scrollTop = 0;
+      this.schedule();
+    }, { passive: true, signal });
     this.viewport.addEventListener('wheel', (event) => {
       const delta = horizontalWheelDelta(event, this.viewport.scrollLeft,
         this.maximumOffset(), this.rowWidth);
@@ -70,8 +76,8 @@ export class HorizontalRowView {
       event.preventDefault();
       this.viewport.scrollLeft += delta;
     }, { passive: false, signal });
-    this.previous.addEventListener('click', () => this.move(-this.columns), { signal });
-    this.next.addEventListener('click', () => this.move(this.columns), { signal });
+    this.previous.element.addEventListener('click', () => this.move(-this.columns), { signal });
+    this.next.element.addEventListener('click', () => this.move(this.columns), { signal });
     this.viewport.addEventListener('keydown', (event) => {
       if (event.target !== this.viewport || event.ctrlKey || event.metaKey || event.altKey) return;
       const moves: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, Home: -this.videos.length, End: this.videos.length };
@@ -80,13 +86,9 @@ export class HorizontalRowView {
       event.preventDefault();
       this.move(amount, event.key !== 'Home' && event.key !== 'End');
     }, { signal });
-    this.root.addEventListener('pointerdown', (event) => {
+    this.root.addEventListener('click', (event) => {
       if (!(event.target instanceof Element)) return;
-      // A native popup can move focus outside the row: retain its source card.
-      const card = event.target.closest('.ytwl-horizontal-card');
-      for (const [index, element] of this.cards) {
-        if (element === card) this.pinned = index;
-      }
+      if (event.target.closest('.ytwl-horizontal-card yt-lockup-metadata-view-model button')) this.menuMayBeOpen = true;
     }, { signal });
     this.resize = new ResizeObserver((entries) => {
       this.needsMeasure ||= entries.some(entry => entry.target === this.contents);
@@ -125,8 +127,10 @@ export class HorizontalRowView {
   }
 
   private measure(): boolean {
-    const native = Array.from(this.contents.querySelectorAll(':scope > ytd-rich-item-renderer'))
-      .find((element) => element.getBoundingClientRect().width > 0);
+    const nativeCards = Array.from(this.contents.querySelectorAll(':scope > ytd-rich-item-renderer'))
+      .filter(element => element.querySelector(':scope > #content > yt-lockup-view-model h3 a[href]')
+        && element.getBoundingClientRect().width > 0);
+    const native = nativeCards[0];
     if (!native) return false;
     const width = native.getBoundingClientRect().width;
     const style = getComputedStyle(this.contents);
@@ -143,7 +147,10 @@ export class HorizontalRowView {
     this.rowWidth = Math.min(this.contents.clientWidth - gap, columns * (width + gap) - gap);
     this.root.style.width = `${this.rowWidth}px`;
     this.track.style.width = `${this.videos.length * (width + gap) - gap}px`;
-    this.previous.style.top = this.next.style.top = `${width * 9 / 32 - 20}px`;
+    // Match the native first row's height for this geometry. Overscan, long titles
+    // and retained focus outside the viewport must not push recommendations down.
+    this.track.style.height = `${Math.ceil(Math.max(...nativeCards.slice(0, columns).map(card => card.getBoundingClientRect().height)))}px`;
+    this.previous.element.style.top = this.next.element.style.top = `${width * 9 / 32 - 20}px`;
     for (const [index, card] of this.cards) this.position(card, index);
     this.viewport.scrollLeft = position * (width + gap);
     return true;
@@ -193,7 +200,7 @@ export class HorizontalRowView {
   private renderWindow(): void {
     const { start, end } = horizontalWindow(this.videos.length, this.viewport.scrollLeft, this.width + this.gap, this.columns);
     for (const [index, card] of this.cards) {
-      if (index >= start && index < end || index === this.pinned || card.contains(document.activeElement)) continue;
+      if (index >= start && index < end || card.contains(document.activeElement)) continue;
       card.remove();
       this.resize.unobserve(card);
       this.cards.delete(index);
@@ -210,10 +217,8 @@ export class HorizontalRowView {
     ))));
     this.viewport.style.padding = `${inset}px`;
     this.viewport.style.margin = `${-inset}px`;
-    this.track.style.height = `${Math.ceil(Math.max(...cards.map(card => card.getBoundingClientRect().height)))}px`;
-    this.viewport.scrollTop = 0;
-    this.previous.disabled = this.viewport.scrollLeft <= 1;
-    this.next.disabled = this.viewport.scrollLeft >= this.maximumOffset() - 1;
+    this.previous.setDisabled(this.viewport.scrollLeft <= 1);
+    this.next.setDisabled(this.viewport.scrollLeft >= this.maximumOffset() - 1);
     this.root.dataset.ytwlReady = 'true';
   }
 

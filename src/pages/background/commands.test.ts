@@ -37,6 +37,7 @@ describe('handleToggleMode', () => {
     maxVideos: 500,
     displayMode: 'first-row',
     previousDisplayMode: 'first-row',
+    horizontalTopRow: false,
     videoOrder: 'default',
     filterAds: false,
     filterWatched: false,
@@ -64,6 +65,7 @@ describe('handleToggleMode', () => {
       expect.objectContaining({
         displayMode: 'full-feed',
         previousDisplayMode: 'first-row',
+        horizontalTopRow: false,
       })
     );
   });
@@ -73,6 +75,7 @@ describe('handleToggleMode', () => {
       ...baseSettings,
       displayMode: 'full-feed',
       previousDisplayMode: 'mixed',
+      horizontalTopRow: false,
     });
 
     (globalThis as unknown as { chrome: unknown }).chrome = {
@@ -88,6 +91,7 @@ describe('handleToggleMode', () => {
       expect.objectContaining({
         displayMode: 'mixed',
         previousDisplayMode: 'mixed',
+        horizontalTopRow: false,
       })
     );
   });

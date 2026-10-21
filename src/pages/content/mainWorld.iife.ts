@@ -24,6 +24,7 @@ import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticF
 import { FeedSessionManager } from './FeedSessionManager';
 import { benchmarkBridgeData, startFeedBenchmark } from './feedBenchmark';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
+import { acceptPageBridgeData } from './pageBridgeData';
 
 import { createLogEntry } from '../../shared/logFormatter';
 
@@ -269,7 +270,7 @@ function applyFeedModification(detail: PageDataDetail): void {
   if (!isActivePage(currentPage)) return;
 
   const isCacheHit = !!detail?.pageData?.response?.cacheMetadata?.isCacheHit;
-  // Cache hit on Back navigation restores previous chip state; fresh load / "All" tab resets to default feed.
+  // Back preserves chip state; a fresh page response resets to the default feed.
   if (!isCacheHit) {
     sessionManager.setNativeChipActive(false);
     customRow.beginFeed();
@@ -351,7 +352,8 @@ function hookContinuationActions(ytdApp: YtdAppElement): boolean {
       // We intercept both 'append' (standard scroll) and 'reload' (e.g., filter chips) continuations.
       const isContinuationAction = actionName === 'yt-append-continuation-items-action' || actionName === 'yt-reload-continuation-items-command';
       if (isContinuationAction && isActivePage(currentPage)) {
-        // Any reload continuation on Home is a topic chip selection (clicking "All" triggers onYtPageDataFetched instead).
+        // Reload continuations select a topic; the custom row also observes the
+        // default-chip action, which can restore cached contents without Tier 2.
         if (actionName === 'yt-reload-continuation-items-command') {
           sessionManager.setNativeChipActive(true);
           customRow.refresh();
@@ -416,7 +418,7 @@ initYtdAppHooking();
 // ---------------------------------------------------------------------------
 
 listenForDataViaPostMessage((parsed) => {
-  bridgeData = parsed;
+  bridgeData = acceptPageBridgeData(bridgeData, parsed);
 
   // Resolve the deferral gate first if onYtPageDataFetched is waiting on cold load.
   if (bridgeDataResolve) {

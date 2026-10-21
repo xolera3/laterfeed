@@ -9,6 +9,7 @@ import {
   extractThemedPalette,
   extractMenuLabels,
   injectFullFeed,
+  injectFirstRow,
   injectMixed,
   injectFirstRowAndMixed,
   DEFAULT_MIXED_INTERVAL,
@@ -16,7 +17,7 @@ import {
 import { filterAds } from '../../adapters/youtube/adFilter';
 import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
-import type { BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
+import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
 import { logger } from '../../shared/logger';
 
 /** Number of visual card rows per page in full-feed pagination mode */
@@ -32,6 +33,10 @@ export interface ModifyContext {
 export interface ModifyResult {
   data: unknown;
   modified: boolean;
+}
+
+export function usesHorizontalTopRow(settings: AppSettings): boolean {
+  return settings.horizontalTopRow && (settings.displayMode === 'first-row' || settings.displayMode === 'first-row-and-mixed');
 }
 
 import { FeedSessionManager, type ResetFullFeedOptions } from './FeedSessionManager';
@@ -81,7 +86,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
-      if (context.bridgeData?.settings.enabled && context.bridgeData.settings.displayMode === 'first-row') {
+      if (context.bridgeData?.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
         if (!isContinuation) context.captureFirstRow?.(feedItems);
         return { data, modified: false };
       }
@@ -259,9 +264,9 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
 
   // This prototype owns its first row outside the native item collection.
   // Capture presentation metadata without stamping the saved cache into the feed.
-  if (settings.displayMode === 'first-row') {
+  if (usesHorizontalTopRow(settings)) {
     if (!isContinuation) context.captureFirstRow?.(feedItems);
-    return modified;
+    if (settings.displayMode === 'first-row') return modified;
   }
 
   const videosToInject = getInjectableVideos(context.bridgeData);
@@ -350,9 +355,12 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
     case 'mixed':
       return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     case 'first-row-and-mixed':
+      if (usesHorizontalTopRow(settings)) {
+        return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
+      }
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     default:
-      return false;
+      return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, menuLabels, playlistId }) > 0;
   }
 }
 

@@ -12,7 +12,7 @@ import type {
   RemoteConfigState,
 } from './types';
 import * as v from 'valibot';
-import { SessionInfoSchema, DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from './schemas';
+import { AppSettingsSchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID } from './schemas';
 import { logger } from './logger';
 
 type StorageResult = Partial<StorageSchema>;
@@ -41,7 +41,7 @@ function setSession(data: Partial<SessionStorageSchema>): Promise<void> {
 
 export async function loadSettings(): Promise<AppSettings> {
   const result = await get(['settings']);
-  return { ...DEFAULT_SETTINGS, ...(result.settings || {}) } as AppSettings;
+  return v.parse(AppSettingsSchema, result.settings ?? {});
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {

@@ -14,6 +14,7 @@ describe('SyncSection', () => {
       maxVideos: 500,
       displayMode: 'first-row' as const,
       previousDisplayMode: 'first-row' as const,
+      horizontalTopRow: false,
       videoOrder: 'default' as const,
       filterAds: false,
       filterWatched: false,
