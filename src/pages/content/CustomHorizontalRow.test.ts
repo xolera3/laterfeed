@@ -50,14 +50,84 @@ beforeEach(() => {
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
   row = new CustomHorizontalRow(() => context);
 });
-afterEach(() => {
+afterEach(async () => {
+  document.querySelector('ytd-browse')?.setAttribute('hidden', '');
   row.navigateStart();
+  context.currentPage = 'unknown';
+  row.navigateFinish();
+  await tick();
   vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
 describe('custom row lifecycle and degradation', () => {
+  it('retains the outgoing row through navigation events and bridge updates until home is hidden', async () => {
+    row.refresh();
+    await tick();
+    const root = grid.querySelector('section');
+    row.navigateStart();
+    row.beginFeed();
+    bridge.videos = [...bridge.videos];
+    row.refresh();
+    await tick();
+    expect(root?.isConnected).toBe(true);
+    expect(fake.disposals).not.toHaveBeenCalled();
+    context.currentPage = 'unknown';
+    row.navigateFinish();
+    row.refresh();
+    await tick();
+    expect(root?.isConnected).toBe(true);
+    expect(fake.disposals).not.toHaveBeenCalled();
+    document.querySelector('ytd-browse')?.setAttribute('hidden', '');
+    await tick();
+    expect(root?.isConnected).toBe(false);
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(grid.querySelector('#contents > ytd-rich-item-renderer')).not.toBeNull();
+  });
+
+  it.each([false, true])('cleans up on home hiding and returns when unhide follows finish: %s', async unhideAfterFinish => {
+    row.refresh();
+    await tick();
+    row.navigateStart();
+    const home = document.querySelector('ytd-browse');
+    home?.setAttribute('hidden', '');
+    await tick();
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    context.currentPage = 'unknown';
+    row.navigateFinish();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    row.navigateStart();
+    if (!unhideAfterFinish) home?.removeAttribute('hidden');
+    context.currentPage = 'home';
+    row.navigateFinish();
+    await tick();
+    if (unhideAfterFinish) {
+      expect(fake.mounts).toHaveBeenCalledTimes(1);
+      home?.removeAttribute('hidden');
+      await tick();
+    }
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the same view and restores chip handling when navigation returns to the visible home', async () => {
+    row.refresh();
+    await tick();
+    const root = grid.querySelector('section');
+    row.navigateStart();
+    row.navigateFinish();
+    await tick();
+    expect(grid.querySelector('section')).toBe(root);
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    expect(fake.disposals).not.toHaveBeenCalled();
+    const chip = document.createElement('yt-chip-cloud-chip-renderer');
+    grid.prepend(chip);
+    chip.dispatchEvent(new CustomEvent('yt-action', { bubbles: true, detail: { actionName: 'yt-chip-cloud-chip-select-action' } }));
+    expect(context.feedSession.isNativeChipActive).toBe(true);
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+  });
+
   it('mounts using a regular video when an ad occupies the first rich item', async () => {
     const ad = document.createElement('ytd-rich-item-renderer');
     ad.innerHTML = '<div id="content"><ytd-ad-slot-renderer><yt-lockup-view-model></yt-lockup-view-model></ytd-ad-slot-renderer></div>';

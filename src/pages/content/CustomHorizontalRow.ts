@@ -21,6 +21,7 @@ export class CustomHorizontalRow {
   private frame = 0;
   private failed = false;
   private navigating = false;
+  private departingHome = false;
   private options: CreateCardOptions = {};
   private chipEvents: AbortController | null = null;
 
@@ -31,6 +32,10 @@ export class CustomHorizontalRow {
     this.chipEvents = null;
     this.failed = false;
     this.options = {};
+    if (this.departingHome && this.isHomeVisible()) {
+      this.stopWaiting();
+      return;
+    }
     this.clear();
   }
 
@@ -41,11 +46,14 @@ export class CustomHorizontalRow {
 
   navigateStart(): void {
     this.navigating = true;
+    this.departingHome = this.view !== null;
     this.beginFeed();
   }
 
   navigateFinish(): void {
     this.navigating = false;
+    this.failed = false;
+    if (isActivePage(this.context().currentPage)) this.departingHome = false;
     this.refresh();
   }
 
@@ -63,9 +71,13 @@ export class CustomHorizontalRow {
   }
 
   private reconcile(): void {
+    // Navigation events can precede the native page switch. Keep the outgoing
+    // row in layout until YouTube hides its home browse, including bridge updates.
+    if (this.navigating || this.departingHome && this.isHomeVisible()) return;
+    this.departingHome = false;
     const context = this.context();
     const bridge = context.bridgeData;
-    if (this.navigating || !isActivePage(context.currentPage)
+    if (!isActivePage(context.currentPage)
       || !bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings)) {
       this.chipEvents?.abort();
       this.chipEvents = null;
@@ -79,7 +91,11 @@ export class CustomHorizontalRow {
     if (this.failed) return;
     // A mounted row keeps its snapshot until a new feed/navigation. Storage
     // messages must not replace focused cards or reset the user's scroll position.
-    if (this.view) return;
+    if (this.view) {
+      const grid = this.view.root.parentElement;
+      if (grid) this.trackChipActions(grid);
+      return;
+    }
     if (!isCacheOwnerValid(context)) return;
     const videos = getInjectableVideos(bridge);
     if (videos.length === 0) {
@@ -112,18 +128,31 @@ export class CustomHorizontalRow {
       { ...this.options, playlistId: bridge.settings.playlistId }, reason => this.fail(reason));
     this.view.mount();
     this.removal = new MutationObserver(() => {
+      if (this.departingHome && !this.isHomeVisible()) {
+        this.clear();
+        if (!this.navigating) this.refresh();
+        return;
+      }
       if (this.view && (!this.view.root.isConnected || this.view.root.parentElement !== grid)) {
         this.fail('Native grid removed the extension row; no automatic repair attempted');
       }
     });
     this.removal.observe(grid, { childList: true });
-    if (grid.parentElement) this.removal.observe(grid.parentElement, { childList: true });
+    const home = grid.closest('ytd-browse[page-subtype="home"]');
+    if (grid.parentElement && grid.parentElement !== home) this.removal.observe(grid.parentElement, { childList: true });
+    if (home) this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  private isHomeVisible(): boolean {
+    const home = this.view?.root.closest('ytd-browse[page-subtype="home"]');
+    return home instanceof HTMLElement && home.isConnected && !home.hidden;
   }
 
   private wait(): void {
     if (this.waiting) return;
     this.waiting = new MutationObserver(() => this.refresh());
-    this.waiting.observe(document.documentElement, { childList: true, subtree: true });
+    this.waiting.observe(document.documentElement, { childList: true, subtree: true,
+      attributes: true, attributeFilter: ['hidden'] });
     this.deadline = setTimeout(() => this.fail('Homepage or supported native renderer unavailable after 15 seconds'), 15_000);
   }
 
@@ -160,6 +189,7 @@ export class CustomHorizontalRow {
   }
 
   private clear(): void {
+    this.departingHome = false;
     this.stopWaiting();
     this.removal?.disconnect();
     this.removal = null;
