@@ -22,6 +22,7 @@ import { initYtEventDebugger } from './eventDebugger';
 import { initYtExperimentDebugger } from './experimentDebugger';
 import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
+import { benchmarkBridgeData, startFeedBenchmark } from './feedBenchmark';
 
 import { createLogEntry } from '../../shared/logFormatter';
 
@@ -51,7 +52,16 @@ let bridgeDataResolve: (() => void) | null = null;
 let bridgeDataPromise: Promise<void> | null = null;
 
 const sessionManager = new FeedSessionManager();
-const getModifyContext = () => ({ bridgeData, currentPage, feedSession: sessionManager });
+const benchmark = __DEV__ ? startFeedBenchmark(() => ({
+  configuredEnabled: bridgeData?.settings.enabled ?? null,
+  displayMode: bridgeData?.settings.displayMode ?? null,
+  cachedVideos: bridgeData?.videos.length ?? null,
+})) : null;
+const getModifyContext = () => ({
+  bridgeData: __DEV__ ? benchmarkBridgeData(bridgeData, benchmark) : bridgeData,
+  currentPage,
+  feedSession: sessionManager,
+});
 
 // ---------------------------------------------------------------------------
 // On-demand Diagnostics Handler
@@ -87,7 +97,11 @@ initSessionTracking();
 initDiagnosticsHandler();
 
 if (__DEV__) {
-  initYtEventDebugger({ enabled: true });
+  if (benchmark?.debug !== false) {
+    // Benchmark logging must not depend on or overwrite saved debugger preferences.
+    initYtEventDebugger(benchmark ? { enabled: true, persist: false } : { enabled: true });
+  }
+  // Keep experiment overrides identical while measuring event logging overhead.
   initYtExperimentDebugger();
 }
 

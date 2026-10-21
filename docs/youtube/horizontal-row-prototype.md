@@ -55,3 +55,31 @@ Use Node from `.nvmrc` and Yarn Classic. Run `yarn dev:chrome` (or the existing 
 On the first page load, check that the shelf precedes recommendations, has standard-sized cards and fills the visible width before clicking. Check Next/Previous to the end and back, menu/hover actions, focus, viewport resize, guide open/closed, and normal vertical pagination. Test other display modes and watched/empty states. Profile 50/500/5000 cards in a suitable test setup before claiming scale support.
 
 Automated tests cover payload/order/filtering, response replay, feed references/continuation, preserved reflow settings and invalid option input. Passing `yarn verify` is not a native rendering or frame-time test.
+
+## Opt-in development timing probe
+
+In a development bundle only, open the homepage with `?ytwl-benchmark=on-debug`, `off-debug`, `on-quiet` or `off-quiet`. Each full navigation starts a 25-second measurement window. On/off overrides only the MAIN world's in-memory feed-enabled value; persistent settings, cache ownership and background sync are unchanged. This is a feature-off baseline with the extension loaded, not a Chrome-disabled baseline. Quiet omits event-debugger initialization; debug uses its default enabled configuration without reading or writing persisted debugger preferences. Experiment overrides remain identical in both cases.
+
+The probe records navigation response timing, FCP, first visible regular-row DOM readiness (column count, nonempty titles and thumbnail elements), a subsequent two-animation-frame opportunity, and successful thumbnail readiness separately. DOM and frame opportunities are not exact paint timestamps. It aggregates long tasks and completed ytimg image requests within the window, records visibility changes and probe sampling work, and writes aggregate JSON to `html[data-ytwl-benchmark-result]` and the namespaced console. Resource URLs, titles and video IDs are not retained. Missing phases mean they were not observed within the window, not zero latency; late timer execution is reported separately. A row already present when the probe starts makes its first-appearance timing inconclusive.
+
+Use repeated, interleaved modes in the same active browser tab and viewport, without scrolling. Retain calibration and invalid runs separately. Browser cache and recommendations are not frozen; compare distributions and response times rather than attributing every difference to the extension. Remove the query by navigating to the normal homepage to restore the configured feed behavior. Without a recognized query no observers or overrides start; production bundles do not start the probe.
+
+### Short browser measurement (2026-10-21)
+
+The user requested a shorter session, so the planned repeated series was stopped after the first block. These are individual observations, not averages or a statistically established overhead. The primary paired runs used the same default event-debugger configuration, a visible tab with no visibility changes or scroll, four columns, `first-row` mode and 505 cached videos. Both probes started before the row existed and reported no sampling errors. Navigation HTML, recommendations and browser cache were not frozen.
+
+| Measurement from navigation start | Feed on + debug | Feed off + debug |
+| --- | ---: | ---: |
+| HTML response complete | 1.460 s | 1.165 s |
+| First visible row DOM ready | 13.274 s | 6.408 s |
+| Visible-row thumbnails ready | 13.701 s | 7.350 s |
+| Long-task time in first 25 s | 12.259 s | 4.908 s |
+| Longest task | 7.232 s | 0.848 s |
+| All regular lockup cards in grid | 421 | 24 |
+| Probe DOM sampling work | 0.137 s | 0.028 s |
+
+This pair shows an additional 6.866 s before saved-row DOM readiness, alongside a 7.232 s main-thread task. It is consistent with the prototype's eager all-card rendering increasing initial-load cost; these aggregate timings do not identify an exact JavaScript stack or prove that stamping alone accounts for all of the difference. The feature-off baseline itself takes 6.4 s, so the slowdown has both a baseline component and a substantial prototype-associated component in this session.
+
+A separate feature-off quiet run produced row DOM at 6.834 s and thumbnails at 8.008 s. An earlier 15-second quiet calibration with the shelf enabled produced row DOM at 11.960 s and thumbnails at 13.004 s. Those observations do not suggest that event logging alone explains the delay, but are insufficient to quantify its effect. The 25-second on-quiet run was excluded because local verification commands ran concurrently and could cause CPU contention. The first on-debug calibration was excluded because visibility changed four times. Raw records, including exclusions and calibrations, are local under `dev-data/yt-webclient-source/agent_work/horizontal-scroll/benchmarks/2026-10-21/` (not committed).
+
+The ordinary homepage URL was restored after measurement. No persistent settings were changed. Exact presentation timing, cold-cache behavior, fully Chrome-disabled behavior and repeated-run variability remain unmeasured.
