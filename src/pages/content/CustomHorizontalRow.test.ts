@@ -55,6 +55,7 @@ beforeEach(() => {
   };
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
   row = new CustomHorizontalRow(() => context);
+  row.captureFeed([], true);
 });
 afterEach(async () => {
   bridge.settings.enabled = false;
@@ -69,6 +70,24 @@ afterEach(async () => {
 });
 
 describe('custom row lifecycle and degradation', () => {
+  it('mounts only after payload routing selects the viewport and omits it for native Top Row', async () => {
+    row.beginFeed();
+    row.refresh();
+    await tick();
+    expect(fake.mounts).not.toHaveBeenCalled();
+    row.captureFeed([], true);
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+    const native = grid.querySelector('#contents')?.firstElementChild;
+    row.captureFeed([], false);
+    await tick();
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+    expect(grid.querySelector('#contents')?.firstElementChild).toBe(native);
+    row.refresh();
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for native CSS geometry instead of guessing or failing the mounting attempt', async () => {
     const contents = grid.querySelector<HTMLElement>('#contents');
     if (!contents) throw new Error('Missing native contents');
@@ -138,7 +157,7 @@ describe('custom row lifecycle and degradation', () => {
     row.navigateStart();
     // A page-data notification does not imply that the native container changed.
     row.beginFeed();
-    row.captureFeed([]);
+    row.captureFeed([], true);
     if (!unhideAfterFinish) home?.removeAttribute('hidden');
     context.currentPage = 'home';
     row.navigateFinish();
@@ -202,14 +221,14 @@ describe('custom row lifecycle and degradation', () => {
     bridge.videos[1].percentDurationWatched = 100;
     const contents = grid.querySelector('#contents');
     const native = contents?.firstElementChild;
-    row.captureFeed([]);
+    row.captureFeed([], true);
     row.refresh();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     expect(fake.mounts.mock.calls[0][0].map((video: CachedVideo) => video.id)).toEqual(['saved0', 'saved2', 'saved3', 'saved4']);
     expect(bridge.videos).toHaveLength(5);
     expect(contents?.firstElementChild).toBe(native);
-    row.captureFeed([]);
+    row.captureFeed([], true);
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
@@ -292,6 +311,7 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.disposals).toHaveBeenCalledTimes(1);
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     row.navigateStart();
+    row.captureFeed([], true);
     row.navigateFinish();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(2);
@@ -309,6 +329,7 @@ describe('custom row lifecycle and degradation', () => {
     row.refresh();
     await tick();
     expect(fake.mounts).not.toHaveBeenCalled();
+    row.captureFeed([], true);
     row.navigateFinish();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
@@ -325,7 +346,7 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     expect(grid.querySelector('#contents > ytd-rich-item-renderer')).not.toBeNull();
     row.beginFeed();
-    row.captureFeed([]);
+    row.captureFeed([], true);
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(2);
   });

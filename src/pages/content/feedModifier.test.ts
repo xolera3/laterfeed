@@ -120,7 +120,7 @@ function getContentId(item: unknown): string | undefined {
 let sessionManager: FeedSessionManager;
 
 beforeEach(() => {
-  vi.mocked(getColumnCount).mockClear();
+  vi.mocked(getColumnCount).mockReset().mockReturnValue(1);
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
@@ -140,6 +140,47 @@ beforeEach(() => {
 });
 
 describe('custom first row leaves native rendering intact', () => {
+  it.each([0, 1, 3, 4].flatMap(count => (['first-row', 'first-row-and-mixed'] as const).map(mode => ({ count, mode }))))(
+    'flows $count saved videos directly into recommendations in $mode with four columns', ({ count, mode }) => {
+      vi.mocked(getColumnCount).mockReturnValue(4);
+      const items = makeNativeItems(8);
+      const original = [...items];
+      const captureFirstRow = vi.fn();
+      const bridgeData = makeBridgeData(mode, count);
+      const data = makeInitialData(items);
+      const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager, captureFirstRow };
+      modifyResponseData(data, 'short cache', context);
+      expect(items.map(getContentId)).toEqual([
+        ...bridgeData.videos.map(video => video.id), ...original.map(getContentId),
+      ]);
+      expect(captureFirstRow).toHaveBeenLastCalledWith(items, false);
+      modifyResponseData(data, 'Tier 2 replay', context);
+      expect(items).toHaveLength(count + original.length);
+      expect(captureFirstRow).toHaveBeenLastCalledWith(items, false);
+    },
+  );
+
+  it('uses the eligible count after watched filtering and retains placement through cache updates', () => {
+    vi.mocked(getColumnCount).mockReturnValue(4);
+    const bridgeData = makeBridgeData('first-row', 6);
+    bridgeData.settings.filterWatched = true;
+    for (const video of bridgeData.videos.slice(1)) video.percentDurationWatched = 100;
+    const items = makeNativeItems(5);
+    const data = makeInitialData(items);
+    const captureFirstRow = vi.fn();
+    const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager, captureFirstRow };
+    modifyResponseData(data, 'filtered cache', context);
+    expect(items.map(getContentId)).toEqual(['wl1', 'native1', 'native2', 'native3', 'native4', 'native5']);
+    bridgeData.videos = makeBridgeData('first-row', 10).videos;
+    modifyResponseData(data, 'cached payload', context);
+    expect(captureFirstRow).toHaveBeenLastCalledWith(items, false);
+    expect(items).toHaveLength(6);
+    const fresh = makeNativeItems(5);
+    modifyResponseData(makeInitialData(fresh), 'fresh payload', context);
+    expect(fresh.map(getContentId)).toEqual(['native1', 'native2', 'native3', 'native4', 'native5']);
+    expect(captureFirstRow).toHaveBeenLastCalledWith(fresh, true);
+  });
+
   it('uses the ordinary first row when the horizontal toggle is off', () => {
     const items = makeNativeItems(3);
     const bridgeData = makeBridgeData('first-row', 8);
@@ -182,8 +223,8 @@ describe('custom first row leaves native rendering intact', () => {
     const before = structuredClone(data);
     expect(modifyResponseData(data, 'initial', context).modified).toBe(false);
     expect(data).toEqual(before);
-    expect(captureFirstRow).toHaveBeenCalledWith(nativeItems);
-    expect(getColumnCount).not.toHaveBeenCalled();
+    expect(captureFirstRow).toHaveBeenCalledWith(nativeItems, true);
+    expect(getColumnCount).toHaveBeenCalledTimes(1);
 
     const continuation = makeNativeItems(4);
     const copy = structuredClone(continuation);
@@ -215,7 +256,7 @@ describe('custom first row leaves native rendering intact', () => {
     expect(modifyResponseData(data, 'Tier 2 replay', {
       bridgeData: makeBridgeData('first-row', 5), currentPage: 'home', feedSession: sessionManager, captureFirstRow,
     }).modified).toBe(false);
-    expect(captureFirstRow).toHaveBeenCalledWith(items);
+    expect(captureFirstRow).toHaveBeenCalledWith(items, true);
     expect(sessionManager.fullFeedVideos).toHaveLength(0);
   });
 });

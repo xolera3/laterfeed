@@ -37,6 +37,9 @@ export class FeedSessionManager {
    */
   public readonly patchedResponseMetadata = new WeakMap<object, PatchedResponseMeta>();
 
+  /** Keep each native payload's top-row placement stable through replay and Back. */
+  public readonly horizontalRowChoices = new WeakMap<object, boolean>();
+
   setNativeChipActive(active: boolean) {
     this.isNativeChipActive = active;
   }

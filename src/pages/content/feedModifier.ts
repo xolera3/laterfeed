@@ -27,7 +27,7 @@ export interface ModifyContext {
   bridgeData: BridgePayload | null;
   currentPage: YtPageType;
   feedSession: FeedSessionManager;
-  captureFirstRow?: (items: YtFeedItem[]) => void;
+  captureFirstRow?: (items: YtFeedItem[], horizontal: boolean) => void;
 }
 
 export interface ModifyResult {
@@ -87,7 +87,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
       if (context.bridgeData?.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
-        if (!isContinuation) context.captureFirstRow?.(feedItems);
+        if (!isContinuation) context.captureFirstRow?.(feedItems, selectHorizontalRow(feedItems, data, context));
         return { data, modified: false };
       }
       context.feedSession.setNativeChipActive(false);
@@ -246,6 +246,17 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
   }
 }
 
+function selectHorizontalRow(feedItems: YtFeedItem[], data: unknown, context: ModifyContext): boolean {
+  const previous = context.feedSession.horizontalRowChoices.get(feedItems);
+  if (previous !== undefined) return previous;
+  const count = context.bridgeData ? getInjectableVideos(context.bridgeData).length : 0;
+  // A cache that fits one row needs no viewport: native Top Row naturally flows
+  // recommendations into the remaining cells. Use its existing column strategy.
+  const horizontal = count > getColumnCount(document.documentElement.clientWidth, data, true);
+  context.feedSession.horizontalRowChoices.set(feedItems, horizontal);
+  return horizontal;
+}
+
 function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, context: ModifyContext, isContinuation: boolean): boolean {
   if (!context.bridgeData) return false;
 
@@ -262,18 +273,20 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
     }
   }
 
-  // The horizontal row owns its cards outside the native item collection.
-  // Capture presentation metadata without stamping the saved cache into the feed.
+  let horizontal = false;
   if (usesHorizontalTopRow(settings)) {
-    if (!isContinuation) context.captureFirstRow?.(feedItems);
-    if (settings.displayMode === 'first-row') return modified;
+    if (!isContinuation) {
+      horizontal = selectHorizontalRow(feedItems, data, context);
+      context.captureFirstRow?.(feedItems, horizontal);
+    }
+    if (settings.displayMode === 'first-row' && (isContinuation || horizontal)) return modified;
   }
 
   const videosToInject = getInjectableVideos(context.bridgeData);
 
   if (videosToInject.length > 0) {
     try {
-      const injected = applyVideoInjection(feedItems, videosToInject, data, context, isContinuation);
+      const injected = applyVideoInjection(feedItems, videosToInject, data, context, isContinuation, horizontal);
       if (injected) {
         modified = true;
         logger.log(`Injected Watch Later videos (${settings.displayMode}) into ${label}`);
@@ -298,7 +311,7 @@ function applyAdFiltering(feedItems: YtFeedItem[], label: string): boolean {
   return true;
 }
 
-function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], data: unknown, context: ModifyContext, isContinuation: boolean): boolean {
+function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], data: unknown, context: ModifyContext, isContinuation: boolean, horizontal = false): boolean {
   if (!context.bridgeData) return false;
   const { settings } = context.bridgeData;
   const mode = settings.displayMode;
@@ -355,7 +368,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
     case 'mixed':
       return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     case 'first-row-and-mixed':
-      if (usesHorizontalTopRow(settings)) {
+      if (horizontal) {
         return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
       }
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;

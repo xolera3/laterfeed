@@ -57,7 +57,7 @@ const getModifyContext = () => ({
   bridgeData,
   currentPage,
   feedSession: sessionManager,
-  captureFirstRow: (items: YtFeedItem[]) => customRow.captureFeed(items),
+  captureFirstRow: (items: YtFeedItem[], horizontal: boolean) => customRow.captureFeed(items, horizontal),
 });
 const customRow = new CustomHorizontalRow(getModifyContext);
 

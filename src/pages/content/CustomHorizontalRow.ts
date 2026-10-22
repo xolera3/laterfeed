@@ -24,6 +24,7 @@ export class CustomHorizontalRow {
   private navigating = false;
   private options: CreateCardOptions = {};
   private chipEvents: AbortController | null = null;
+  private horizontalSelected = false;
 
   constructor(private readonly context: () => ModifyContext) {}
 
@@ -38,10 +39,12 @@ export class CustomHorizontalRow {
       this.stopWaiting();
       return;
     }
+    this.horizontalSelected = false;
     this.clear();
   }
 
-  captureFeed(items: YtFeedItem[]): void {
+  captureFeed(items: YtFeedItem[], horizontal: boolean): void {
+    this.horizontalSelected = horizontal;
     this.options = { themedPalette: extractThemedPalette(items), menuLabels: extractMenuLabels(items) };
     this.refresh();
   }
@@ -74,7 +77,7 @@ export class CustomHorizontalRow {
     if (this.navigating) return;
     const context = this.context();
     const bridge = context.bridgeData;
-    if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings)) {
+    if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings) || !this.horizontalSelected) {
       this.chipEvents?.abort();
       this.chipEvents = null;
       this.clear();

@@ -2,6 +2,8 @@
 
 The optional `horizontalTopRow` mode uses an extension-owned scroll viewport with native YouTube cards. It defaults to false and applies only to `first-row` and `first-row-and-mixed`. See [ADR 0004](../decisions.md) for the architectural decision; [research history](custom-scroll-prototype.md) preserves experiments and source evidence.
 
+When the eligible cache fits within one row, use ordinary Top Row payload injection instead: saved cards come first and native recommendations immediately fill the remaining cells. The custom viewport is selected only when the eligible count exceeds the columns resolved by the existing Top Row column strategy (ADR 0002, including its pre-render estimate). Placement is stored per feed array in a `WeakMap` so Tier 1/Tier 2 replays, cache updates and history restoration cannot add a second row or inject the same cards twice. A fresh payload can select a different placement. The controller mounts only after that payload decision; it does not independently guess another placement from DOM state.
+
 ## Responsibilities and lifetime
 
 | Module | Owns |
@@ -50,7 +52,8 @@ Browser standards own horizontal scrolling, wheel/keyboard input, `ResizeObserve
 | Scenario | Expected observable result |
 | --- | --- |
 | Toggle off; mixed/full-feed modes | Existing behavior; no custom viewport. |
-| Either top-row mode, toggle on | First row of saved native cards; native recommendations remain below; mixed mode continues mixing. |
+| Either top-row mode, toggle on, cache exceeds one row | Horizontal saved row; native recommendations remain below; mixed mode continues mixing. |
+| Eligible cache has fewer cards than columns, or exactly fills them | Ordinary Top Row: saved cards followed immediately by native items, with no separate partially empty viewport. Zero eligible cards leaves native items alone. |
 | No eligible cache, wrong owner, unsupported cards/geometry, RTL | No custom row; native YouTube remains usable. RTL is explicitly unsupported. |
 | Mouse wheel, trackpad, arrows, Home/End, repeated paging | Smooth or reduced-motion-appropriate movement, correct edge state, no vertical trap or restart spam. |
 | Card title/menu/focus | Native navigation/menu handling; next scroll closes the opened menu; focused card is not recycled. |
