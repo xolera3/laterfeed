@@ -18,13 +18,19 @@
     store.updateSetting('videoOrder', checked ? 'shuffle' : 'default');
     void store.save();
   }
+
+  function handleHorizontalChange(e: Event) {
+    if (!(e.currentTarget instanceof HTMLInputElement)) return;
+    store.updateSetting('horizontalTopRow', e.currentTarget.checked);
+    void store.save();
+  }
 </script>
 
 <section class="settings-group">
   <div class="group-header">
     <h2>Homepage Display Mode</h2>
   </div>
-  <p class="section-intro">Choose how saved videos blend into your feed.</p>
+  <p class="section-intro">Choose how saved videos blend into your feed. Reload YouTube to apply homepage changes.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
     {#each DISPLAY_MODE_CARDS as card (card.mode)}
@@ -55,6 +61,21 @@
       </label>
     {/each}
   </div>
+
+  {#if selectedMode === 'first-row' || selectedMode === 'first-row-and-mixed'}
+    <div class="setting-item shuffle-option-row">
+      <div class="setting-info">
+        <label for="horizontal-top-row">Horizontal Top Row</label>
+        <span class="description">Scroll your saved videos in the top row</span>
+      </div>
+      <div class="setting-control">
+        <label class="switch">
+          <input type="checkbox" id="horizontal-top-row" checked={store.settings.horizontalTopRow} onchange={handleHorizontalChange} />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+  {/if}
 
   <div class="setting-item shuffle-option-row">
     <div class="setting-info">

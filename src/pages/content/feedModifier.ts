@@ -8,8 +8,8 @@ import {
   buildFullFeedPage,
   extractThemedPalette,
   extractMenuLabels,
-  injectFirstRow,
   injectFullFeed,
+  injectFirstRow,
   injectMixed,
   injectFirstRowAndMixed,
   DEFAULT_MIXED_INTERVAL,
@@ -17,7 +17,7 @@ import {
 import { filterAds } from '../../adapters/youtube/adFilter';
 import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
-import type { BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
+import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
 import { logger } from '../../shared/logger';
 
 /** Number of visual card rows per page in full-feed pagination mode */
@@ -27,11 +27,16 @@ export interface ModifyContext {
   bridgeData: BridgePayload | null;
   currentPage: YtPageType;
   feedSession: FeedSessionManager;
+  captureFirstRow?: (items: YtFeedItem[]) => void;
 }
 
 export interface ModifyResult {
   data: unknown;
   modified: boolean;
+}
+
+export function usesHorizontalTopRow(settings: AppSettings): boolean {
+  return settings.horizontalTopRow && (settings.displayMode === 'first-row' || settings.displayMode === 'first-row-and-mixed');
 }
 
 import { FeedSessionManager, type ResetFullFeedOptions } from './FeedSessionManager';
@@ -81,6 +86,10 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
+      if (context.bridgeData?.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
+        if (!isContinuation) context.captureFirstRow?.(feedItems);
+        return { data, modified: false };
+      }
       context.feedSession.setNativeChipActive(false);
       const savedMeta = context.feedSession.patchedResponseMetadata.get(feedItems);
       if (savedMeta && context.bridgeData) {
@@ -253,6 +262,13 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
     }
   }
 
+  // The horizontal row owns its cards outside the native item collection.
+  // Capture presentation metadata without stamping the saved cache into the feed.
+  if (usesHorizontalTopRow(settings)) {
+    if (!isContinuation) context.captureFirstRow?.(feedItems);
+    if (settings.displayMode === 'first-row') return modified;
+  }
+
   const videosToInject = getInjectableVideos(context.bridgeData);
 
   if (videosToInject.length > 0) {
@@ -339,6 +355,9 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
     case 'mixed':
       return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     case 'first-row-and-mixed':
+      if (usesHorizontalTopRow(settings)) {
+        return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
+      }
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     default:
       return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, menuLabels, playlistId }) > 0;
@@ -371,7 +390,7 @@ function isActiveFeedContinuationTarget(targetId: string | undefined, context: M
 
 
 
-function getInjectableVideos(bridgeData: BridgePayload): CachedVideo[] {
+export function getInjectableVideos(bridgeData: BridgePayload): CachedVideo[] {
   const { videos, settings } = bridgeData;
   if (!settings.filterWatched) return videos;
   return videos.filter(v => (v.percentDurationWatched ?? 0) < settings.filterWatchedThreshold);
@@ -385,7 +404,7 @@ function getCurrentSessionInfo(win: YtWindow): { sessionIndex?: number | null, d
   return extractSessionInfoFromYtcfg(win.ytcfg) ?? { sessionIndex: null };
 }
 
-function isCacheOwnerValid(context: ModifyContext): boolean {
+export function isCacheOwnerValid(context: ModifyContext): boolean {
   if (!context.bridgeData) return false;
   
   // Guard for Node.js test environments (e.g. Vitest runs without DOM window simulation in isolated unit tests).

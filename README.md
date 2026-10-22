@@ -2,7 +2,7 @@
 
 A local-first browser extension for Google Chrome and Mozilla Firefox (Manifest V3) that seamlessly resurfaces videos from your **Watch Later** playlist directly into the YouTube homepage feed.
 
-Instead of blocking recommendations or using slow DOM mutations, it intercepts and modifies YouTube's internal JSON payloads (*Kevlar*) in-place before rendering — providing zero flicker and retaining native YouTube UI performance.
+It modifies YouTube's internal JSON payloads (*Kevlar*) before native rendering. An optional horizontal top row uses its own scroll viewport with native YouTube cards.
 
 ---
 
@@ -14,6 +14,7 @@ Instead of blocking recommendations or using slow DOM mutations, it intercepts a
   - **Mixed:** Interleaves your saved videos at regular intervals into the feed.
   - **Top Row & Mixed:** Top row prepending plus periodic interleaving into subsequent rows.
   - **Full Feed:** Dedicated distraction-free feed filled entirely from your playlist.
+- **Horizontal Top Row (Opt-In):** Scroll saved videos with wheel, trackpad, arrows or keyboard in either top-row mode. Cards follow native grid sizing; only a small card window is mounted. Reload YouTube to apply homepage settings changes. See [compatibility and known limits](docs/youtube/horizontal-top-row.md).
 - **Smart Sorting & Filtering:**
   - **Order:** Chronological (default) or random shuffle (Fisher-Yates).
   - **Filter Watched:** Automatically hides videos exceeding a configurable watch progress threshold (1–100%).

@@ -93,6 +93,7 @@ describe('loadSettings / saveSettings', () => {
       maxVideos: 500,
       displayMode: 'full-feed',
       previousDisplayMode: 'first-row',
+      horizontalTopRow: false,
       videoOrder: 'shuffle',
       filterAds: true,
       filterWatched: true,
@@ -112,6 +113,14 @@ describe('loadSettings / saveSettings', () => {
     expect(loaded.fullSyncInterval).toBe('1440');
     expect(loaded.filterAds).toBe(false);
     expect(loaded.previousDisplayMode).toBe('first-row');
+    expect(loaded.horizontalTopRow).toBe(false);
+  });
+
+  it('persists the horizontal toggle and rejects an invalid persisted toggle', async () => {
+    await saveSettings({ ...DEFAULT_SETTINGS, horizontalTopRow: true });
+    expect((await loadSettings()).horizontalTopRow).toBe(true);
+    store.settings = { ...DEFAULT_SETTINGS, horizontalTopRow: 'true' };
+    await expect(loadSettings()).rejects.toThrow();
   });
 
   it('normalizes playlistId with defaults and trimming via AppSettingsSchema', () => {

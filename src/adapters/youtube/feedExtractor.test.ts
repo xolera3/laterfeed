@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { extractFeedItems } from './feedExtractor';
+import { extractFeedItems, extractRichGrid } from './feedExtractor';
 
-function makeInitialData(items: unknown[]) {
+function makeInitialData(items: unknown[], reflowOptions?: unknown) {
   return {
     contents: {
       twoColumnBrowseResultsRenderer: {
@@ -11,6 +11,7 @@ function makeInitialData(items: unknown[]) {
               content: {
                 richGridRenderer: {
                   contents: items,
+                  reflowOptions,
                 },
               },
             },
@@ -82,4 +83,15 @@ describe('extractFeedItems', () => {
       .tabs[0].tabRenderer.content.richGridRenderer;
     expect(grid.contents[0]).toEqual({ injected: true });
   });
+});
+
+describe('unconsumed rich-grid metadata', () => {
+  it.each([null, [], 'invalid', { minimumRowsOfVideosAtStart: '1' }].map((options) => ({ options })))(
+    'does not reject the feed based on opaque reflow configuration: $options',
+    ({ options }) => {
+      const data = makeInitialData(sampleItems, options);
+      expect(extractRichGrid(data)).toBe(data.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.richGridRenderer);
+      expect(extractFeedItems(data)).toBe(sampleItems);
+    },
+  );
 });

@@ -108,7 +108,7 @@ Handles authenticated background fetching, playlist pagination, cache reconcilia
 Passive sensor and bridge between `chrome.storage` and the MAIN world context:
 
 - **Bridge Dispatch**: Waits for `YTWL_MAIN_READY`, loads storage data, computes derived `CacheStatus` (`awaiting-session` | `pending-sync` | `synced-empty` | `ready`), and dispatches `BridgePayload` via `window.postMessage` (`YTWL_BRIDGE_DATA`).
-- **Multi-Tab Sync**: Listens to `chrome.storage.onChanged` to push updated bridge data to all open tabs on sync completion or settings edit.
+- **Multi-Tab Sync**: Listens to `chrome.storage.onChanged` to push updated bridge data to all open tabs on sync completion or settings edit. MAIN world retains each document's initial feed settings; display changes require reloading YouTube. A cache for a newly selected playlist is not paired with the old document's playlist commands.
 - **Sensors & Relays**:
   - `visibilitychange`: Dispatches `OPPORTUNISTIC_SYNC` to background if cache is stale past `syncInterval`.
   - `SESSION_INFO_EVENT`: Relays detected session info to background via `REPORT_SESSION`.
@@ -133,8 +133,9 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
      - *Infinite Scroll (`yt-append-continuation-items-action`)*: Injects synthetic continuation pages (Full Feed) or mutates continuation items in-place (Mixed).
      - *Watch Later Removal (`yt-open-popup-action`)*: Intercepts Undo toast notifications across all YouTube pages, extracts the removed video's ID, immediately purges in-memory arrays (`bridgeData.videos`, `FeedSessionManager.fullFeedVideos` with offset adjustment), and relays `YTWL_REMOVE_CACHED_VIDEO` to `content.ts` for atomic deletion from `chrome.storage.local`.
 - **Feed State Management (`FeedSessionManager.ts`)**: Tracks grid `targetId`, `fullFeedOffset`, `fullFeedVideos`, `isNativeChipActive`, and `patchedResponses` (`WeakSet`).
+- **Custom-row navigation lifecycle**: Navigation starts cancel pending mounting work while preserving the outgoing mounted row. A hidden cached home retains the same row/cards, measured height and horizontal offset; resize/render/probe work pauses while hidden and resumes on unhide. Returning via history or cancelling navigation reuses the owned view and restores chip handling, independently of cache metadata flags. Native replacement/removal of the grid, contents or home invalidates that view. Navigation-finish events may precede the native page visibility update, so disposal/resumption follows actual DOM ownership and visibility.
 - **Feed Injection Modes (`feedInjector.ts` & `feedModifier.ts`)**:
-  - `first-row`: Prepends N cards (`feedItems.unshift(...cards)`) calculated from dynamic columns.
+  - `first-row`: Inserts a regular first row by default. Opt-in `horizontalTopRow` instead mounts `CustomHorizontalRow` immediately before the home grid's managed `#contents`, using fresh native cards and browser scrolling. The same toggle in `first-row-and-mixed` replaces only top-row injection; mixing continues below. `CustomHorizontalRow` owns eligibility/lifecycle, `HorizontalRowView` owns the bounded viewport, and YouTube adapters isolate observed card/geometry/control contracts. At most three pages plus a focused card are mounted. Saved-card height is measured and retained until geometry changes; one native reference supplies responsive width/gap/columns. Missing geometry is never replaced with guessed dimensions. Native arrow UI and a one-shot popup close action preserve card interactions; readiness is bounded and failure omits the row without DOM repair. This scoped exception to payload-only rendering is accepted in ADR 0004. See the [support contract and acceptance criteria](youtube/horizontal-top-row.md); previous shelf experiments and the removed timing probe remain in Git history.
   - `mixed`: Inserts cards at regular intervals (`splice(i, 0, card)`).
   - `first-row-and-mixed`: Prepends first row and interleaves remaining videos.
   - `full-feed`: Clears feed (`splice(0)`), fills with local page (`columns * 4`), and appends synthetic continuation sentinel. Finite mode ends when cached videos are exhausted.
@@ -209,6 +210,7 @@ interface AppSettings {
   maxVideos: number;
   displayMode: 'first-row' | 'mixed' | 'first-row-and-mixed' | 'full-feed';
   previousDisplayMode?: 'first-row' | 'mixed' | 'first-row-and-mixed';
+  horizontalTopRow: boolean; // default false; applies to both modes with a top row
   videoOrder: 'default' | 'shuffle';
   filterAds: boolean;
   filterWatched: boolean;

@@ -28,6 +28,14 @@ These requirements protect extension behavior. A necessary exception must have a
 - **Recover explicitly.** Expected per-item failures return `null` or a result object. Exceptions may stop an operation; do not transport partial successes inside caught exceptions.
 - **Protect the YouTube tab.** Content-script failures must degrade gracefully and preserve native rendering. Use the namespaced logger for extension diagnostics.
 
+## Horizontal-row integration with YouTube
+
+- Follow [ADR 0004](docs/decisions.md) and the [support contract and acceptance criteria](docs/youtube/horizontal-top-row.md). Keep research history separate from the current contract.
+- Record capture/source evidence for each new YouTube component property, data path, CSS parameter or action. A mock test or registered element alone does not establish native compatibility. Do not add guessed fallback paths to obtain a successful render.
+- Use browser APIs for scrolling, scheduling and observation. Keep the row outside YouTube's managed `#contents`; do not move/clone recommendations, patch new global renderers, discover private factories, depend on minified identifiers or force experiments to enable it. Discuss a necessary departure with the user before implementing it.
+- Measure native geometry; do not copy YouTube dimensions or thumbnail/title formulas. Extension-owned control styling, precision tolerances, overscan and bounded deadlines are explicit product choices, not substitute YouTube layout parameters.
+- Preserve the cached home's DOM, scroll position and geometry; pause work while hidden. Bound card creation and readiness work. A failed attempt releases its listeners/observers and omits only our row; retry requires a new feed/navigation lifecycle, never a repair loop or automatic reload.
+
 ## Trust boundaries
 
 - Trust follows data provenance, not the transport name. DOM events, `postMessage` and MAIN world input can originate from page code. An `as Type` assertion does not validate them, and forwarding them through `sendMessage` does not make them trusted.

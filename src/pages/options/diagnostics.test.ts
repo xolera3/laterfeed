@@ -22,6 +22,7 @@ describe('diagnostics', () => {
       maxVideos: 500,
       displayMode: 'first-row',
       previousDisplayMode: 'first-row',
+      horizontalTopRow: false,
       videoOrder: 'default',
       filterAds: false,
       filterWatched: false,

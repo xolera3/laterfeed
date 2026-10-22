@@ -6,6 +6,7 @@ import {
   resetFullFeedState,
 } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
+import { extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import type { BridgePayload, CachedVideo, DisplayMode, VideoOrder, YtFeedItem } from '../../shared/types';
 import { logger } from '../../shared/logger';
@@ -48,6 +49,7 @@ function makeBridgeData(displayMode: DisplayMode, count: number, videoOrder: Vid
     settings: {
       ...DEFAULT_SETTINGS,
       displayMode,
+      horizontalTopRow: true,
       videoOrder,
       filterAds: false,
       filterWatched: false,
@@ -118,6 +120,7 @@ function getContentId(item: unknown): string | undefined {
 let sessionManager: FeedSessionManager;
 
 beforeEach(() => {
+  vi.mocked(getColumnCount).mockClear();
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
@@ -134,6 +137,87 @@ beforeEach(() => {
   }
   sessionManager = new FeedSessionManager();
   sessionManager.resetFullFeed([]);
+});
+
+describe('custom first row leaves native rendering intact', () => {
+  it('uses the ordinary first row when the horizontal toggle is off', () => {
+    const items = makeNativeItems(3);
+    const bridgeData = makeBridgeData('first-row', 8);
+    bridgeData.settings.horizontalTopRow = false;
+    const captureFirstRow = vi.fn();
+    modifyResponseData(makeInitialData(items), 'ordinary row', { bridgeData, currentPage: 'home', feedSession: sessionManager, captureFirstRow });
+    expect(items).toHaveLength(4);
+    expect(getContentId(items[0])).toBe('wl1');
+    expect(captureFirstRow).not.toHaveBeenCalled();
+  });
+
+  it('captures the horizontal row and mixes videos below it without another top row', () => {
+    const items = makeNativeItems(8);
+    const bridgeData = makeBridgeData('first-row-and-mixed', 8);
+    const captureFirstRow = vi.fn();
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      modifyResponseData(makeInitialData(items), 'horizontal plus mixed', { bridgeData, currentPage: 'home', feedSession: sessionManager, captureFirstRow });
+      expect(getContentId(items[0])).toBe('native1');
+      expect(items.some(item => getContentId(item)?.startsWith('wl'))).toBe(true);
+      expect(captureFirstRow).toHaveBeenCalledTimes(1);
+      const continuation = makeNativeItems(8);
+      modifyFeedItemsFromContinuation({ appendContinuationItemsAction: { targetId: 'rich-grid-target', continuationItems: continuation } },
+        { bridgeData, currentPage: 'home', feedSession: sessionManager, captureFirstRow });
+      expect(continuation.some(item => getContentId(item)?.startsWith('wl'))).toBe(true);
+      expect(captureFirstRow).toHaveBeenCalledTimes(1);
+    } finally { vi.mocked(Math.random).mockRestore(); }
+  });
+
+  it('captures native metadata without changing recommendations or reflow', () => {
+    const nativeItems = makeNativeItems(3);
+    const data = makeInitialData(nativeItems);
+    const grid = extractRichGrid(data);
+    if (!grid) throw new Error('Missing test grid');
+    const captureFirstRow = vi.fn();
+    const context = {
+      bridgeData: makeBridgeData('first-row', 500), currentPage: 'home',
+      feedSession: sessionManager, captureFirstRow,
+    } as const;
+    const before = structuredClone(data);
+    expect(modifyResponseData(data, 'initial', context).modified).toBe(false);
+    expect(data).toEqual(before);
+    expect(captureFirstRow).toHaveBeenCalledWith(nativeItems);
+    expect(getColumnCount).not.toHaveBeenCalled();
+
+    const continuation = makeNativeItems(4);
+    const copy = structuredClone(continuation);
+    modifyFeedItemsFromContinuation({ appendContinuationItemsAction: {
+      targetId: 'rich-grid-target', continuationItems: continuation,
+    } }, context);
+    expect(continuation).toEqual(copy);
+    expect(captureFirstRow).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not prepare custom cards while a native chip is active', () => {
+    sessionManager.setNativeChipActive(true);
+    const captureFirstRow = vi.fn();
+    const data = makeInitialData(makeNativeItems(3));
+    const before = structuredClone(data);
+    modifyResponseData(data, 'chip', {
+      bridgeData: makeBridgeData('first-row', 8), currentPage: 'home',
+      feedSession: sessionManager, captureFirstRow,
+    });
+    expect(data).toEqual(before);
+    expect(captureFirstRow).not.toHaveBeenCalled();
+  });
+
+  it('recaptures presentation metadata on a response already handled by ad filtering', () => {
+    const items = makeNativeItems(3);
+    sessionManager.patchedResponses.add(items);
+    const captureFirstRow = vi.fn();
+    const data = makeInitialData(items);
+    expect(modifyResponseData(data, 'Tier 2 replay', {
+      bridgeData: makeBridgeData('first-row', 5), currentPage: 'home', feedSession: sessionManager, captureFirstRow,
+    }).modified).toBe(false);
+    expect(captureFirstRow).toHaveBeenCalledWith(items);
+    expect(sessionManager.fullFeedVideos).toHaveLength(0);
+  });
 });
 
 describe('populateSyntheticFullFeedContinuation', () => {
