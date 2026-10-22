@@ -1,5 +1,4 @@
 import { resolve } from 'path';
-import type { ManifestV3Export } from '@crxjs/vite-plugin';
 import { defineConfig, type BuildOptions } from 'vite';
 import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
@@ -14,8 +13,8 @@ const isDev = process.env.__DEV__ === 'true';
 export const baseManifest = {
   ...manifest,
   version: pkg.version,
-  ...(isDev ? devManifest : {} as ManifestV3Export),
-} as ManifestV3Export
+  ...(isDev ? devManifest : {}),
+}
 
 export const baseBuildOptions: BuildOptions = {
   sourcemap: isDev,

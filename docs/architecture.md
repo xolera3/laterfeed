@@ -107,6 +107,8 @@ Handles authenticated background fetching, playlist pagination, cache reconcilia
 
 Passive sensor and bridge between `chrome.storage` and the MAIN world context:
 
+The Chrome build packages this entry as a standalone IIFE through CRXJS. Chrome injects it directly at `document_start`, with its imports bundled into the same file instead of loading them through a dynamic-import content-script loader. The Firefox build retains its separate configuration.
+
 - **Bridge Dispatch**: Waits for `YTWL_MAIN_READY`, loads storage data, computes derived `CacheStatus` (`awaiting-session` | `pending-sync` | `synced-empty` | `ready`), and dispatches `BridgePayload` via `window.postMessage` (`YTWL_BRIDGE_DATA`).
 - **Multi-Tab Sync**: Listens to `chrome.storage.onChanged` to push updated bridge data to all open tabs on sync completion or settings edit. MAIN world retains each document's initial feed settings; display changes require reloading YouTube. A cache for a newly selected playlist is not paired with the old document's playlist commands.
 - **Sensors & Relays**:
