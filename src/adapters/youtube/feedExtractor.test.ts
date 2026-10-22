@@ -85,20 +85,13 @@ describe('extractFeedItems', () => {
   });
 });
 
-describe('rich-grid reflow options', () => {
-  it('keeps validated options and the original mutable grid reference', () => {
-    const options = { minimumRowsOfVideosAtStart: 1, minimumRowsOfVideosBetweenSections: 1 };
-    const data = makeInitialData(sampleItems, options);
-    const grid = extractRichGrid(data);
-
-    expect(grid).toBe(data.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.richGridRenderer);
-    expect(grid?.reflowOptions).toBe(options);
-  });
-
+describe('unconsumed rich-grid metadata', () => {
   it.each([null, [], 'invalid', { minimumRowsOfVideosAtStart: '1' }].map((options) => ({ options })))(
-    'rejects malformed reflow configuration at the external payload boundary: $options',
+    'does not reject the feed based on opaque reflow configuration: $options',
     ({ options }) => {
-      expect(extractRichGrid(makeInitialData(sampleItems, options))).toBeNull();
+      const data = makeInitialData(sampleItems, options);
+      expect(extractRichGrid(data)).toBe(data.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.richGridRenderer);
+      expect(extractFeedItems(data)).toBe(sampleItems);
     },
   );
 });

@@ -2,6 +2,8 @@
 
 This log records major architectural decisions (ADRs) and their rationale.
 
+ADR 0004 adds a scoped horizontal-row exception to ADR 0001; payload interception remains the default for other modes.
+
 ---
 
 ## [0001] In-Place Kevlar Payload Interception over DOM Manipulation
@@ -63,3 +65,26 @@ Replace reactive DOM recovery with a **proactive deferral gate** on `onYtPageDat
 - **Resilient to Tier 1 failure** — even if `ytInitialData` is captured by another extension, the Tier 2 deferral ensures patching occurs.
 - **150 ms worst-case delay** — imperceptible; user sees YouTube's native loading skeleton.
 - **Code simplification** — removes `recoveryObserver.ts`, `initialDataReadBeforeBridge` flag, and `ytwlRaceCondition` data attribute.
+
+---
+
+## [0004] Owned Horizontal Viewport with Native Cards
+
+**Date:** 2026-10-21
+**Status:** Accepted for opt-in integration
+
+### Context
+
+Native horizontal-list/shelf experiments did not provide the required normal card geometry, first-row placement, wheel/trackpad behavior and bounded rendering together. The user accepted the custom-container prototype and requested its integration into `main`. The extension already depends on internal YouTube contracts; the requirement is evidence-backed coupling with controlled degradation.
+
+### Decision
+
+- Retain payload interception for ordinary feed modes and mixed insertion. The opt-in horizontal row is an explicit, local exception to ADR 0001: a new sibling before the native grid's managed `#contents`, with fresh native rich-item cards.
+- The browser owns scrolling/input and scheduling; YouTube owns card internals and themed button rendering. Measure native geometry instead of duplicating YouTube layout constants or formulas.
+- Isolate observed component/geometry/action contracts in adapters. Require source/capture evidence plus runtime guards; no minified handles, private factory discovery, new global renderer patches, forced flags, guessed renderer fallbacks or DOM repair loops.
+- Bound card count, readiness and probe work. Keep a valid row on YouTube's cached home, pause while hidden, and dispose if its native owner changes. Failure omits our row and preserves native rendering.
+- Apply homepage settings on full page reload and keep mounted snapshots stable through sync. Keep `horizontalTopRow` false by default.
+
+### Consequences
+
+The mode provides normal native cards with our own horizontal interaction and a small live component window. Independent native mounting and named DOM/data/action contracts remain unversioned dependencies requiring browser checks. RTL is unsupported, Firefox compatibility is unverified, and the deferred inline-ad preview overlap remains tracked. Native-shelf alternatives are retained in Git, not as runtime fallback branches. The [support contract and acceptance criteria](youtube/horizontal-top-row.md) define maintenance and verification requirements.

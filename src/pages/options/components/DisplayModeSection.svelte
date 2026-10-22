@@ -30,7 +30,7 @@
   <div class="group-header">
     <h2>Homepage Display Mode</h2>
   </div>
-  <p class="section-intro">Choose how saved videos blend into your feed. Reload YouTube to apply display changes.</p>
+  <p class="section-intro">Choose how saved videos blend into your feed. Reload YouTube to apply homepage changes.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
     {#each DISPLAY_MODE_CARDS as card (card.mode)}

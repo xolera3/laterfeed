@@ -22,7 +22,6 @@ import { initYtEventDebugger } from './eventDebugger';
 import { initYtExperimentDebugger } from './experimentDebugger';
 import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
-import { benchmarkBridgeData, startFeedBenchmark } from './feedBenchmark';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
 import { acceptPageBridgeData } from './pageBridgeData';
 
@@ -54,13 +53,8 @@ let bridgeDataResolve: (() => void) | null = null;
 let bridgeDataPromise: Promise<void> | null = null;
 
 const sessionManager = new FeedSessionManager();
-const benchmark = __DEV__ ? startFeedBenchmark(() => ({
-  configuredEnabled: bridgeData?.settings.enabled ?? null,
-  displayMode: bridgeData?.settings.displayMode ?? null,
-  cachedVideos: bridgeData?.videos.length ?? null,
-})) : null;
 const getModifyContext = () => ({
-  bridgeData: __DEV__ ? benchmarkBridgeData(bridgeData, benchmark) : bridgeData,
+  bridgeData,
   currentPage,
   feedSession: sessionManager,
   captureFirstRow: (items: YtFeedItem[]) => customRow.captureFeed(items),
@@ -101,11 +95,7 @@ initSessionTracking();
 initDiagnosticsHandler();
 
 if (__DEV__) {
-  if (benchmark?.debug !== false) {
-    // Benchmark logging must not depend on or overwrite saved debugger preferences.
-    initYtEventDebugger(benchmark ? { enabled: true, persist: false } : { enabled: true });
-  }
-  // Keep experiment overrides identical while measuring event logging overhead.
+  initYtEventDebugger({ enabled: true });
   initYtExperimentDebugger();
 }
 

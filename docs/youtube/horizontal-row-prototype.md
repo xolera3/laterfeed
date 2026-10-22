@@ -2,7 +2,7 @@
 
 Branch: `codex/prototype-horizontal-watch-later`. Experimental YouTube payload; browser validation is required.
 
-Historical experiment, retained at `experiment/rich-shelf-measured`. The active custom-container branch is documented in [custom-scroll-prototype.md](custom-scroll-prototype.md); its runtime no longer injects this shelf.
+Historical experiment, retained at `experiment/rich-shelf-measured`. The active implementation is documented in [horizontal-top-row.md](horizontal-top-row.md), with research history in [custom-scroll-prototype.md](custom-scroll-prototype.md). Its runtime no longer injects this shelf or includes the timing probe described below. Those instructions apply only to the retained experiment checkpoint.
 
 ## Current iteration
 

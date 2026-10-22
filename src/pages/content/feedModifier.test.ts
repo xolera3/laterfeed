@@ -174,8 +174,6 @@ describe('custom first row leaves native rendering intact', () => {
     const data = makeInitialData(nativeItems);
     const grid = extractRichGrid(data);
     if (!grid) throw new Error('Missing test grid');
-    const options = { minimumRowsOfVideosAtStart: 1 };
-    grid.reflowOptions = options;
     const captureFirstRow = vi.fn();
     const context = {
       bridgeData: makeBridgeData('first-row', 500), currentPage: 'home',
@@ -184,7 +182,6 @@ describe('custom first row leaves native rendering intact', () => {
     const before = structuredClone(data);
     expect(modifyResponseData(data, 'initial', context).modified).toBe(false);
     expect(data).toEqual(before);
-    expect(grid.reflowOptions).toBe(options);
     expect(captureFirstRow).toHaveBeenCalledWith(nativeItems);
     expect(getColumnCount).not.toHaveBeenCalled();
 

@@ -114,11 +114,6 @@ export const YtActionSchema = v.looseObject({
 const YtRichGridSchema = v.looseObject({
   targetId: v.optional(v.string()),
   contents: v.optional(v.array(v.unknown())),
-  reflowOptions: v.optional(v.pipe(
-    v.unknown(),
-    v.check((value) => !Array.isArray(value)),
-    v.looseObject({ minimumRowsOfVideosAtStart: v.optional(v.number()) }),
-  )),
 });
 
 export const YtInitialPagePayloadSchema = v.looseObject({

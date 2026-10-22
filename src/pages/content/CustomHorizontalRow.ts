@@ -1,5 +1,6 @@
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/feedInjector';
+import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import type { YtFeedItem } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { isActivePage } from '../../shared/pageRouter';
@@ -110,11 +111,8 @@ export class CustomHorizontalRow {
 
     const grid = document.querySelector('ytd-browse[page-subtype="home"]:not([hidden]) ytd-rich-grid-renderer');
     const contents = grid?.querySelector(':scope > #contents');
-    const native = Array.from(contents?.querySelectorAll(':scope > ytd-rich-item-renderer') ?? [])
-      .find(card => card.querySelector(':scope > #content > yt-lockup-view-model h3 a[href]')
-        && card.getBoundingClientRect().width > 0);
     if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement)
-      || !native
+      || !readNativeGridGeometry(contents)
       || !customElements.get('ytd-rich-item-renderer')) {
       this.wait();
       return;
@@ -195,6 +193,8 @@ export class CustomHorizontalRow {
 
   private fail(reason: unknown): void {
     this.failed = true;
+    this.chipEvents?.abort();
+    this.chipEvents = null;
     this.clear();
     log.warn('Saved row omitted; native YouTube feed preserved.', reason);
   }

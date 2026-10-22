@@ -1,4 +1,5 @@
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
+import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
@@ -112,7 +113,7 @@ export class HorizontalRowView {
     const grid = this.contents.parentElement;
     if (!grid) throw new Error('Native grid detached before mount');
     // RULE EXCEPTION: Extension-owned sibling of #contents; never move native items
-    // or participate in YouTube's stamper/reflow collection (ADR 0001 prototype).
+    // or participate in YouTube's stamper/reflow collection (ADR 0004).
     grid.insertBefore(this.root, this.contents);
     this.resize.observe(this.contents);
     if (!this.measure()) throw new Error('Native card geometry unavailable');
@@ -176,24 +177,15 @@ export class HorizontalRowView {
   }
 
   private measure(): boolean {
-    const nativeCards = Array.from(this.contents.querySelectorAll(':scope > ytd-rich-item-renderer'))
-      .filter(element => element.querySelector(':scope > #content > yt-lockup-view-model h3 a[href]')
-        && element.getBoundingClientRect().width > 0);
-    const native = nativeCards[0];
-    if (!native) return false;
+    const geometry = readNativeGridGeometry(this.contents);
+    if (!geometry) return false;
+    const { reference: native, width, height, gap, columns, rowWidth } = geometry;
     if (this.nativeReference !== native) {
       if (this.nativeReference) this.resize.unobserve(this.nativeReference);
       this.nativeReference = native;
       this.resize.observe(native);
     }
-    const width = native.getBoundingClientRect().width;
-    const style = getComputedStyle(this.contents);
-    const gap = Number.parseFloat(style.getPropertyValue('--ytd-rich-grid-item-margin'));
-    const columns = Number.parseInt(style.getPropertyValue('--ytd-rich-grid-items-per-row'), 10);
-    if (!(width > 0 && Number.isFinite(gap) && gap >= 0 && columns > 0)) return false;
-    if (getComputedStyle(this.contents).direction === 'rtl') throw new Error('RTL layout not supported by this prototype');
-    const rowWidth = Math.min(this.contents.clientWidth - gap, columns * (width + gap) - gap);
-    if (!(rowWidth > 0)) return false;
+    if (geometry.direction === 'rtl') throw new Error('RTL layout not supported by the saved row');
     const previousPitch = this.width + this.gap;
     if (this.width === width && this.gap === gap && this.columns === columns && this.rowWidth === rowWidth) return true;
     const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
@@ -206,7 +198,7 @@ export class HorizontalRowView {
     this.track.style.width = `${this.videos.length * (width + gap) - gap}px`;
     // Reserve space while the first saved card renders. Once ready, its own
     // content supplies the height; unrelated native titles cannot size our row.
-    this.track.style.height = `${Math.ceil(Math.max(...nativeCards.slice(0, columns).map(card => card.getBoundingClientRect().height)))}px`;
+    this.track.style.height = `${Math.ceil(height)}px`;
     for (const [index, card] of this.cards) this.position(card, index);
     this.scrolling = false;
     this.viewport.scrollLeft = position * (width + gap);
@@ -266,23 +258,27 @@ export class HorizontalRowView {
     for (let index = start; index < end; index++) {
       if (!this.cards.has(index)) this.addCard(index);
     }
-    const cards = Array.from(this.cards.values());
+    // Batch layout reads before changing height/padding; read each card once.
+    const cards = Array.from(this.cards.values(), card => ({
+      card, bounds: card.getBoundingClientRect(), scrollWidth: card.scrollWidth, scrollHeight: card.scrollHeight,
+    }));
     // Retain the largest observed height for this geometry. Recycling cards
     // must not shrink the row; a width/column change starts a fresh measurement.
-    this.rowHeight = Math.max(this.rowHeight, Math.ceil(Math.max(...cards.map(card => card.getBoundingClientRect().height))));
+    this.rowHeight = Math.max(this.rowHeight, Math.ceil(Math.max(...cards.map(({ bounds }) => bounds.height))));
+    const thumbnail = cards[0]?.card.querySelector('yt-thumbnail-view-model');
+    const thumbnailBounds = thumbnail?.getBoundingClientRect();
+    const thumbnailTop = thumbnailBounds
+      ? thumbnailBounds.top - this.track.getBoundingClientRect().top + thumbnailBounds.height / 2
+      : null;
+    const inset = Math.ceil(Math.max(0, ...cards.map(({ bounds, scrollWidth, scrollHeight }) => Math.max(
+      scrollWidth - bounds.width, scrollHeight - bounds.height,
+    ))));
     this.track.style.height = `${this.rowHeight}px`;
-    const thumbnail = cards[0]?.querySelector('yt-thumbnail-view-model');
-    if (thumbnail) {
-      const bounds = thumbnail.getBoundingClientRect();
-      const top = bounds.top - this.track.getBoundingClientRect().top + bounds.height / 2;
-      this.previous.element.style.top = this.next.element.style.top = `${top}px`;
+    if (thumbnailTop !== null) {
+      this.previous.element.style.top = this.next.element.style.top = `${thumbnailTop}px`;
     }
     // Native feedback extends outside the card's layout box. Reserve its measured
     // overflow in our viewport instead of clipping or changing YouTube's internals.
-    const inset = Math.ceil(Math.max(0, ...cards.map(card => Math.max(
-      card.scrollWidth - card.getBoundingClientRect().width,
-      card.scrollHeight - card.getBoundingClientRect().height,
-    ))));
     this.viewport.style.padding = `${inset}px`;
     this.viewport.style.margin = `${-inset}px`;
     this.previous.setDisabled(this.viewport.scrollLeft <= 1);

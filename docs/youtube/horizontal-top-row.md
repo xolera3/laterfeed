@@ -1,0 +1,69 @@
+# Horizontal top row
+
+The optional `horizontalTopRow` mode uses an extension-owned scroll viewport with native YouTube cards. It defaults to false and applies only to `first-row` and `first-row-and-mixed`. See [ADR 0004](../decisions.md) for the architectural decision; [research history](custom-scroll-prototype.md) preserves experiments and source evidence.
+
+## Responsibilities and lifetime
+
+| Module | Owns |
+| --- | --- |
+| `feedModifier.ts` | Leaves the native top-row payload intact, captures native menu/palette data, and continues ordinary mixed insertion when selected. |
+| `CustomHorizontalRow.ts` | Eligibility, bounded readiness, native home ownership/visibility, chip handling and failure recovery. |
+| `HorizontalRowView.ts` | Owned DOM, virtual card window, browser input/scrolling, responsive layout and teardown. |
+| `nativeCardElement.ts`, `nativeGrid.ts`, `horizontalControls.ts` | Observed YouTube card, geometry, button and popup-action contracts. |
+| `pageBridgeData.ts` | Document settings snapshot and playlist/cache consistency. |
+
+Settings are loaded/validated at the persistent storage boundary. An existing YouTube document keeps its initial settings, including enabled state, filters, order and playlist. Settings changes apply after a full page reload. Background scheduling still uses current settings. Incoming cache updates for the same playlist remain available to subsequent feed mounts; changing playlist does not put another playlist's cache under the old cards' menu commands. A mounted row keeps its existing video snapshot, so sync does not destroy focus or cause a visible remount.
+
+The viewport is a new sibling immediately before the visible home grid's direct `#contents`. The extension never adopts recommendation components or participates in the native stamper collection. Only one row is retained. When YouTube hides its cached home, the same row/cards/height/offset remain attached; resize/render/probe work pauses. On return, work resumes. Replacement of the owning home/grid/contents or a change of browse subtype disposes that view. Navigation-finish timing alone is insufficient to determine native visibility.
+
+## YouTube dependency rules
+
+Internal YouTube contracts are acceptable when supported by this project's captures/source and browser observations. They remain unversioned dependencies. Do not treat standard `customElements` creation as a public YouTube mounting API.
+
+| Dependency | Evidence and runtime guard |
+| --- | --- |
+| `ytd-rich-item-renderer.data` with `content.lockupViewModel` | Prepared bundle 229988–230004, 230288, 230587–230592; independently mounted cards were browser-tested. Require registered element/data property, then a bounded title/thumbnail/menu render probe. |
+| Home grid placement and regular-card selector | Captured/live direct `#contents` under `ytd-rich-grid-renderer`, template 361208. Use direct `#content > yt-lockup-view-model h3 a[href]` to exclude ad wrappers; require positive measured width. |
+| `--ytd-rich-grid-item-margin`, `--ytd-rich-grid-items-per-row` | Observed computed native layout; prepared CSS 2700–2713 and 37046–37058. Require finite nonnegative gap, positive integer columns and available width. No copied responsive formula, fixed card height, forced aspect ratio or title clamp. |
+| Chip selection/deselection `yt-action` | Prepared source 225220–225259, 226069 onward. Validate named action and chip origin; never match translated chip labels. |
+| `yt-close-popup-action` | Native no-argument producers and action dispatch shape, 428004–428006, 428856–428858, 25553–25579, 80926–80933. After a card metadata-menu click, emit once on the next viewport scroll. No popup positioning/ID tracking. |
+| Native arrow renderer | Reactive `ytd-button-renderer.data` and `forceModernIconButton`, 160524–160528, 160554–160580, 160641–160649; native stampers 217675–217678 and 266189–266196. `STYLE_OVERLAY_PROTECTED` maps to overlay-dark/tonal (45982–45983); matching captured CSS 1994–2027 supplies translucent dark backing, a white icon and icon shadow without a theme selector. The modern icon parameter prevents the legacy text-style override. No native scroll command is called. If this optional UI contract is absent, a normal accessible browser button still controls our viewport. |
+| Cached home ownership | Archive bundle `pageNameToElement`/page pool, 296153–296224, activation 304350 onward, history reload 304466–304507. Follow actual DOM connection, home subtype and `hidden`; do not assume cached contents cannot be replaced. |
+
+Source line numbers refer to the local prepared/archive captures identified in the research history. Future alternatives require evidence from the current data flow before expanding these guards. Do not add minified runtime calls, namespace scans, private factory discovery, source-string matching, new global renderer patches, experiment overrides, speculative renderer paths or repeated DOM repair. Present a consequential change to these boundaries to the user first.
+
+Browser standards own horizontal scrolling, wheel/keyboard input, `ResizeObserver`, `MutationObserver`, frame coalescing and cancellation. CSS/listeners are scoped to extension-owned UI. A regular button fallback is our own UI and does not invent an alternative YouTube renderer. Missing card/layout contracts omit the row entirely.
+
+## Performance and recovery criteria
+
+- Render one visible page plus one overscan page on either side, with at most one additional focused card. The live card count is bounded by columns rather than playlist length; 5,000 cached videos must not create 5,000 components.
+- Read the first supported native reference card rather than measuring every recommendation on resize. Batch saved-card geometry reads before height/padding writes. Coalesce work into one pending frame; scroll frames do not rescan the native feed.
+- Observe native contents/reference and mounted saved cards only after mounting. The broad readiness observer stops after mount or its 15-second deadline. The initial card probe has a 3-second active deadline. These deadlines are compatibility budgets, not assumptions about YouTube animation durations.
+- Keep the largest saved-card height for the current measured geometry; recycling shorter cards must not shrink the row. Width/column/available-space changes start a new height measurement. An unseen taller card can increase height once; bounded rendering cannot predict every unseen title's height.
+- Ignore repeated smooth page commands until the browser's own `scrollend`. Home/End, wheel and layout changes may interrupt. Reduced motion or unavailable `scrollend` uses immediate movement; do not add animation-duration timers or queued turns.
+- Preserve horizontal gestures, Shift-wheel, zoom and page scrolling at the row's edges. Convert dominant vertical wheel input only while the viewport can move. Keep card input native and viewport keyboard handling local.
+- Failure removes the owned row and releases view/readiness/ownership/chip resources. Do not suppress native rendering, reload the page or retry on storage noise. A new feed/navigation lifecycle permits another bounded attempt. Ordinary chip deselection can restore a healthy row without a page response.
+- Production code contains no URL-driven benchmark, alternate shelf renderer, diagnostic settings override or permanent document-wide repair observer. Historical experiments remain in Git.
+
+## Acceptance checks
+
+| Scenario | Expected observable result |
+| --- | --- |
+| Toggle off; mixed/full-feed modes | Existing behavior; no custom viewport. |
+| Either top-row mode, toggle on | First row of saved native cards; native recommendations remain below; mixed mode continues mixing. |
+| No eligible cache, wrong owner, unsupported cards/geometry, RTL | No custom row; native YouTube remains usable. RTL is explicitly unsupported. |
+| Mouse wheel, trackpad, arrows, Home/End, repeated paging | Smooth or reduced-motion-appropriate movement, correct edge state, no vertical trap or restart spam. |
+| Card title/menu/focus | Native navigation/menu handling; next scroll closes the opened menu; focused card is not recycled. |
+| Browser zoom, guide resize, long titles | Card widths follow native measurements; saved metadata fits; row does not shrink while scrolling back. |
+| Home → video → Back, both visibility/event orders | Retained native home reuses the saved row/card instances, height and offset. Actual native replacement starts a new lifetime. |
+| Settings/sync update while browsing | No forced row remount. New homepage settings require full reload; playlist cache and commands remain consistent. |
+| Native owner removed or probe fails | Owned UI/resources removed; no automatic insertion loop; native grid preserved. |
+| Light/dark theme | Native themed arrow style and readable icon; verify against both light and dark thumbnails. |
+
+Run relevant behavior tests during iteration and `yarn verify` before integration, following `AGENTS.md`. Native card behavior, visual contrast and browser navigation require browser evidence; mocked geometry tests cannot prove them. Keep unverified browsers/scenarios explicit rather than claiming universal compatibility.
+
+## Known limits
+
+Chrome is the browser used for the compatibility experiment and user testing. Firefox and other YouTube renderer implementations have not been browser-verified. Native cards may fetch thumbnails when newly mounted; the extension does not preload the whole playlist. RTL omits the custom row.
+
+The existing inline-ad preview can retain stale coordinates after our insertion and overlap a saved thumbnail. Investigation and the user's preferred native-dismissal direction remain explicitly deferred in [DEBT-0004](../tech-debt.md#debt-0004-inline-ad-preview-overlap-in-custom-horizontal-row). This is a known limitation of the opt-in mode, not a verified fix. Do not silently introduce player repositioning or preview-dismissal dependencies while maintaining unrelated code.

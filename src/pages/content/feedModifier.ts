@@ -262,7 +262,7 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
     }
   }
 
-  // This prototype owns its first row outside the native item collection.
+  // The horizontal row owns its cards outside the native item collection.
   // Capture presentation metadata without stamping the saved cache into the feed.
   if (usesHorizontalTopRow(settings)) {
     if (!isContinuation) context.captureFirstRow?.(feedItems);

@@ -1,6 +1,6 @@
 # Custom horizontal container with native cards
 
-Status: implemented compatibility prototype on `codex/prototype-custom-scroll-native-cards`. Direct component mounting and basic interactions work in the current Chrome/YouTube session; other renderer implementations remain unverified.
+Historical research record from `codex/prototype-custom-scroll-native-cards`. The current integration contract and acceptance criteria are in [horizontal-top-row.md](horizontal-top-row.md); ADR 0004 accepts the scoped native-card viewport. Earlier implementation descriptions below describe their respective iterations, not necessarily the current code.
 
 ## Preserved experiments
 
@@ -100,6 +100,20 @@ The user leans toward dismissing the active preview when the custom row changes 
 
 ## Scope and recovery
 
-This experiment intentionally explores an extension-owned DOM container, departing from ADR 0001's payload-only rendering approach. Any necessary implementation exception must be explicit and local, as required by `AGENTS.md`; it must not silently turn into general DOM rewriting.
+The experiment explored an extension-owned DOM container, departing from ADR 0001's payload-only approach. ADR 0004 now accepts this specific exception; implementation comments remain explicit and local. This does not authorize general DOM rewriting.
 
 The prototype's failure fallback is the ordinary YouTube feed without the custom row. It does not silently substitute handmade cards or force an incompatible native renderer. The saved Git checkpoints retain alternative experiments for deliberate comparison.
+
+## Integration cleanup, 2026-10-22
+
+The accepted viewport is now governed by ADR 0004 and [horizontal-top-row.md](horizontal-top-row.md), rather than prototype-only exceptions. Removed the URL-driven development benchmark and unused `reflowOptions` validation/type: unconsumed native metadata must not reject an otherwise supported feed. A shared `nativeGrid` adapter reads one regular reference card and explicit CSS geometry; mounting waits within its existing deadline when geometry is not ready. Saved-card layout reads are batched before height/padding writes. Failure also releases chip listeners, including when the native owner is detached.
+
+The user's new report corrected the earlier interpretation of accepted button fill. `STYLE_DEFAULT` with the modern parameter restores mono/tonal rather than solid white, but live light-theme inspection found `rgba(0,0,0,.05)` and a dark icon, poorly visible where the button crosses a dark thumbnail. The final model uses source-backed `STYLE_OVERLAY_PROTECTED` with `forceModernIconButton`. Prepared JS 45982–45983 maps it to overlay-dark/tonal; captured CSS 1994–2027 uses white text, a black icon drop shadow and `rgba(0,0,0,.3)` resting background, with a stronger hover/active fill and no page-theme selector. Native overlay-dark/tonal component usages include 180970–180980 and rich-section dismiss overrides 358860–358865. No exact payload producer of the legacy enum literal was found; the adapter depends on its verified conversion, not a private function. This supersedes earlier mono-filled/mono-tonal choices and introduces no theme-variable guesses or icon-loading timer.
+
+The user reloaded the initial cleanup build and reported the required behavior working, with weak light-theme contrast as the remaining observation. That feedback predates the final overlay style. Verification of the final style is recorded separately; source/CSS evidence alone is not a browser visual check.
+
+Final local `yarn verify` passed ESLint, TypeScript, Svelte, Knip and 617 tests across 49 files. The lower total versus the preceding iteration reflects removal of the temporary benchmark tests and unused reflow-contract test, alongside new geometry/readiness/cleanup regression cases; it is not a skipped test run. A separate diff review found no integration blockers. The Chrome development build succeeded; Firefox and production packaging were not checked.
+
+The user accepted the final button appearance without specifying a theme. After reloading the Trash YouTube page, live DOM confirmed the native `Tonal` / `OverlayDark` button with `rgba(0,0,0,.3)` background and white foreground in dark theme. One Next click advanced about 1743.92 px and grew the retained window from eight to twelve cards. A final light-theme toggle was not independently checked; its contrast treatment follows the same captured native CSS. This session again showed the deferred ad-preview overlap; integration does not claim to resolve it.
+
+The visible saved card's native menu opened; viewport ArrowRight advanced to about 2179.89 px and left zero visible menu elements, with twelve cards retained. A final button crop is preserved locally at ignored `dev-data/yt-webclient-source/agent_work/horizontal-scroll/native-overlay-arrow-final.png`. This smoke check does not replace the broader scenario matrix or the earlier user navigation/zoom tests.
