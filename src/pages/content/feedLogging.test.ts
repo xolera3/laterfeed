@@ -62,6 +62,16 @@ describe('production feed logging', () => {
     expect(sink.debug).toHaveBeenCalledWith('Injected a page.');
   });
 
+  it('persists a finite row failure reason while excluding its exception text', async () => {
+    const { reportFeedIssue } = await import('./feedLogging');
+    const failure = new Error('private page data');
+    reportFeedIssue('horizontal-row-unavailable', context(), failure, 'card-readiness-timeout');
+    expect(sink.warn).toHaveBeenCalledOnce();
+    expect(sink.warn.mock.calls[0]?.[0]).toContain('reason=card-readiness-timeout');
+    expect(sink.warn.mock.calls[0]?.[0]).toContain('error=Error');
+    expect(JSON.stringify(sink.warn.mock.calls)).not.toContain('private page data');
+  });
+
   it('does not let faulty context accessors escape an error boundary', async () => {
     const { reportFeedIssue } = await import('./feedLogging');
     const state = context();

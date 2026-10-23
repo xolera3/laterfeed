@@ -99,7 +99,6 @@ export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null
   const bestThumbnail = raw.thumbnails[0];
 
   if (!id || !title || !bestThumbnail?.url) {
-    logger.warn(`Skipping PlaylistVideo (id=${id ?? raw.id ?? 'unknown'}): missing mandatory id/title/thumbnail`);
     return null;
   }
 
@@ -174,7 +173,6 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
   const bestImage = thumbnailView?.image[0];
 
   if (!id || !title || !bestImage?.url) {
-    logger.warn(`Skipping LockupView (id=${id ?? raw.content_id ?? 'unknown'}): missing mandatory id/title/thumbnail`);
     return null;
   }
 
@@ -251,9 +249,11 @@ export function mapToCachedVideo(node: SupportedPlaylistNode): CachedVideo | nul
 export interface MappedPageVideos {
   videos: CachedVideo[];
   rawCount: number;
+  /** Supported, playable nodes omitted because mandatory data was missing or mapping failed. */
+  failedCount: number;
 }
 
-export function mapPageVideos(playlist: YT.Playlist, playlistId: string): MappedPageVideos {
+export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
   // Capture once: `playlist.videos` is a getter that builds from memo on each call.
   // It returns ALL known video-type nodes (Video, GridVideo, ReelItem, ShortsLockupView,
   // PlaylistVideo, LockupView, etc.) — not limited to the two types we support.
@@ -274,9 +274,9 @@ export function mapPageVideos(playlist: YT.Playlist, playlistId: string): Mapped
 
     if (hasMessages) {
       logger.debug(
-        `mapPageVideos: 0 recognized nodes in playlist ${playlistId} (empty state message present). Returning [].`
+        'mapPageVideos: 0 recognized nodes (empty state message present). Returning [].'
       );
-      return { videos: [], rawCount: 0 };
+      return { videos: [], rawCount: 0, failedCount: 0 };
     }
 
     if (hasTotalContent) {
@@ -285,37 +285,39 @@ export function mapPageVideos(playlist: YT.Playlist, playlistId: string): Mapped
       
       if (hasOnlyIgnoredTypes) {
         logger.debug(
-          `mapPageVideos: 0 recognized nodes in playlist ${playlistId}, but all nodes are known ignored types. Returning [].`
+          'mapPageVideos: 0 recognized nodes, but all nodes are known ignored types. Returning [].'
         );
-        return { videos: [], rawCount: 0 };
+        return { videos: [], rawCount: 0, failedCount: 0 };
       }
     }
 
-    const unhandledTypeMsg = allVideos.length > 0 
-      ? `contains unhandled types (e.g. ${allVideos[0]?.type})` 
+    const unhandledTypeMsg = allVideos.length > 0
+      ? 'contains unhandled types'
       : 'response returned 0 video nodes';
 
     throw new Error(
-      `Schema drift detected: playlist ${playlistId} has 0 supported nodes, no empty-state message, and ${unhandledTypeMsg}.`
+      `Schema drift detected: no supported nodes, no empty-state message, and ${unhandledTypeMsg}.`
     );
   }
 
   const validVideos: CachedVideo[] = [];
+  let failedCount = 0;
 
   for (const video of rawVideos) {
     try {
+      if (video.is(YTNodes.PlaylistVideo) && video.is_playable === false) continue;
       const mapped = mapToCachedVideo(video);
       if (mapped) {
         validVideos.push(mapped);
+      } else {
+        failedCount++;
       }
-    } catch (err) {
-      // video is SupportedPlaylistNode from filterType — .is() only reads this.type (set in
-      // constructor), so it is safe to call here even when mapToCachedVideo threw.
-      const idContext = video.is(YTNodes.LockupView) ? video.content_id : video.id;
-      logger.error(`Unexpected error mapping playlist item (id=${idContext}):`, err);
+    } catch {
+      // A malformed item must not abort mapping the remaining page.
+      failedCount++;
     }
   }
 
-  return { videos: validVideos, rawCount: allVideos.length };
+  return { videos: validVideos, rawCount: allVideos.length, failedCount };
 }
 

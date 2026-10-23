@@ -7,9 +7,9 @@ const BRIDGE_DATA_EVENT = 'YTWL_BRIDGE_DATA';
 export const MAIN_WORLD_READY_EVENT = 'YTWL_MAIN_READY';
 export const SESSION_INFO_EVENT = 'YTWL_SESSION_READY';
 export const LOG_EVENT = 'YTWL_LOG_EVENT';
-/** On-demand relay channel for diagnostic experiment flags: isolated -> MAIN -> isolated */
-export const EXPERIMENTS_REQUEST_EVENT = 'YTWL_EXPERIMENTS_REQUEST';
-export const EXPERIMENTS_RESPONSE_EVENT = 'YTWL_EXPERIMENTS_RESPONSE';
+/** On-demand relay channel for tab diagnostics: isolated -> MAIN -> isolated. */
+export const TAB_DIAGNOSTICS_REQUEST_EVENT = 'YTWL_TAB_DIAGNOSTICS_REQUEST';
+export const TAB_DIAGNOSTICS_RESPONSE_EVENT = 'YTWL_TAB_DIAGNOSTICS_RESPONSE';
 /** Relay channel: isolated content script → MAIN world toast dispatch. */
 export const TOAST_EVENT = 'YTWL_TOAST_COMMAND';
 export const CLOSE_TOAST_EVENT = 'YTWL_CLOSE_TOAST_COMMAND';

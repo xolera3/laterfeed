@@ -51,16 +51,22 @@ export const SessionInfoSchema = v.object({
 
 export type SessionInfo = v.InferOutput<typeof SessionInfoSchema>;
 
-const _LogEntrySchema = v.object({
-  timestamp: v.string(),
+export const LOG_CONTEXT_MAX_LENGTH = 100;
+export const LOG_MESSAGE_MAX_LENGTH = 2_000;
+
+export const LogEntrySchema = v.object({
+  timestamp: v.pipe(
+    v.string(),
+    v.maxLength(40),
+    v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/),
+  ),
   level: v.picklist(['debug', 'info', 'warn', 'error']),
-  context: v.string(),
-  message: v.string(),
-  count: v.optional(v.number()),
-  data: v.optional(v.unknown()),
+  context: v.pipe(v.string(), v.maxLength(LOG_CONTEXT_MAX_LENGTH)),
+  message: v.pipe(v.string(), v.maxLength(LOG_MESSAGE_MAX_LENGTH)),
+  count: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000))),
 });
 
-export type LogEntry = v.InferOutput<typeof _LogEntrySchema>;
+export type LogEntry = v.InferOutput<typeof LogEntrySchema>;
 
 export const RemoteConfigSchema = v.looseObject({
   innertube: v.looseObject({
@@ -74,30 +80,8 @@ export const ExtensionMessageSchema = v.variant('type', [
   v.object({ type: v.literal('FULL_SYNC') }),
   v.object({ type: v.literal('OPPORTUNISTIC_SYNC') }),
   v.object({ type: v.literal('REPORT_SESSION'), payload: SessionInfoSchema }),
-  v.object({ type: v.literal('APPEND_LOG'), payload: _LogEntrySchema }),
+  v.object({ type: v.literal('APPEND_LOG'), payload: LogEntrySchema }),
 ]);
-
-/**
- * Validates data against a Valibot schema (Fast Path).
- * If validation fails and an `onInvalid` callback is provided, 
- * it safely parses and flattens the errors (Slow Path).
- * Acts as a TypeScript type guard to preserve narrowing.
- */
-export function isSchemaValid<T extends v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>>(
-  schema: T,
-  data: unknown,
-  onInvalid?: (errors: ReturnType<typeof v.flatten>) => void
-): data is v.InferOutput<T> {
-  if (v.is(schema, data)) return true;
-  
-  if (onInvalid) {
-    const result = v.safeParse(schema, data);
-    if (result.issues) {
-      onInvalid(v.flatten(result.issues));
-    }
-  }
-  return false;
-}
 
 // -- Kevlar Payloads --
 const YtContinuationActionPayloadSchema = v.looseObject({

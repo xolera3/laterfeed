@@ -15,6 +15,7 @@ vi.mock('../../shared/storage', () => ({
   saveSyncResult: vi.fn(),
   loadSessionInfo: vi.fn(),
   loadSettings: vi.fn(),
+  appendSyncLog: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('./remoteConfig', () => ({
@@ -492,6 +493,11 @@ describe('syncWatchLaterFull', () => {
     );
     expect(outcome.videoCount).toBe(5);
     expect(outcome.isTruncated).toBe(true);
+    expect(storage.appendSyncLog).toHaveBeenCalledWith(expect.objectContaining({
+      context: 'Sync', level: 'warn',
+      message: expect.stringContaining('merged the fresh prefix to preserve the cache'),
+    }));
+    expect(JSON.stringify(vi.mocked(storage.appendSyncLog).mock.calls)).not.toContain('WL');
   });
 
   it('does NOT merge oldCache on truncation when playlistId has changed', async () => {
@@ -522,6 +528,11 @@ describe('syncWatchLaterFull', () => {
     );
     expect(outcome.videoCount).toBe(1);
     expect(outcome.isTruncated).toBe(true);
+    expect(storage.appendSyncLog).toHaveBeenCalledWith(expect.objectContaining({
+      context: 'Sync', level: 'warn',
+      message: expect.stringContaining('previous cache was not merged'),
+    }));
+    expect(JSON.stringify(vi.mocked(storage.appendSyncLog).mock.calls)).not.toContain('PL_NEW');
   });
 
   it('continues full sync successfully even if remote config pre-fetch rejects', async () => {

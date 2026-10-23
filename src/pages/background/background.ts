@@ -18,8 +18,10 @@ import {
   saveLastOpportunisticAttemptTime,
 } from '../../shared/storage';
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
-import { ExtensionMessageSchema, isSchemaValid } from '../../shared/schemas';
+import * as v from 'valibot';
+import { ExtensionMessageSchema } from '../../shared/schemas';
 import { bgLogger } from './backgroundLogger';
+import { logger } from '../../shared/logger';
 import { handleSessionReport, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
@@ -29,6 +31,36 @@ import { initCommands } from './commands';
  * Prevents spamming InnerTube when users rapidly switch tabs or during consecutive failures.
  */
 const OPPORTUNISTIC_COOLDOWN_MS = 5 * 60_000;
+const APPEND_LOG_WINDOW_MS = 10_000;
+const APPEND_LOG_MAX_PER_TAB = 20;
+const APPEND_LOG_MAX_TRACKED_TABS = 64;
+const appendLogRateLimits = new Map<number, { windowStart: number; count: number }>();
+
+function isAppendLogMessage(message: unknown): boolean {
+  return typeof message === 'object' && message !== null && 'type' in message && message.type === 'APPEND_LOG';
+}
+
+function isAppendLogRateLimited(tabId: number): boolean {
+  const now = Date.now();
+  let state = appendLogRateLimits.get(tabId);
+  if (!state) {
+    if (appendLogRateLimits.size >= APPEND_LOG_MAX_TRACKED_TABS) {
+      const oldestTabId = appendLogRateLimits.keys().next().value;
+      if (oldestTabId !== undefined) appendLogRateLimits.delete(oldestTabId);
+    }
+    state = { windowStart: now, count: 0 };
+    appendLogRateLimits.set(tabId, state);
+  } else if (now - state.windowStart >= APPEND_LOG_WINDOW_MS) {
+    state.windowStart = now;
+    state.count = 0;
+    // Refresh insertion order so the map evicts least recently active tabs.
+    appendLogRateLimits.delete(tabId);
+    appendLogRateLimits.set(tabId, state);
+  }
+
+  state.count += 1;
+  return state.count > APPEND_LOG_MAX_PER_TAB;
+}
 
 async function handleInstalled(details: chrome.runtime.InstalledDetails): Promise<void> {
   if (details.reason === 'update') {
@@ -66,13 +98,18 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-  if (!isSchemaValid(ExtensionMessageSchema, message, (errors) => bgLogger.error('Alarms', 'Invalid extension message', errors))) {
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  const parsedMessage = v.safeParse(ExtensionMessageSchema, message);
+  if (!parsedMessage.success) {
+    if (!isAppendLogMessage(message)) {
+      bgLogger.error('Alarms', 'Invalid extension message', v.flatten(parsedMessage.issues));
+    }
     return false;
   }
+  const validMessage = parsedMessage.output;
 
-  if (message.type === 'REPORT_SESSION') {
-    handleSessionReport(message.payload)
+  if (validMessage.type === 'REPORT_SESSION') {
+    handleSessionReport(validMessage.payload)
       .then((result) => sendResponse(result))
       .catch((error) => {
         bgLogger.error('Session', 'Failed to handle session report', error);
@@ -81,8 +118,8 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
     return true;
   }
 
-  if (message.type === 'MANUAL_SYNC' || message.type === 'FULL_SYNC') {
-    const syncType: SyncType = message.type === 'FULL_SYNC' ? 'full' : 'quick';
+  if (validMessage.type === 'MANUAL_SYNC' || validMessage.type === 'FULL_SYNC') {
+    const syncType: SyncType = validMessage.type === 'FULL_SYNC' ? 'full' : 'quick';
     runSingleSync(syncType, 'manual')
       .then((result) => sendResponse(result))
       .catch((error) => {
@@ -96,7 +133,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   // Opportunistic Sync: Triggered by content script when a tab becomes visible.
   // We strictly gate this by the user's configured syncInterval and an attempt cooldown
   // to prevent spamming the API during frequent tab-switching (alt-tabbing) or consecutive failures.
-  if (message.type === 'OPPORTUNISTIC_SYNC') {
+  if (validMessage.type === 'OPPORTUNISTIC_SYNC') {
     (async () => {
       const lastAttempt = await loadLastOpportunisticAttemptTime();
       if (lastAttempt && Date.now() - lastAttempt < OPPORTUNISTIC_COOLDOWN_MS) {
@@ -132,11 +169,25 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
     return false;
   }
 
-  if (message.type === 'APPEND_LOG') {
-    // Passthrough for remote logs from mainWorld — internal contract, no external validation needed.
-    const entry = message.payload as LogEntry;
+  if (validMessage.type === 'APPEND_LOG') {
+    const tabId = sender.tab?.id ?? -1;
+    if (isAppendLogRateLimited(tabId)) {
+      sendResponse({ ok: false, reason: 'rate_limited' });
+      return false;
+    }
+
+    const entry: LogEntry = validMessage.payload;
     if (entry.level === 'warn' || entry.level === 'error') {
-      void appendSyncLog(entry);
+      void appendSyncLog(entry)
+        .then(() => sendResponse({ ok: true }))
+        .catch((error: unknown) => {
+          logger.error('Failed to persist or acknowledge page log entry', error);
+          sendResponse({ ok: false });
+        })
+        .catch((error: unknown) => {
+          logger.error('Failed to acknowledge page log entry', error);
+        });
+      return true;
     }
     sendResponse({ ok: true });
     return false;

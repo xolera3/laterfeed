@@ -16,6 +16,7 @@ import { fetchPlaylistPages } from './playlistFetcher';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import { fetchRemoteConfig } from './remoteConfig';
 import { logger } from '../../shared/logger';
+import { bgLogger } from './backgroundLogger';
 import type { Innertube } from 'youtubei.js/web';
 
 // MWEB returns 20 items per page with high-quality thumbnails (unlike WEB which returns 100 with lower quality).
@@ -289,14 +290,16 @@ export async function syncWatchLaterFull(
 
     if (isTruncated) {
       if (isSamePlaylist && previousMeta.cachedVideoCount > videos.length) {
-        logger.warn(
-          `[syncWatchLaterFull] Full sync was truncated (${videos.length} valid videos processed vs ${previousMeta.cachedVideoCount} previously cached). Merging prefix to preserve cache.`,
+        bgLogger.warn(
+          'Sync',
+          `Full sync ended early (${videos.length} fetched vs ${previousMeta.cachedVideoCount} cached); merged the fresh prefix to preserve the cache.`,
         );
         const oldCache = await loadCachedVideos();
         finalVideos = mergeByIdAnchor(videos, oldCache);
       } else if (!isSamePlaylist) {
-        logger.warn(
-          `[syncWatchLaterFull] Full sync for new playlist ${settings.playlistId} was truncated (${videos.length} valid videos processed). Previous cache for ${previousMeta.syncedPlaylistId} not merged.`,
+        bgLogger.warn(
+          'Sync',
+          `Full sync for a newly selected playlist ended early after ${videos.length} fetched items; previous cache was not merged.`,
         );
       }
     }

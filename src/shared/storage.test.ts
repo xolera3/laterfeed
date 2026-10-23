@@ -226,6 +226,50 @@ describe('loadSyncLogs / appendSyncLog', () => {
     expect(await loadSyncLogs()).toEqual([]);
   });
 
+  it('normalizes legacy logs and drops malformed entries and unknown fields', async () => {
+    store.syncLogs = [
+      { timestamp: '2026-01-01T00:00:00.000Z', level: 'warn', context: 'Legacy', message: 'kept', data: { private: 'ignored' } },
+      { message: 'missing required fields' },
+      null,
+      'not a log',
+    ];
+
+    expect(await loadSyncLogs()).toEqual([{
+      timestamp: '2026-01-01T00:00:00.000Z',
+      level: 'warn',
+      context: 'Legacy',
+      message: 'kept',
+    }]);
+
+    store.syncLogs = { message: 'not an array' };
+    expect(await loadSyncLogs()).toEqual([]);
+  });
+
+  it('bounds pending append writes and recovers after the burst drains', async () => {
+    const writes = Array.from({ length: 50 }, (_, index) => appendSyncLog(createLog(`burst-${index}`)));
+    await expect(appendSyncLog(createLog('overflow'))).rejects.toThrow('queue is full');
+    await Promise.all(writes);
+    await expect(appendSyncLog(createLog('after-drain'))).resolves.toBeUndefined();
+    expect(await loadSyncLogs()).toHaveLength(50);
+  });
+
+  it('normalizes only the newest 50 persisted entries', async () => {
+    store.syncLogs = Array.from({ length: 200 }, (_, index) => ({
+      timestamp: '2026-01-01T00:00:00.000Z',
+      level: 'info',
+      context: 'Test',
+      message: `entry-${index}`,
+      legacyData: { unbounded: true },
+    }));
+
+    const logs = await loadSyncLogs();
+
+    expect(logs).toHaveLength(50);
+    expect(logs[0].message).toBe('entry-150');
+    expect(logs[49].message).toBe('entry-199');
+    expect(logs[0]).not.toHaveProperty('legacyData');
+  });
+
   it('appends log entries', async () => {
     const entry1 = createLog('first');
     const entry2 = createLog('second');

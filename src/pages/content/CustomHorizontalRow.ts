@@ -2,7 +2,7 @@ import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/feedInjector';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import type { YtFeedItem } from '../../shared/types';
-import { reportFeedIssue, traceFeed } from './feedLogging';
+import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './feedLogging';
 import { isActivePage } from '../../shared/pageRouter';
 import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
 import { HorizontalRowView } from './HorizontalRowView';
@@ -16,6 +16,7 @@ export class CustomHorizontalRow {
   private frame = 0;
   private failed = false;
   private navigating = false;
+  private waitingFailureReason: HorizontalRowFailureReason | undefined;
   private options: CreateCardOptions = {};
   private horizontalSelected = false;
 
@@ -68,7 +69,7 @@ export class CustomHorizontalRow {
       try {
         this.reconcile();
       } catch (error) {
-        this.fail(error);
+        this.fail('row-render-failed', error);
       }
     });
   }
@@ -108,13 +109,18 @@ export class CustomHorizontalRow {
 
     const grid = document.querySelector('ytd-browse[page-subtype="home"]:not([hidden]) ytd-rich-grid-renderer');
     const contents = grid?.querySelector(':scope > #contents');
-    if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement)
-      || !readNativeGridGeometry(contents)
-      || !customElements.get('ytd-rich-item-renderer')) {
-      this.wait();
+    if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement)) {
+      this.wait('native-grid-unavailable');
       return;
     }
-
+    if (!readNativeGridGeometry(contents)) {
+      this.wait('native-geometry-unavailable');
+      return;
+    }
+    if (!customElements.get('ytd-rich-item-renderer')) {
+      this.wait('native-card-unavailable');
+      return;
+    }
     this.stopWaiting();
     const ordered = [...videos];
     if (bridge.settings.videoOrder === 'shuffle') {
@@ -124,11 +130,11 @@ export class CustomHorizontalRow {
       }
     }
     this.view = new HorizontalRowView(contents, ordered,
-      { ...this.options, playlistId: bridge.settings.playlistId }, reason => this.fail(reason));
+      { ...this.options, playlistId: bridge.settings.playlistId }, (reason, error) => this.fail(reason, error));
     this.view.mount();
     this.removal = new MutationObserver(() => {
       if (this.view && (!this.view.isAttached || this.view.root.parentElement !== grid || !this.homeBrowse())) {
-        this.fail('Native grid removed the extension row; no automatic repair attempted');
+        this.fail('native-row-removed');
         return;
       }
       this.view?.setActive(this.isHomeVisible());
@@ -153,25 +159,27 @@ export class CustomHorizontalRow {
     return home !== null && home.isConnected && !home.hidden;
   }
 
-  private wait(): void {
+  private wait(reason: HorizontalRowFailureReason): void {
+    this.waitingFailureReason = reason;
     if (this.waiting) return;
     this.waiting = new MutationObserver(() => this.refresh());
     this.waiting.observe(document.documentElement, { childList: true, subtree: true,
       attributes: true, attributeFilter: ['hidden'] });
-    this.deadline = setTimeout(() => this.fail('Homepage or supported native renderer unavailable after 15 seconds'), 15_000);
+    this.deadline = setTimeout(() => this.fail(this.waitingFailureReason ?? reason), 15_000);
   }
 
   private stopWaiting(): void {
     this.waiting?.disconnect();
     this.waiting = null;
     clearTimeout(this.deadline);
+    this.waitingFailureReason = undefined;
   }
 
-  private fail(reason: unknown): void {
+  private fail(reason: HorizontalRowFailureReason, error?: unknown): void {
     this.failed = true;
     this.clear();
-    reportFeedIssue('horizontal-row-unavailable', this.context());
-    traceFeed('Saved row omitted:', reason);
+    reportFeedIssue('horizontal-row-unavailable', this.context(), error, reason);
+    traceFeed('Saved row omitted:', reason, error);
   }
 
   private clear(): void {

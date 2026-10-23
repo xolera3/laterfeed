@@ -7,7 +7,7 @@
  * Page-aware: injection only runs on pages listed in pageRouter (currently homepage only).
  */
 
-import { EXPERIMENTS_REQUEST_EVENT, EXPERIMENTS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
+import { TAB_DIAGNOSTICS_REQUEST_EVENT, TAB_DIAGNOSTICS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
 
 import { resolvePageType } from '../../shared/pageRouter';
 import type { BridgePayload, YtWindow, YtFeedItem } from '../../shared/types';
@@ -23,6 +23,8 @@ import { acceptPageBridgeData } from './pageBridgeData';
 import { installFeedInterception } from './feedInterception';
 import { initFeedLifecycleDiagnostics, recordFeedDiagnostic } from './feedLifecycleDiagnostics';
 import { reportFeedIssue, traceFeed } from './feedLogging';
+import * as v from 'valibot';
+import { TabExperimentFlagsSchema, type TabExperimentFlags } from '../../shared/tabDiagnostics';
 
 // ---------------------------------------------------------------------------
 // Module State
@@ -49,24 +51,36 @@ const customRow = new CustomHorizontalRow(getModifyContext);
 // On-demand Diagnostics Handler
 // ---------------------------------------------------------------------------
 
+function readDiagnosticExperiments(): TabExperimentFlags | null {
+  try {
+    const rawFlags = win.ytcfg?.get?.('EXPERIMENT_FLAGS');
+    const result = v.safeParse(TabExperimentFlagsSchema, rawFlags);
+    return result.success ? result.output : null;
+  } catch (error) {
+    reportFeedIssue('experiments-read-failed', undefined, error);
+    return null;
+  }
+}
+
 function initDiagnosticsHandler(): void {
-  on(EXPERIMENTS_REQUEST_EVENT, () => {
+  on(TAB_DIAGNOSTICS_REQUEST_EVENT, () => {
     try {
-      const rawFlags = win?.ytcfg?.get?.('EXPERIMENT_FLAGS');
-      const filtered: Record<string, boolean | number | string> = {};
-      if (rawFlags && typeof rawFlags === 'object' && !Array.isArray(rawFlags)) {
-        for (const [key, value] of Object.entries(rawFlags)) {
-          if (key.startsWith('kevlar_') || key.startsWith('web_') || key.startsWith('rich_grid_')) {
-            if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
-              filtered[key] = value;
-            }
-          }
-        }
-      }
-      emit(EXPERIMENTS_RESPONSE_EVENT, filtered);
+      const experiments = readDiagnosticExperiments();
+      const state = diagnosticState();
+      emit(TAB_DIAGNOSTICS_RESPONSE_EVENT, {
+        status: 'ok',
+        experiments,
+        bridge: state.bridge,
+        cacheStatus: state.cacheStatus,
+        mode: state.mode,
+        horizontal: state.horizontal,
+        feedTargetPresent: state.feedTargetPresent,
+        nativeChip: state.nativeChip,
+        offset: state.offset,
+      });
     } catch (error) {
       reportFeedIssue('experiments-read-failed', undefined, error);
-      emit(EXPERIMENTS_RESPONSE_EVENT, {});
+      emit(TAB_DIAGNOSTICS_RESPONSE_EVENT, { status: 'error' });
     }
   });
 }
@@ -177,13 +191,13 @@ function diagnosticState() {
   return {
     currentPage: resolvePageType(window.location.pathname),
     bridge: !!bridgeData,
-    mode: bridgeData?.settings.displayMode,
-    horizontal: bridgeData?.settings.horizontalTopRow,
-    videoCount: bridgeData?.videos.length,
-    cacheStatus: bridgeData?.cacheStatus,
+    mode: bridgeData?.settings.displayMode ?? null,
+    horizontal: bridgeData?.settings.horizontalTopRow ?? null,
+    cacheStatus: bridgeData?.cacheStatus ?? null,
+    videoCount: bridgeData?.videos.length ?? null,
     nativeChip: sessionManager.isNativeChipActive,
-    offset: sessionManager.fullFeedOffset,
-    target: sessionManager.targetId,
+    offset: Number.isSafeInteger(sessionManager.fullFeedOffset) && sessionManager.fullFeedOffset >= 0 ? sessionManager.fullFeedOffset : null,
+    feedTargetPresent: !!sessionManager.targetId,
   };
 }
 

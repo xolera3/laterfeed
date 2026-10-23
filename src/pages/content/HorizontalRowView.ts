@@ -4,6 +4,7 @@ import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
 import { createHorizontalArrow, closeNativePopup } from '../../adapters/youtube/horizontalControls';
+import type { HorizontalRowFailureReason } from './feedLogging';
 
 const STYLE = `
 .ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
@@ -50,7 +51,7 @@ export class HorizontalRowView {
     private readonly contents: HTMLElement,
     private readonly videos: CachedVideo[],
     private readonly options: CreateCardOptions,
-    private readonly onFailure: (reason: unknown) => void,
+    private readonly onFailure: (reason: HorizontalRowFailureReason, error?: unknown) => void,
   ) {
     this.root.className = 'ytwl-horizontal-row';
     this.root.setAttribute('aria-label', 'Saved videos');
@@ -158,7 +159,7 @@ export class HorizontalRowView {
     this.probe = new MutationObserver(() => this.checkProbe(card));
     this.probe.observe(card, { childList: true, subtree: true });
     this.probeTimer = setTimeout(() => {
-      if (!this.ready) this.onFailure('Native card did not render within 3 seconds');
+      if (!this.ready) this.onFailure('card-readiness-timeout');
     }, 3000);
     this.checkProbe(card);
   }
@@ -242,7 +243,7 @@ export class HorizontalRowView {
         }
         if (this.ready) this.renderWindow();
       } catch (error) {
-        this.onFailure(error);
+        this.onFailure('row-render-failed', error);
       }
     });
   }

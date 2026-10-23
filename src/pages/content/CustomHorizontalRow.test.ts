@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
+import * as feedLogging from './feedLogging';
 import { FeedSessionManager } from './FeedSessionManager';
 import { DEFAULT_SETTINGS, type BridgePayload, type CachedVideo } from '../../shared/types';
 import type { ModifyContext } from './feedModifier';
@@ -306,9 +307,11 @@ describe('custom row lifecycle and degradation', () => {
   });
 
   it('stops waiting after the deadline and cancels readiness work on navigation', async () => {
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
     grid.remove();
     row.refresh();
     await vi.advanceTimersByTimeAsync(15_100);
+    expect(issueSpy).toHaveBeenCalledWith('horizontal-row-unavailable', context, undefined, 'native-grid-unavailable');
     document.querySelector('ytd-browse')?.append(grid);
     row.refresh();
     await tick();

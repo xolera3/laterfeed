@@ -477,7 +477,7 @@ describe('background service worker', () => {
     });
 
     describe('APPEND_LOG', () => {
-      it('appends log entry for warn level', () => {
+      it('awaits persistence before acknowledging warn level', async () => {
         const sendResponse = vi.fn();
         const warnEntry: LogEntry = {
           timestamp: '2026-10-01T12:00:00Z',
@@ -492,12 +492,41 @@ describe('background service worker', () => {
           sendResponse
         );
 
-        expect(handled).toBe(false);
+        expect(handled).toBe(true);
         expect(storage.appendSyncLog).toHaveBeenCalledWith(warnEntry);
-        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+        expect(sendResponse).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
-      it('appends log entry for error level', () => {
+      it('returns a failed acknowledgement when persistence rejects', async () => {
+        vi.mocked(storage.appendSyncLog).mockRejectedValueOnce(new Error('storage failed'));
+        const sendResponse = vi.fn();
+        const entry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z', level: 'warn', context: 'TestContext', message: 'Warning message',
+        };
+
+        const handled = messageListener({ type: 'APPEND_LOG', payload: entry }, {}, sendResponse);
+
+        expect(handled).toBe(true);
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
+      });
+
+      it('catches exceptions thrown by the success response callback', async () => {
+        const responseError = new Error('response callback failed');
+        const sendResponse = vi.fn()
+          .mockImplementationOnce(() => { throw responseError; })
+          .mockImplementationOnce(() => {});
+        const entry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z', level: 'warn', context: 'TestContext', message: 'Warning message',
+        };
+
+        const handled = messageListener({ type: 'APPEND_LOG', payload: entry }, {}, sendResponse);
+
+        expect(handled).toBe(true);
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
+      });
+
+      it('appends log entry for error level', async () => {
         const sendResponse = vi.fn();
         const errorEntry: LogEntry = {
           timestamp: '2026-10-01T12:00:00Z',
@@ -512,9 +541,9 @@ describe('background service worker', () => {
           sendResponse
         );
 
-        expect(handled).toBe(false);
+        expect(handled).toBe(true);
         expect(storage.appendSyncLog).toHaveBeenCalledWith(errorEntry);
-        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
       it('does not append log entry for info level', () => {
@@ -555,6 +584,33 @@ describe('background service worker', () => {
         expect(handled).toBe(false);
         expect(storage.appendSyncLog).not.toHaveBeenCalled();
         expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+      });
+
+      it('silently rejects oversized page logs without persistent invalid-message logging', () => {
+        const sendResponse = vi.fn();
+        const handled = messageListener({
+          type: 'APPEND_LOG',
+          payload: { timestamp: '2026-10-01T12:00:00Z', level: 'error', context: 'Page', message: 'x'.repeat(2_001) },
+        }, {}, sendResponse);
+
+        expect(handled).toBe(false);
+        expect(bgLogger.error).not.toHaveBeenCalledWith('Alarms', 'Invalid extension message', expect.anything());
+        expect(storage.appendSyncLog).not.toHaveBeenCalled();
+        expect(sendResponse).not.toHaveBeenCalled();
+      });
+
+      it('rate limits APPEND_LOG messages by sender tab', () => {
+        const sendResponse = vi.fn();
+        const entry: LogEntry = {
+          timestamp: '2026-10-01T12:00:00Z', level: 'warn', context: 'Page', message: 'Warning',
+        };
+
+        for (let index = 0; index < 21; index += 1) {
+          messageListener({ type: 'APPEND_LOG', payload: entry }, { tab: { id: 42 } }, sendResponse);
+        }
+
+        expect(sendResponse).toHaveBeenLastCalledWith({ ok: false, reason: 'rate_limited' });
+        expect(storage.appendSyncLog).toHaveBeenCalledTimes(20);
       });
     });
   });

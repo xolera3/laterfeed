@@ -23,6 +23,13 @@ const issues = {
 } as const;
 
 type FeedIssue = keyof typeof issues;
+export type HorizontalRowFailureReason =
+  | 'native-grid-unavailable'
+  | 'native-geometry-unavailable'
+  | 'native-card-unavailable'
+  | 'card-readiness-timeout'
+  | 'native-row-removed'
+  | 'row-render-failed';
 // A finite vocabulary bounds both console output and persistent writes per document.
 // Recovery/retry is controlled by the feed lifecycle, never by logging.
 const reported = new Set<FeedIssue>();
@@ -33,7 +40,12 @@ export function traceFeed(...args: unknown[]): void {
 }
 
 /** First occurrence per issue/document, using only extension-selected metadata. */
-export function reportFeedIssue(code: FeedIssue, context?: ModifyContext, error?: unknown): void {
+export function reportFeedIssue(
+  code: FeedIssue,
+  context?: ModifyContext,
+  error?: unknown,
+  reason?: HorizontalRowFailureReason,
+): void {
   if (reported.has(code)) return;
   reported.add(code);
   const [level, description] = issues[code];
@@ -55,7 +67,8 @@ export function reportFeedIssue(code: FeedIssue, context?: ModifyContext, error?
   const errorType = error instanceof TypeError ? 'TypeError'
     : error instanceof RangeError ? 'RangeError'
       : error instanceof Error ? 'Error' : error === undefined ? undefined : 'UnknownError';
-  const message = `[${code}] ${description}${state}${errorType ? ` error=${errorType}` : ''}`;
+  const safeReason = code === 'horizontal-row-unavailable' ? reason : undefined;
+  const message = `[${code}] ${description}${safeReason ? ` reason=${safeReason}` : ''}${state}${errorType ? ` error=${errorType}` : ''}`;
   log[level](message);
   traceFeed(code, error);
   emit(LOG_EVENT, createLogEntry('Feed', level, message));

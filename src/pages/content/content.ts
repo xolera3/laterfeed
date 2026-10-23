@@ -10,8 +10,6 @@ import { SessionInfoSchema } from '../../shared/schemas';
 import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
-  EXPERIMENTS_REQUEST_EVENT,
-  EXPERIMENTS_RESPONSE_EVENT,
   TOAST_EVENT,
   CLOSE_TOAST_EVENT,
   MAIN_WORLD_READY_EVENT,
@@ -20,10 +18,12 @@ import {
   emit,
   on,
 } from '../../shared/bridge';
-import type { BridgePayload, CacheStatus, LogEntry, SessionReportResult, SyncMeta } from '../../shared/types';
+import type { BridgePayload, CacheStatus, SessionReportResult, SyncMeta } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
+import type { TabDiagnosticsReply } from '../../shared/tabDiagnostics';
+import { parseLogEventDetail, requestPageDiagnostics } from './tabDiagnostics';
 
 // ---------------------------------------------------------------------------
 // Toast helper for isolated world callers
@@ -187,7 +187,14 @@ function listenForSessionInfo(): void {
 }
 
 function listenForLogs(): void {
-  on<LogEntry>(LOG_EVENT, (payload) => {
+  document.addEventListener(LOG_EVENT, (event) => {
+    const detail: unknown = (event as CustomEvent<unknown>).detail;
+    const payload = parseLogEventDetail(detail);
+    if (!payload) {
+      logger.warn('Dropped invalid or oversized page log event.');
+      return;
+    }
+
     chrome.runtime.sendMessage({ type: 'APPEND_LOG', payload }).catch((err) => {
       logger.debug('Failed to forward log event to background', err);
     });
@@ -205,35 +212,6 @@ function listenForVideoRemovals(): void {
     } catch (err) {
       logger.error(`[ContentScript] Failed to remove video ${videoId} from storage:`, err);
     }
-  });
-}
-
-function requestLiveExperiments(): Promise<Record<string, boolean | number | string>> {
-  return new Promise((resolve) => {
-    let resolved = false;
-    let unsubscribe: (() => void) | null = null;
-
-    const timer = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        unsubscribe?.();
-        resolve({});
-      }
-    }, 200);
-
-    unsubscribe = on<Record<string, boolean | number | string>>(
-      EXPERIMENTS_RESPONSE_EVENT,
-      (flags) => {
-        if (!resolved) {
-          resolved = true;
-          clearTimeout(timer);
-          resolve(flags);
-        }
-      },
-      { once: true },
-    );
-
-    emit(EXPERIMENTS_REQUEST_EVENT, {});
   });
 }
 
@@ -266,17 +244,30 @@ function listenForTabMessages(): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'GET_TAB_DIAGNOSTICS') {
       void (async () => {
-        const experiments = await requestLiveExperiments();
-        const payload = {
-          url: window.location.pathname,
-          pageType: resolvePageType(window.location.pathname),
-          viewport: `${window.innerWidth}x${window.innerHeight}`,
-          mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
-          hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
-          experiments,
-        };
-        sendResponse(payload);
-      })();
+        try {
+          const page = await requestPageDiagnostics();
+          const payload: TabDiagnosticsReply = {
+            pageType: resolvePageType(window.location.pathname),
+            viewport: `${window.innerWidth}x${window.innerHeight}`,
+            mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
+            hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
+            page,
+          };
+          sendResponse(payload);
+        } catch (error) {
+          logger.error('Failed to collect tab diagnostics:', error);
+          sendResponse({
+            pageType: resolvePageType(window.location.pathname),
+            viewport: `${window.innerWidth}x${window.innerHeight}`,
+            mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
+            hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
+            page: { status: 'error' },
+          } satisfies TabDiagnosticsReply);
+        }
+      })().catch(error => {
+        // Also owns failures from response delivery or the recovery snapshot itself.
+        logger.error('Failed to respond to tab diagnostics:', error);
+      });
       return true;
     }
 

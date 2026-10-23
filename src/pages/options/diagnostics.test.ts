@@ -1,6 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { generateDiagnosticsPayload, exportDiagnostics, copyDiagnostics } from './diagnostics';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as storage from '../../shared/storage';
+import { INNERTUBE_CONTEXT_CACHE_KEY } from '../background/innertubeCache';
+import { DEFAULT_CLIENT_VERSION } from '../background/remoteConfig';
+import { DEFAULT_SETTINGS } from '../../shared/types';
+import type { LogEntry } from '../../shared/types';
+import { copyDiagnostics, exportDiagnostics, generateDiagnosticsPayload } from './diagnostics';
 
 vi.mock('../../shared/storage', () => ({
   loadSettings: vi.fn(),
@@ -9,203 +13,347 @@ vi.mock('../../shared/storage', () => ({
   loadSessionInfo: vi.fn(),
   loadSyncMeta: vi.fn(),
   loadRemoteConfigState: vi.fn(),
+  loadSyncProgress: vi.fn(),
 }));
 
-describe('diagnostics', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(storage.loadRemoteConfigState).mockResolvedValue(null);
-    vi.mocked(storage.loadSettings).mockResolvedValue({
-      enabled: true,
-      syncInterval: '30',
-      fullSyncInterval: '1440',
-      maxVideos: 500,
-      displayMode: 'first-row',
-      previousDisplayMode: 'first-row',
-      horizontalTopRow: false,
-      videoOrder: 'default',
-      filterAds: false,
-      filterWatched: false,
-      filterWatchedThreshold: 80,
-      playlistId: 'WL',
-    });
-    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
-      lastQuickSyncTime: 1_700_000_000_000,
-      lastFullSyncTime: 1_699_990_000_000,
-      cachedVideoCount: 42,
-      syncedPlaylistId: 'WL',
-    });
-    vi.mocked(storage.loadSyncLogs).mockResolvedValue([]);
-    vi.mocked(storage.loadCachedVideos).mockResolvedValue([
-      { id: '1', title: 'A', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0, durationText: '', authorName: '', authorUrl: '', viewCountText: '', publishedTimeText: '', percentDurationWatched: 90 },
-      { id: '2', title: 'B', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0, durationText: '', authorName: '', authorUrl: '', viewCountText: '', publishedTimeText: '', percentDurationWatched: 10 },
-    ]);
-    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
+const NOW = Date.parse('2026-10-23T12:00:00.000Z');
+const PRIVATE_PLAYLIST_ID = 'private-playlist-identifier';
+const PRIVATE_ACCOUNT_ID = 'private-delegated-account-id';
+const PRIVATE_VIDEO_ID = 'private-video-identifier';
+const PRIVATE_VIDEO_TITLE = 'Private video title';
+const PRIVATE_CONTEXT_KEY = 'private-innertube-context-key';
 
-    (globalThis as any).chrome = {
-      runtime: {
-        getManifest: () => ({ version: '1.2.3' }),
-      },
-      tabs: {
-        query: vi.fn((_q, cb) => cb([{ id: 1, active: true, discarded: false }])),
-        sendMessage: vi.fn((_id, _msg, cb) => cb({
-          url: '/watch',
-          pageType: 'watch',
-          viewport: '1920x1080',
-          mainWorldReady: true,
-          raceConditionMarker: false,
-          hasGridRenderer: false,
-          experiments: {
-            kevlar_watch_later: true,
-            some_other_flag: false,
+const pageReply = {
+  pageType: 'home',
+  viewport: '1920x1080',
+  mainWorldReady: true,
+  hasGridRenderer: true,
+  page: {
+    status: 'ok',
+    experiments: { rich_grid_min_item_width: 310, enable_ai_companion: true },
+    bridge: true,
+    cacheStatus: 'ready',
+    mode: 'first-row',
+    horizontal: true,
+    feedTargetPresent: true,
+    nativeChip: false,
+    offset: 12,
+  },
+};
+
+function createChrome() {
+  let lastError: { message: string } | undefined;
+  let lastErrorReadCount = 0;
+  const cookies = vi.fn(async ({ name }: { name: string }) =>
+    ['SAPISID', '__Secure-PAPISID', 'APISID'].includes(name) ? { value: `value-for-${name}` } : null,
+  );
+  const tabs = {
+    query: vi.fn((_query: unknown, callback: (result: Array<{ id?: number; active?: boolean; discarded?: boolean; frozen?: boolean }>) => void) => {
+      callback([{ id: 4, active: true, discarded: false, frozen: false }]);
+    }),
+    sendMessage: vi.fn((_id: number, _message: unknown, callback: (response: unknown) => void) => callback(pageReply)),
+  };
+  const fakeChrome = {
+    runtime: {
+      getManifest: () => ({ version: '1.2.3' }),
+      get lastError() { lastErrorReadCount++; return lastError; },
+    },
+    tabs,
+    storage: {
+      local: {
+        getBytesInUse: vi.fn(async () => 1024),
+        get: vi.fn(async (key: string) => ({
+          [key]: {
+            [PRIVATE_CONTEXT_KEY]: { data: 'private-cache-payload', cachedAt: NOW - 1_000 },
+            olderEntry: { data: 'older-cache-payload', cachedAt: NOW - 5_000 },
           },
         })),
       },
-      storage: {
-        local: {
-          getBytesInUse: vi.fn().mockResolvedValue(1024),
-          get: vi.fn().mockResolvedValue({
-            innertube_context_cache: { data: 'test', cachedAt: Date.now() - 1000 }
-          }),
-        },
-        session: {
-          get: vi.fn().mockResolvedValue({ syncProgress: { phase: 'fetching' } }),
-        }
-      },
-      alarms: {
-        getAll: vi.fn().mockResolvedValue([{ name: 'test-alarm', scheduledTime: 123 }])
-      },
-      cookies: {
-        get: vi.fn().mockImplementation(async ({ name }) => {
-          if (name === 'SAPISID') return { name: 'SAPISID', value: '123' };
-          return null;
-        })
-      }
-    };
+      session: {},
+    },
+    alarms: { getAll: vi.fn(async () => [{ name: 'watch-later-sync', scheduledTime: NOW + 60_000, periodInMinutes: 30 }]) },
+    cookies: { get: cookies },
+    setLastError(error: { message: string } | undefined) { lastError = error; },
+    getLastErrorReadCount() { return lastErrorReadCount; },
+  };
+  return fakeChrome;
+}
+
+let fakeChrome = createChrome();
+const settings = {
+  ...DEFAULT_SETTINGS,
+  playlistId: PRIVATE_PLAYLIST_ID,
+};
+const meta = {
+  lastQuickSyncTime: NOW - 100_000,
+  lastFullSyncTime: NOW - 200_000,
+  cachedVideoCount: 2,
+  fullSyncFailureCount: 0,
+  syncedPlaylistId: PRIVATE_PLAYLIST_ID,
+  syncedPlaylistTitle: PRIVATE_VIDEO_TITLE,
+  isTruncated: false,
+};
+const cachedVideos = [{
+  id: PRIVATE_VIDEO_ID,
+  title: PRIVATE_VIDEO_TITLE,
+  thumbnailUrl: 'https://private.example/thumbnail.jpg',
+  thumbnailWidth: 320,
+  thumbnailHeight: 180,
+  percentDurationWatched: 90,
+}];
+
+function payloadOf(value: string) {
+  return JSON.parse(value);
+}
+
+function setTabResponse(response: unknown): void {
+  fakeChrome.tabs.sendMessage.mockImplementation((_id, _message, callback) => callback(response));
+}
+
+beforeEach(() => {
+  vi.useRealTimers();
+  vi.setSystemTime(NOW);
+  vi.clearAllMocks();
+  fakeChrome = createChrome();
+  vi.stubGlobal('chrome', fakeChrome);
+  vi.stubGlobal('navigator', {
+    userAgent: 'Unit Test Browser',
+    clipboard: { writeText: vi.fn(async () => undefined) },
+  });
+  vi.mocked(storage.loadSettings).mockResolvedValue(settings);
+  vi.mocked(storage.loadSyncMeta).mockResolvedValue(meta);
+  vi.mocked(storage.loadSyncLogs).mockResolvedValue([]);
+  vi.mocked(storage.loadCachedVideos).mockResolvedValue(cachedVideos);
+  vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, delegatedSessionId: PRIVATE_ACCOUNT_ID });
+  vi.mocked(storage.loadRemoteConfigState).mockResolvedValue(null);
+  vi.mocked(storage.loadSyncProgress).mockResolvedValue({
+    type: 'full', phase: 'fetching', fetched: 4, total: 20, page: 2, startedAt: NOW - 1_000,
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('diagnostics report', () => {
+  it('projects trusted sources and a schema-validated live tab snapshot without private identifiers or content', async () => {
+    setTabResponse({
+      ...pageReply,
+      url: 'https://www.youtube.com/watch?v=private',
+      targetId: 'private-target-id',
+      experiments: { unrelated_page_flag: 'private' },
+      page: { ...pageReply.page, targetId: 'private-target-id', videoIds: [PRIVATE_VIDEO_ID] },
+    });
+
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    const serialized = JSON.stringify(payload);
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.collectedAt).toBe('2026-10-23T12:00:00.000Z');
+    expect(payload.environment).toEqual({ extensionVersion: '1.2.3', userAgent: 'Unit Test Browser' });
+    expect(payload.collection).toMatchObject({ settings: 'ok', syncMeta: 'ok', logs: 'ok', cache: 'ok', session: 'ok' });
+    expect(payload.settings).toMatchObject({ source: 'custom', displayMode: 'first-row' });
+    expect(payload.settings).not.toHaveProperty('playlistId');
+    expect(payload.sync.syncMeta).toMatchObject({ matchesCurrentSource: true, cachedVideoCount: 2 });
+    expect(payload.auth).toMatchObject({ sessionState: 'authenticated', hasDelegatedSessionId: true, hasAuthCookie: true });
+    expect(payload.cacheHealth).toEqual({
+      cachedVideoCount: 1,
+      watchedVideoCount: 1,
+      innertubeContext: { entryCount: 2, oldestAgeMs: 5_000, newestAgeMs: 1_000 },
+    });
+    expect(payload.youtubeTab).toEqual({ status: 'ok', ...pageReply });
+    expect(payload.client).toEqual({ version: DEFAULT_CLIENT_VERSION, source: 'default' });
+    expect(serialized).not.toContain(PRIVATE_PLAYLIST_ID);
+    expect(serialized).not.toContain(PRIVATE_ACCOUNT_ID);
+    expect(serialized).not.toContain(PRIVATE_VIDEO_ID);
+    expect(serialized).not.toContain(PRIVATE_VIDEO_TITLE);
+    expect(serialized).not.toContain(PRIVATE_CONTEXT_KEY);
+    expect(serialized).not.toContain('private-target-id');
+    expect(serialized).not.toContain('private-cache-payload');
+    expect(serialized).not.toContain('unrelated_page_flag');
+    expect(serialized).not.toContain('https://www.youtube.com/watch');
   });
 
-  it('generates a valid JSON string with all diagnostic fields', async () => {
-    const payloadStr = await generateDiagnosticsPayload();
-    const payload = JSON.parse(payloadStr);
-
-    expect(payload.environment.extensionVersion).toBe('1.2.3');
-    expect(payload.settings.enabled).toBe(true);
-    expect(payload.sync.syncMeta.cachedVideoCount).toBe(42);
-    expect(payload.sync.syncMeta.lastQuickSyncTime).toBe(1_700_000_000_000);
-    
-    // Auth & Storage
-    expect(payload.auth.hasSessionIndex).toBe(true);
-    expect(payload.auth.hasDelegatedSessionId).toBe(false);
-    expect(payload.auth.hasAuthCookies).toBe(true);
-    expect(payload.storage.bytesInUse).toBe(1024);
-
-    // Cache Health
-    expect(payload.cacheHealth.cachedVideoCount).toBe(2);
-    expect(payload.cacheHealth.watchedVideoCount).toBe(1); // One > 80
-    expect(payload.cacheHealth.innertubeContextAgeMs).toBeTypeOf('number');
-
-    // Experiments (should filter out non-whitelisted)
-    expect(payload.experiments).toEqual({ kevlar_watch_later: true });
-
-    // Tabs
-    expect(payload.activeYouTubeTab.status).toBe('ok');
-    expect(payload.activeYouTubeTab.viewport).toBe('1920x1080');
-    expect(payload.activeYouTubeTab.pageType).toBe('watch');
-
-    // Alarms and Sync Progress
-    expect(payload.alarms).toHaveLength(1);
-    expect(payload.sync.syncProgress.phase).toBe('fetching');
-    expect(payload.remoteConfig).toBeUndefined();
-  });
-
-  it('includes remoteConfig details when present in storage', async () => {
+  it('retains only actual Innertube cache summary fields and reports trimmed remote versions', async () => {
     vi.mocked(storage.loadRemoteConfigState).mockResolvedValue({
-      config: { innertube: { clientVersion: '2.20260901.00.00' } },
-      etag: '"etag-123"',
+      config: { innertube: { clientVersion: '  2.20261001.01.00  ' } }, etag: 'private-etag',
     });
-
-    const payloadStr = await generateDiagnosticsPayload();
-    const payload = JSON.parse(payloadStr);
-
-    expect(payload.remoteConfig).toEqual({
-      clientVersion: '2.20260901.00.00',
-      etag: '"etag-123"',
-    });
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.client).toEqual({ version: '2.20261001.01.00', source: 'remote' });
+    expect(payload.cacheHealth.innertubeContext).toEqual({ entryCount: 2, oldestAgeMs: 5_000, newestAgeMs: 1_000 });
+    expect(JSON.stringify(payload.cacheHealth.innertubeContext)).not.toContain(PRIVATE_CONTEXT_KEY);
+    expect(JSON.stringify(payload.client)).not.toContain('private-etag');
   });
 
-  it('exports diagnostics by creating a downloadable blob and trigger click', async () => {
-    const showToast = vi.fn();
-    const clickSpy = vi.fn();
-    const createObjectURL = vi.fn().mockReturnValue('blob:http://localhost/123');
-    const revokeObjectURL = vi.fn();
-
-    (globalThis as any).URL = {
-      createObjectURL,
-      revokeObjectURL,
-    };
-
-    (globalThis as any).Blob = class MockBlob {
-      content: unknown;
-      options: unknown;
-      constructor(content: unknown, options: unknown) {
-        this.content = content;
-        this.options = options;
-      }
-    };
-
-    (globalThis as any).document = {
-      createElement: (tag: string) => {
-        if (tag === 'a') {
-          return {
-            href: '',
-            download: '',
-            click: clickSpy,
-          };
-        }
-        return {};
-      },
-    };
-
-    await exportDiagnostics(showToast);
-
-    expect(clickSpy).toHaveBeenCalled();
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/123');
-    expect(showToast).toHaveBeenCalledWith('Diagnostics exported');
+  it('reports empty and failed remote overrides as default and unavailable respectively', async () => {
+    vi.mocked(storage.loadRemoteConfigState).mockResolvedValue({ config: { innertube: { clientVersion: '  ' } } });
+    expect(payloadOf(await generateDiagnosticsPayload()).client).toEqual({ version: DEFAULT_CLIENT_VERSION, source: 'default' });
+    vi.mocked(storage.loadRemoteConfigState).mockRejectedValue(new Error('private remote failure'));
+    expect(payloadOf(await generateDiagnosticsPayload()).client).toEqual({ source: 'unavailable' });
   });
 
-  it('copies diagnostics to clipboard', async () => {
-    const showToast = vi.fn();
-    const writeText = vi.fn().mockResolvedValue(undefined);
-
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText,
-      },
-      configurable: true,
-      writable: true,
-    });
-
-    await copyDiagnostics(showToast);
-
-    expect(writeText).toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledWith('Diagnostics copied to clipboard');
+  it('recognizes SAPISID and both PAPISID variants even when LOGIN_INFO is absent', async () => {
+    for (const candidate of ['SAPISID', '__Secure-PAPISID', 'APISID']) {
+      fakeChrome.cookies.get.mockImplementation(async ({ name }) => name === candidate ? { value: 'cookie-secret' } : null);
+      const payload = payloadOf(await generateDiagnosticsPayload());
+      expect(payload.auth.hasAuthCookie).toBe(true);
+      expect(fakeChrome.cookies.get).toHaveBeenCalledWith({ url: 'https://www.youtube.com', name: candidate });
+    }
+    fakeChrome.cookies.get.mockImplementation(async () => null);
+    expect(payloadOf(await generateDiagnosticsPayload()).auth.hasAuthCookie).toBe(false);
   });
 
-  it('caps recentLogs at MAX_DIAGNOSTIC_LOGS (50) entries, keeping the newest', async () => {
-    const manyLogs = Array.from({ length: 80 }, (_, i) => ({
-      timestamp: String(i),
-      level: 'info' as const,
+  it('distinguishes anonymous and uninitialized sessions', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: null });
+    expect(payloadOf(await generateDiagnosticsPayload()).auth.sessionState).toBe('anonymous');
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({});
+    expect(payloadOf(await generateDiagnosticsPayload()).auth.sessionState).toBe('uninitialized');
+  });
+
+  it('keeps the rest of the report when a required storage source fails', async () => {
+    vi.mocked(storage.loadSettings).mockRejectedValue(new Error('private settings storage error'));
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.collection.settings).toBe('error');
+    expect(payload.settings).toBeNull();
+    expect(payload.cacheHealth.cachedVideoCount).toBe(1);
+    expect(payload.sync.syncMeta).toMatchObject({ cachedVideoCount: 2 });
+    expect(payload.environment.extensionVersion).toBe('1.2.3');
+    expect(JSON.stringify(payload)).not.toContain('private settings storage error');
+  });
+
+  it('keeps projection failures inside the affected source', async () => {
+    const corruptRemote = { config: { innertube: { clientVersion: 'initial' } } };
+    Object.assign(corruptRemote.config.innertube, { clientVersion: 123 });
+    vi.mocked(storage.loadRemoteConfigState).mockResolvedValue(corruptRemote);
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.collection.remoteConfig).toBe('error');
+    expect(payload.client).toEqual({ source: 'unavailable' });
+    expect(payload.cacheHealth.cachedVideoCount).toBe(1);
+    expect(payload.youtubeTab.status).toBe('ok');
+  });
+
+  it('retains page state when experiment flags cannot be collected', async () => {
+    setTabResponse({ ...pageReply, page: { ...pageReply.page, experiments: null } });
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.youtubeTab.page).toMatchObject({ status: 'ok', bridge: true, mode: 'first-row', experiments: null });
+  });
+
+  it('marks missing optional APIs unavailable rather than reporting false values', async () => {
+    const withoutOptionalApis = {
+      runtime: fakeChrome.runtime,
+      tabs: undefined,
+      storage: { local: { get: fakeChrome.storage.local.get }, session: undefined },
+      alarms: undefined,
+      cookies: undefined,
+    };
+    vi.stubGlobal('chrome', withoutOptionalApis);
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.youtubeTab.status).toBe('unavailable');
+    expect(payload.collection.storageUsage).toBe('unavailable');
+    expect(payload.collection.alarms).toBe('unavailable');
+    expect(payload.collection.authCookies).toBe('unavailable');
+    expect(payload.collection.syncProgress).toBe('unavailable');
+    expect(payload.auth.hasAuthCookie).toBeUndefined();
+  });
+
+  it('distinguishes frozen and missing YouTube tabs', async () => {
+    fakeChrome.tabs.query.mockImplementation((_query, callback) => callback([{ id: 7, frozen: true, discarded: false }]));
+    expect(payloadOf(await generateDiagnosticsPayload()).youtubeTab.status).toBe('frozen');
+    fakeChrome.tabs.query.mockImplementation((_query, callback) => callback([]));
+    expect(payloadOf(await generateDiagnosticsPayload()).youtubeTab.status).toBe('no_tab');
+  });
+
+  it('bounds a query whose callback never returns', async () => {
+    vi.useFakeTimers();
+    fakeChrome.tabs.query.mockImplementation(() => undefined);
+    const pending = generateDiagnosticsPayload();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(payloadOf(await pending).youtubeTab.status).toBe('timeout');
+  });
+
+  it('bounds a missing sendMessage reply and rejects an invalid tab reply', async () => {
+    vi.useFakeTimers();
+    fakeChrome.tabs.sendMessage.mockImplementation(() => undefined);
+    const pending = generateDiagnosticsPayload();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(payloadOf(await pending).youtubeTab.status).toBe('timeout');
+
+    setTabResponse({ pageType: 'home', viewport: '999999999999', page: { status: 'ok', experiments: {} } });
+    expect(payloadOf(await generateDiagnosticsPayload()).youtubeTab.status).toBe('invalid_response');
+  });
+
+  it('consumes a delayed runtime error after the tab timeout', async () => {
+    vi.useFakeTimers();
+    let sendCallback: ((response: unknown) => void) | undefined;
+    fakeChrome.tabs.sendMessage.mockImplementation((_id, _message, callback) => { sendCallback = callback; });
+    const pending = generateDiagnosticsPayload();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(payloadOf(await pending).youtubeTab.status).toBe('timeout');
+    const lastError = { message: 'late disconnected recipient' };
+    const readCount = fakeChrome.getLastErrorReadCount();
+    fakeChrome.setLastError(lastError);
+    sendCallback?.(undefined);
+    expect(fakeChrome.getLastErrorReadCount()).toBeGreaterThan(readCount);
+    fakeChrome.setLastError(undefined);
+  });
+
+  it('reports source deadlines while owning a later rejection', async () => {
+    vi.useFakeTimers();
+    let rejectCache: ((error: Error) => void) | undefined;
+    vi.mocked(storage.loadCachedVideos).mockReturnValue(new Promise((_, reject) => { rejectCache = reject; }));
+    const pending = generateDiagnosticsPayload();
+    await vi.advanceTimersByTimeAsync(1_500);
+    const payload = payloadOf(await pending);
+    expect(payload.collection.cache).toBe('timeout');
+    expect(payload.cacheHealth.cachedVideoCount).toBeUndefined();
+    rejectCache?.(new Error('late cache rejection'));
+    await Promise.resolve();
+  });
+
+  it('caps recent logs to the newest 50 entries', async () => {
+    const manyLogs: LogEntry[] = Array.from({ length: 80 }, (_, index) => ({
+      timestamp: `2026-10-23T12:${String(index % 60).padStart(2, '0')}:00.000Z`,
+      level: 'info',
       context: 'test',
-      message: `log entry ${i}`,
+      message: `log entry ${index}`,
     }));
     vi.mocked(storage.loadSyncLogs).mockResolvedValue(manyLogs);
-
-    const payloadStr = await generateDiagnosticsPayload();
-    const payload = JSON.parse(payloadStr);
-
+    const payload = payloadOf(await generateDiagnosticsPayload());
     expect(payload.recentLogs).toHaveLength(50);
-    // Newest entries are preserved (last 50 of 80 → indices 30–79)
     expect(payload.recentLogs[0].message).toBe('log entry 30');
     expect(payload.recentLogs[49].message).toBe('log entry 79');
+  });
+
+  it('downloads and revokes the generated object URL even when clicking throws', async () => {
+    const createObjectURL = vi.fn(() => 'blob:diagnostics');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const showToast = vi.fn();
+    await exportDiagnostics(showToast);
+    expect(click).toHaveBeenCalledOnce();
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:diagnostics');
+    expect(showToast).toHaveBeenCalledWith('Diagnostics exported');
+
+    revokeObjectURL.mockClear();
+    click.mockImplementation(() => { throw new Error('click failed'); });
+    await exportDiagnostics(showToast);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:diagnostics');
+    expect(showToast).toHaveBeenLastCalledWith('Failed to export diagnostics', true);
+  });
+
+  it('copies diagnostics and reports clipboard failures', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { userAgent: 'Unit Test Browser', clipboard: { writeText } });
+    const showToast = vi.fn();
+    await copyDiagnostics(showToast);
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(showToast).toHaveBeenCalledWith('Diagnostics copied to clipboard');
+
+    writeText.mockRejectedValue(new Error('clipboard unavailable'));
+    await copyDiagnostics(showToast);
+    expect(showToast).toHaveBeenLastCalledWith('Failed to copy diagnostics', true);
   });
 });

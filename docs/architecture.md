@@ -44,13 +44,13 @@ Handles authenticated background fetching, playlist pagination, cache reconcilia
 - **`sessionCoordinator.ts`**: Coordinates account transitions (login, switch, logout). Aborts running syncs (`cancelActiveSync`), wipes account cache, commits new session credentials atomically, and reschedules alarms.
 - **`syncRunner.ts`**: Enforces single-execution mutex (`syncInFlight`) with full-over-quick sync preemption. Verifies guard checks (`canRunSync` skips periodic quick sync if no YouTube tab was active/audible in the last hour). Manages `AbortController` per run.
 - **`sync.ts`**: Orchestrates `syncWatchLaterQuick` (fetches 20 videos, runs ID-anchored merge) and `syncWatchLaterFull` (fetches up to `maxVideos`, replaces cache atomically). Maintains MV3 keepalive heartbeat (`chrome.runtime.getPlatformInfo`).
-- **`innertubeClient.ts`**: Scans cookie candidates (`__Secure-3PAPISID`, `__Secure-1PAPISID`, `__Secure-PAPISID`, `SAPISID`, `APISID`) to generate `Authorization: SAPISIDHASH`. Configures MWEB client (selected over WEB because MWEB yields high-resolution thumbnails suitable for desktop homepage cards, despite 20-item batches) with custom headers (`Origin`, `Referer`, `X-Origin`, `X-Youtube-Bootstrap-Logged-In`) and a 30s timeout.
+- **`innertubeClient.ts`**: Uses `shared/authCookies.ts` to scan cookie candidates (`__Secure-3PAPISID`, `__Secure-1PAPISID`, `__Secure-PAPISID`, `SAPISID`, `APISID`) for `Authorization: SAPISIDHASH`; diagnostics uses the same selector and exports only availability. Configures MWEB client (selected over WEB because MWEB yields high-resolution thumbnails suitable for desktop homepage cards, despite 20-item batches) with custom headers (`Origin`, `Referer`, `X-Origin`, `X-Youtube-Bootstrap-Logged-In`) and a 30s timeout.
 - **`innertubeCache.ts`**: Implements `ICache` (`InnertubeStorageCache`), caching InnerTube context tokens in `chrome.storage.local` (`innertube_context_cache`, 24h TTL).
 - **`playlistFetcher.ts`**: Async generator (`fetchPlaylistPages`) streaming playlist pages via `client.getPlaylist()` and `playlist.getContinuation()`.
 - **`cacheReconciliation.ts`**: ID-anchored reconciliation (`mergeByIdAnchor`). Anchors on the first matching video in `oldCache`, preserves the tail without duplicates, and falls back to positional merge on full reorders.
 - **`videoMapper.ts`**: Maps `YTNodes.PlaylistVideo` and `YTNodes.LockupView` nodes into canonical `CachedVideo` models.
 - **`commands.ts`**: Dispatches WebExtension keyboard shortcuts (`Alt+Shift+W` for focus mode toggle with active tab homepage reload; `Alt+Shift+S` for manual quick sync with live toast feedback).
-- **`backgroundLogger.ts`**: Logs to console and writes warnings/errors to `chrome.storage.local` (`syncLogs`) for diagnostics.
+- **`backgroundLogger.ts`**: Logs context to console and writes warnings/errors to `chrome.storage.local` (`syncLogs`) for diagnostics. The journal retains 50 entries (context up to 100 characters, message up to 2,000), with at most 50 pending writes; storage failures stay console-only. Page logs are normalized through Valibot and limited to 20 messages per tab per 10 seconds (at most 64 tracked tab IDs). Malformed/oversized entries are rejected without creating persistent rejection logs. Legacy stored logs are normalized on read and unknown fields are omitted. Playlist mapping failures are summarized once per page; pagination truncation/cache rescue and finite horizontal-row failure reasons are persisted.
 
 ---
 
@@ -67,7 +67,7 @@ The Chrome build packages this entry as a standalone IIFE through CRXJS. Chrome 
   - `SESSION_INFO_EVENT`: Relays detected session info to background via `REPORT_SESSION`.
   - `TOAST_EVENT` / `CLOSE_TOAST_EVENT`: Relays isolated world notifications to MAIN world for native toast rendering.
   - `REMOVE_CACHED_VIDEO_EVENT`: Relays immediate video deletions from MAIN world to update `chrome.storage.local` atomically via `removeCachedVideo`.
-  - `GET_TAB_DIAGNOSTICS`: Responds to options page diagnostic queries with runtime tab state.
+  - `GET_TAB_DIAGNOSTICS`: Responds with page type, viewport, the MAIN readiness marker, grid presence, and a validated on-demand MAIN snapshot. The `YTWL_TAB_DIAGNOSTICS_REQUEST` / `YTWL_TAB_DIAGNOSTICS_RESPONSE` relay has a 200ms deadline; its result distinguishes success, timeout, malformed response and page error. The MAIN snapshot includes bridge/cache/feed state, target presence as a boolean, and only the ten experiment flags read by `utils/grid.ts`. Unreadable/invalid flags produce `experiments: null` while retaining the other page state; `{}` means a valid empty flag set. A readiness marker alone does not establish bridge delivery. Page-origin diagnostic/log event strings are bounded before parsing.
 
 ---
 
@@ -127,7 +127,7 @@ Built with **Svelte 5** runes (`$state`, `$derived`, `$effect`) using a multi-vi
   - `Help & FAQ` (`#help`, `#about`, `#faq`): User documentation (sorting rules, hover limitations, filter behavior), GitHub resources, and embedded diagnostics.
 - **Living Playlist Card (`SyncSection.svelte`)**: Auto-parses pasted URLs (`?list=...`), displays canonical names and remote titles (`syncedPlaylistTitle`), and provides direct YouTube navigation.
 - **Onboarding & Auth Banners (`StatusBanner.svelte`)**: Proactive alerts for required YouTube tab activation or missing authentication.
-- **Diagnostics (`diagnostics.ts`)**: On-demand collection of extension state, tab diagnostics (`GET_TAB_DIAGNOSTICS`), InnerTube cache age, and experiment flags exported as JSON.
+- **Diagnostics (`diagnostics.ts`)**: On-demand JSON snapshot (`schemaVersion: 1`, `collectedAt`) with independently collected sources and explicit `ok` / `error` / `timeout` / `unavailable` statuses. Each source has a 1,500ms deadline. Tab selection uses an active available YouTube tab or the first available tab; frozen/discarded tabs are not messaged, and the 500ms transport deadline includes tab discovery. Tab/MAIN relay statuses are reported separately. Explicit projections include behavior settings, cache counts, sync metadata/progress, alarms, session state, effective InnerTube client version and bounded recent logs. Settings expose source kind and cache/source agreement instead of playlist IDs/titles; tab replies omit pathname and raw target IDs. The InnerTube cache summary reads keyed records without expiration or repair and reports entry count plus oldest/newest age. Experiment flags appear only in the nested page snapshot. Free-form warning/error messages can still contain contextual information: review the report before sharing. Detailed lifecycle tracing remains DEV-only.
 
 ---
 
@@ -184,7 +184,6 @@ interface LogEntry {
   context: string;
   message: string;
   count?: number;
-  data?: unknown;
 }
 
 interface StorageSchema {

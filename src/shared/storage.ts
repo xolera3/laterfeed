@@ -12,7 +12,7 @@ import type {
   RemoteConfigState,
 } from './types';
 import * as v from 'valibot';
-import { AppSettingsSchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID } from './schemas';
+import { AppSettingsSchema, LogEntrySchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID } from './schemas';
 import { logger } from './logger';
 
 type StorageResult = Partial<StorageSchema>;
@@ -148,39 +148,51 @@ export async function resetAccountSession(session: SessionInfo): Promise<void> {
 
 export async function loadSyncLogs(): Promise<LogEntry[]> {
   const result = await get(['syncLogs']);
-  const rawLogs = result.syncLogs ?? [];
-  return (rawLogs as unknown[]).filter(
-    (log): log is LogEntry => typeof log === 'object' && log !== null && 'message' in log,
-  );
+  const rawLogs: unknown = result.syncLogs;
+  if (!Array.isArray(rawLogs)) return [];
+  return rawLogs.slice(-MAX_SYNC_LOGS).flatMap((log) => {
+    const parsed = v.safeParse(LogEntrySchema, log);
+    return parsed.success ? [parsed.output] : [];
+  }).slice(-MAX_SYNC_LOGS);
 }
 
 const MAX_SYNC_LOGS = 50;
+const MAX_PENDING_SYNC_LOG_WRITES = 50;
 let appendLogQueue: Promise<void> = Promise.resolve();
+let pendingSyncLogWrites = 0;
 
 export function appendSyncLog(entry: LogEntry): Promise<void> {
-  const next = async () => {
+  if (pendingSyncLogWrites >= MAX_PENDING_SYNC_LOG_WRITES) {
+    return Promise.reject(new Error('Sync log write queue is full'));
+  }
+  pendingSyncLogWrites += 1;
+
+  const next = async (): Promise<void> => {
     try {
       const logs = await loadSyncLogs();
       const lastLog = logs.length > 0 ? logs[logs.length - 1] : null;
+      const normalizedEntry = entry;
 
-      if (lastLog && lastLog.message === entry.message && lastLog.context === entry.context && lastLog.level === entry.level) {
-        lastLog.count = (lastLog.count || 1) + 1;
-        lastLog.timestamp = entry.timestamp;
+      if (lastLog && lastLog.message === normalizedEntry.message && lastLog.context === normalizedEntry.context && lastLog.level === normalizedEntry.level) {
+        lastLog.count = Math.min((lastLog.count || 1) + 1, 1_000_000);
+        lastLog.timestamp = normalizedEntry.timestamp;
       } else {
-        logs.push(entry);
+        logs.push(normalizedEntry);
         if (logs.length > MAX_SYNC_LOGS) {
           logs.splice(0, logs.length - MAX_SYNC_LOGS);
         }
       }
 
       await set({ syncLogs: logs });
-    } catch (error) {
-      logger.error('Failed to append sync log to storage:', error);
+    } finally {
+      pendingSyncLogWrites -= 1;
     }
   };
 
-  appendLogQueue = appendLogQueue.then(next);
-  return appendLogQueue;
+  const queued = appendLogQueue.then(next);
+  // Keep later appends usable after a failed storage write; the caller owns this rejection.
+  appendLogQueue = queued.catch(() => {});
+  return queued;
 }
 
 

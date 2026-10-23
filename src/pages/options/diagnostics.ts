@@ -1,246 +1,189 @@
-/** Diagnostics payload generation and export utilities. */
-
+/** On-demand support snapshot. Each source can fail without losing the rest. */
+import * as v from 'valibot';
 import {
-  loadSettings,
-  loadSyncLogs,
-  loadCachedVideos,
-  loadSessionInfo,
-  loadSyncMeta,
-  loadRemoteConfigState,
+  loadSettings, loadSyncLogs, loadCachedVideos, loadSessionInfo,
+  loadSyncMeta, loadRemoteConfigState, loadSyncProgress,
 } from '../../shared/storage';
+import { DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
+import { findSapisidCookie } from '../../shared/authCookies';
+import { TabDiagnosticsReplySchema, type TabDiagnosticsReply } from '../../shared/tabDiagnostics';
 import { logger } from '../../shared/logger';
-import { INNERTUBE_CONTEXT_CACHE_KEY } from '../background/innertubeCache';
-import type { AppSettings, LogEntry, SyncMeta, SyncProgress } from '../../shared/types';
+import { getInnertubeCacheSummary } from '../background/innertubeCache';
+import { DEFAULT_CLIENT_VERSION } from '../background/remoteConfig';
 
-/** Max log entries included in a diagnostics snapshot (mirrors MAX_SYNC_LOGS in storage.ts). */
+const SOURCE_TIMEOUT_MS = 1500;
+const TAB_TIMEOUT_MS = 500;
 const MAX_DIAGNOSTIC_LOGS = 50;
+type CollectionStatus = 'ok' | 'error' | 'timeout' | 'unavailable';
+type TabSnapshot = ({ status: 'ok' } & TabDiagnosticsReply)
+  | { status: 'unavailable' | 'no_tab' | 'frozen' | 'error' | 'timeout' | 'invalid_response' };
 
-/**
- * Snapshot of the active YouTube tab's runtime state, collected via
- * chrome.tabs.sendMessage('GET_TAB_DIAGNOSTICS').
- *
- * WHY not in ExtensionMessageSchema: GET_TAB_DIAGNOSTICS travels from the
- * options page to a content script via chrome.tabs.sendMessage — a separate
- * channel from chrome.runtime.sendMessage. ExtensionMessageSchema only guards
- * the background service worker's runtime message handler.
- */
-interface TabDiagnosticsPayload {
-  status: 'ok' | 'no_tabs_permission' | 'no_active_tab' | 'error' | 'timeout';
-  url?: string;
-  pageType?: string;
-  viewport?: string;
-  mainWorldReady?: boolean;
-  raceConditionMarker?: boolean;
-  hasGridRenderer?: boolean;
-  experiments?: Record<string, boolean | number | string>;
-  message?: string;
-}
-
-interface DiagnosticsData {
-  environment: {
-    extensionVersion: string;
-    userAgent: string;
-  };
-  activeYouTubeTab: TabDiagnosticsPayload;
-  storage: {
-    bytesInUse?: number;
-  };
-  auth: {
-    hasSessionIndex: boolean;
-    hasDelegatedSessionId: boolean;
-    hasAuthCookies: boolean;
-  };
-  cacheHealth: {
-    cachedVideoCount: number;
-    watchedVideoCount: number;
-    innertubeContextAgeMs?: number;
-  };
-  alarms: chrome.alarms.Alarm[];
-  sync: {
-    syncMeta: SyncMeta;
-    syncProgress: SyncProgress | null;
-  };
-  remoteConfig?: {
-    clientVersion?: string;
-    etag?: string;
-  };
-  settings: AppSettings;
-  experiments: Record<string, boolean | number | string>;
-  recentLogs: LogEntry[];
-}
-
-async function getTabDiagnostics(): Promise<TabDiagnosticsPayload> {
-  return new Promise((resolve) => {
-    if (!chrome.tabs) {
-      return resolve({ status: 'no_tabs_permission' });
-    }
-    chrome.tabs.query({ url: 'https://www.youtube.com/*' }, (tabs) => {
-      const targetTab = tabs.find((t) => t.active && !t.discarded) || tabs.find((t) => !t.discarded);
-      if (!targetTab?.id) {
-        return resolve({ status: 'no_active_tab' });
-      }
-
-      let responded = false;
-      chrome.tabs.sendMessage(targetTab.id, { type: 'GET_TAB_DIAGNOSTICS' }, (response) => {
-        if (chrome.runtime.lastError) {
-          logger.warn('Failed to get tab diagnostics:', chrome.runtime.lastError.message);
-          if (!responded) {
-            responded = true;
-            resolve({ status: 'error', message: chrome.runtime.lastError.message });
-          }
-        } else if (response && !responded) {
-          responded = true;
-          resolve({ status: 'ok', ...response } as TabDiagnosticsPayload);
+function getTabDiagnostics(): Promise<TabSnapshot> {
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = (value: TabSnapshot) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    // Includes tabs.query: a frozen or disconnected recipient must not hang export.
+    const timer = setTimeout(() => finish({ status: 'timeout' }), TAB_TIMEOUT_MS);
+    if (!chrome.tabs) return finish({ status: 'unavailable' });
+    try {
+      chrome.tabs.query({ url: 'https://www.youtube.com/*' }, tabs => {
+        if (chrome.runtime.lastError) return finish({ status: 'error' });
+        if (settled) return;
+        const available = tabs.filter(tab => !tab.discarded && !tab.frozen);
+        const target = available.find(tab => tab.active) ?? available[0];
+        if (target?.id === undefined) {
+          return finish({ status: tabs.some(tab => !tab.discarded && tab.frozen) ? 'frozen' : 'no_tab' });
+        }
+        try {
+          chrome.tabs.sendMessage(target.id, { type: 'GET_TAB_DIAGNOSTICS' }, (response: unknown) => {
+            // Consume lastError even when a late callback follows the deadline.
+            if (chrome.runtime.lastError) return finish({ status: 'error' });
+            if (settled) return;
+            const parsed = v.safeParse(TabDiagnosticsReplySchema, response);
+            finish(parsed.success ? { status: 'ok', ...parsed.output } : { status: 'invalid_response' });
+          });
+        } catch {
+          finish({ status: 'error' });
         }
       });
-
-      setTimeout(() => {
-        if (!responded) {
-          responded = true;
-          resolve({ status: 'timeout' });
-        }
-      }, 500);
-    });
+    } catch {
+      finish({ status: 'error' });
+    }
   });
 }
 
-async function getStorageUsage(): Promise<number | undefined> {
+/** Records source availability; no raw exception text is copied into the report. */
+async function collect<T>(
+  name: string,
+  read: () => T | Promise<T>,
+  statuses: Record<string, CollectionStatus>,
+): Promise<T | undefined> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (typeof chrome.storage.local.getBytesInUse === 'function') {
-      return await chrome.storage.local.getBytesInUse(null);
-    }
-  } catch (e) {
-    logger.debug('getBytesInUse unavailable:', e);
-  }
-  return undefined;
-}
-
-async function hasAuthCookies(): Promise<boolean> {
-  try {
-    if (!chrome.cookies) return false;
-    
-    const [sapisid, sapisid3p, sapisid1p, loginInfo] = await Promise.all([
-      chrome.cookies.get({ url: 'https://www.youtube.com', name: 'SAPISID' }),
-      chrome.cookies.get({ url: 'https://www.youtube.com', name: '__Secure-3PAPISID' }),
-      chrome.cookies.get({ url: 'https://www.youtube.com', name: '__Secure-1PAPISID' }),
-      chrome.cookies.get({ url: 'https://www.youtube.com', name: 'LOGIN_INFO' })
-    ]);
-    
-    return !!(sapisid || sapisid3p || sapisid1p || loginInfo);
-  } catch {
-    return false;
+    const deadline = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => { timedOut = true; resolve(undefined); }, SOURCE_TIMEOUT_MS);
+    });
+    const value = await Promise.race([Promise.resolve().then(read), deadline]);
+    statuses[name] = timedOut ? 'timeout' : value === undefined ? 'unavailable' : 'ok';
+    return value;
+  } catch (error) {
+    statuses[name] = 'error';
+    logger.debug(`Diagnostics source ${name} failed:`, error);
+    return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-/** Collects diagnostics state across settings, sync metadata, cache, sessions, and environment. */
 export async function generateDiagnosticsPayload(): Promise<string> {
-  const [
-    settings,
-    syncMeta,
-    syncLogs,
-    cachedVideos,
-    sessionInfo,
-    tabDiagnostics,
-    storageBytes,
-    alarms,
-    hasCookies,
-    syncProgressRes,
-    contextCacheRes,
-    remoteConfigState,
-  ] = await Promise.all([
-    loadSettings(),
-    loadSyncMeta(),
-    loadSyncLogs(),
-    loadCachedVideos(),
-    loadSessionInfo(),
+  const collection: Record<string, CollectionStatus> = {};
+  const [settings, meta, logs, videos, session, tab, bytes, alarms, authCookie, progress, context, remote] = await Promise.all([
+    collect('settings', loadSettings, collection),
+    collect('syncMeta', loadSyncMeta, collection),
+    collect('logs', loadSyncLogs, collection),
+    collect('cache', async () => {
+      const cached = await loadCachedVideos();
+      return { count: cached.length, watchedPercentages: cached.map(video => video.percentDurationWatched) };
+    }, collection),
+    collect('session', loadSessionInfo, collection),
     getTabDiagnostics(),
-    getStorageUsage(),
-    chrome.alarms?.getAll?.().catch(() => []) ?? Promise.resolve([]),
-    hasAuthCookies(),
-    chrome.storage.session?.get('syncProgress').catch(() => ({} as Record<string, unknown>)) ?? Promise.resolve({} as Record<string, unknown>),
-    chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY).catch(() => ({} as Record<string, unknown>)),
-    loadRemoteConfigState().catch(() => null),
+    collect('storageUsage', () => chrome.storage.local.getBytesInUse?.(null), collection),
+    collect('alarms', async () => {
+      const scheduled = await chrome.alarms?.getAll?.();
+      return scheduled?.map(alarm => ({ name: alarm.name, scheduledTime: alarm.scheduledTime, periodInMinutes: alarm.periodInMinutes }));
+    }, collection),
+    collect('authCookies', async () => chrome.cookies ? !!(await findSapisidCookie()) : undefined, collection),
+    collect('syncProgress', () => chrome.storage.session ? loadSyncProgress() : undefined, collection),
+    collect('innertubeCache', getInnertubeCacheSummary, collection),
+    collect('remoteConfig', async () => {
+      const state = await loadRemoteConfigState();
+      const override = state?.config.innertube?.clientVersion?.trim();
+      return { version: override || DEFAULT_CLIENT_VERSION, source: override ? 'remote' : 'default' };
+    }, collection),
   ]);
-
-  const manifest = chrome.runtime?.getManifest?.() ?? { version: '0.0.0' };
-  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown';
-
-  const experiments: Record<string, boolean | number | string> = {};
-  if (tabDiagnostics.status === 'ok' && tabDiagnostics.experiments) {
-    for (const [key, value] of Object.entries(tabDiagnostics.experiments)) {
-      if (key.startsWith('kevlar_') || key.startsWith('web_') || key.startsWith('rich_grid_')) {
-        if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
-          experiments[key] = value;
-        }
-      }
-    }
-  }
-
-  const contextCache = (contextCacheRes as Record<string, unknown>)[INNERTUBE_CONTEXT_CACHE_KEY] as { cachedAt?: number } | undefined;
-  let innertubeContextAgeMs: number | undefined;
-  if (contextCache && typeof contextCache.cachedAt === 'number') {
-    innertubeContextAgeMs = Date.now() - contextCache.cachedAt;
-  }
-
-  let watchedVideoCount = 0;
-  for (const video of cachedVideos) {
-    const p = video.percentDurationWatched;
-    if (p !== undefined && p >= settings.filterWatchedThreshold) {
-      watchedVideoCount++;
-    }
-  }
-
-  const diagnostics: DiagnosticsData = {
+  // Projection is deliberate: internal storage objects can gain private fields later.
+  const safeSettings = settings ? {
+    enabled: settings.enabled,
+    syncInterval: settings.syncInterval,
+    fullSyncInterval: settings.fullSyncInterval,
+    maxVideos: settings.maxVideos,
+    displayMode: settings.displayMode,
+    previousDisplayMode: settings.previousDisplayMode,
+    horizontalTopRow: settings.horizontalTopRow,
+    videoOrder: settings.videoOrder,
+    filterAds: settings.filterAds,
+    filterWatched: settings.filterWatched,
+    filterWatchedThreshold: settings.filterWatchedThreshold,
+    source: settings.playlistId === DEFAULT_PLAYLIST_ID ? 'watch-later' : 'custom',
+  } : null;
+  const safeMeta = meta ? {
+    lastQuickSyncTime: meta.lastQuickSyncTime,
+    lastFullSyncTime: meta.lastFullSyncTime,
+    cachedVideoCount: meta.cachedVideoCount,
+    fullSyncFailureCount: meta.fullSyncFailureCount,
+    isTruncated: meta.isTruncated,
+    matchesCurrentSource: settings ? meta.syncedPlaylistId === settings.playlistId : undefined,
+  } : null;
+  return JSON.stringify({
+    schemaVersion: 1,
+    collectedAt: new Date().toISOString(),
     environment: {
-      extensionVersion: manifest.version,
-      userAgent,
+      extensionVersion: chrome.runtime.getManifest().version,
+      userAgent: navigator.userAgent,
     },
-    activeYouTubeTab: tabDiagnostics,
-    storage: {
-      bytesInUse: storageBytes,
-    },
+    collection,
+    youtubeTab: tab,
+    storage: { bytesInUse: bytes },
     auth: {
-      hasSessionIndex: sessionInfo.sessionIndex !== undefined,
-      hasDelegatedSessionId: !!sessionInfo.delegatedSessionId,
-      hasAuthCookies: hasCookies,
+      sessionState: session ? session.sessionIndex === undefined ? 'uninitialized'
+        : session.sessionIndex === null ? 'anonymous' : 'authenticated' : 'unavailable',
+      hasDelegatedSessionId: session ? !!session.delegatedSessionId : undefined,
+      hasAuthCookie: authCookie,
     },
     cacheHealth: {
-      cachedVideoCount: cachedVideos.length,
-      watchedVideoCount,
-      innertubeContextAgeMs,
+      cachedVideoCount: videos?.count,
+      watchedVideoCount: videos && settings ? videos.watchedPercentages.filter(percent =>
+        percent !== undefined && percent >= settings.filterWatchedThreshold,
+      ).length : undefined,
+      innertubeContext: context,
     },
     alarms,
     sync: {
-      syncMeta,
-      syncProgress: (syncProgressRes as Record<string, SyncProgress | null>).syncProgress ?? null,
+      syncMeta: safeMeta,
+      syncProgress: progress ? {
+        type: progress.type, phase: progress.phase, fetched: progress.fetched,
+        total: progress.total, page: progress.page, startedAt: progress.startedAt,
+      } : null,
     },
-    remoteConfig: remoteConfigState
-      ? {
-          clientVersion: remoteConfigState.config.innertube?.clientVersion,
-          etag: remoteConfigState.etag,
-        }
-      : undefined,
-    settings,
-    experiments,
-    recentLogs: syncLogs.slice(-MAX_DIAGNOSTIC_LOGS),
-  };
-
-  return JSON.stringify(diagnostics, null, 2);
+    // A failed remote-config read leaves the effective override unknown.
+    client: remote ?? { source: 'unavailable' },
+    settings: safeSettings,
+    recentLogs: logs?.slice(-MAX_DIAGNOSTIC_LOGS).map(entry => ({
+      timestamp: entry.timestamp, level: entry.level, context: entry.context,
+      message: entry.message, count: entry.count,
+    })),
+  }, null, 2);
 }
 
 /** Generates diagnostics and triggers a local JSON file download. */
 export async function exportDiagnostics(showToast: (msg: string, isError?: boolean) => void): Promise<void> {
   try {
     const payload = await generateDiagnosticsPayload();
-    const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laterfeed-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-    anchor.click();
-
-    URL.revokeObjectURL(url);
+    const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
+    try {
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `laterfeed-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      anchor.click();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
     showToast('Diagnostics exported');
   } catch (error) {
     logger.error('Failed to export diagnostics:', error);
@@ -251,8 +194,7 @@ export async function exportDiagnostics(showToast: (msg: string, isError?: boole
 /** Generates diagnostics and copies JSON text to clipboard. */
 export async function copyDiagnostics(showToast: (msg: string, isError?: boolean) => void): Promise<void> {
   try {
-    const payload = await generateDiagnosticsPayload();
-    await navigator.clipboard.writeText(payload);
+    await navigator.clipboard.writeText(await generateDiagnosticsPayload());
     showToast('Diagnostics copied to clipboard');
   } catch (error) {
     logger.error('Failed to copy diagnostics:', error);

@@ -18,7 +18,7 @@ describe('backgroundLogger', () => {
 
     bgLogger.info('Sync', 'Sync started');
 
-    expect(infoSpy).toHaveBeenCalledWith('Sync started');
+    expect(infoSpy).toHaveBeenCalledWith('Sync', 'Sync started');
     expect(appendSpy).not.toHaveBeenCalled();
   });
 
@@ -28,7 +28,7 @@ describe('backgroundLogger', () => {
 
     bgLogger.debug('Commands', 'Test debug message');
 
-    expect(debugSpy).toHaveBeenCalledWith('Test debug message');
+    expect(debugSpy).toHaveBeenCalledWith('Commands', 'Test debug message');
     expect(appendSpy).not.toHaveBeenCalled();
   });
 
@@ -40,13 +40,13 @@ describe('backgroundLogger', () => {
 
     bgLogger.warn('Sync', 'Quick sync warning', testError);
 
-    expect(warnSpy).toHaveBeenCalledWith('Quick sync warning', testError);
+    expect(warnSpy).toHaveBeenCalledWith('Sync', 'Quick sync warning', testError);
     expect(appendSpy).toHaveBeenCalledTimes(1);
     expect(appendSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         level: 'warn',
         context: 'Sync',
-        message: 'Quick sync warning - Rate limited',
+        message: 'Quick sync warning - Error: Rate limited',
       }),
     );
   });
@@ -59,13 +59,13 @@ describe('backgroundLogger', () => {
 
     bgLogger.error('SyncRunner', 'Full sync failed', testError);
 
-    expect(errorSpy).toHaveBeenCalledWith('Full sync failed', testError);
+    expect(errorSpy).toHaveBeenCalledWith('SyncRunner', 'Full sync failed', testError);
     expect(appendSpy).toHaveBeenCalledTimes(1);
     expect(appendSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         level: 'error',
         context: 'SyncRunner',
-        message: 'Full sync failed - Cannot read property of undefined',
+        message: 'Full sync failed - TypeError: Cannot read property of undefined',
       }),
     );
   });
@@ -76,7 +76,7 @@ describe('backgroundLogger', () => {
 
     bgLogger.error('Network', 'Fetch failed', 'HTTP 500');
 
-    expect(errorSpy).toHaveBeenCalledWith('Fetch failed', 'HTTP 500');
+    expect(errorSpy).toHaveBeenCalledWith('Network', 'Fetch failed', 'HTTP 500');
     expect(appendSpy).toHaveBeenCalledTimes(1);
     expect(appendSpy).toHaveBeenCalledWith(
       expect.objectContaining({

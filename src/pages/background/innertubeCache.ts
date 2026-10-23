@@ -56,6 +56,25 @@ async function loadCachedContextRecords(): Promise<CachedContextRecords> {
   return {};
 }
 
+/** Read-only summary: diagnostics must not expire or repair the live cache. */
+export async function getInnertubeCacheSummary() {
+  const result = await chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY);
+  const value: unknown = result[INNERTUBE_CONTEXT_CACHE_KEY];
+  if (value === undefined) return { entryCount: 0 };
+  if (!isCachedContextRecords(value)) throw new Error('Invalid Innertube cache format');
+  const records = Object.values(value);
+  if (records.some(record => !Number.isFinite(record.cachedAt))) {
+    throw new Error('Invalid Innertube cache timestamp');
+  }
+  const now = Date.now();
+  const ages = records.map(record => now - record.cachedAt);
+  return {
+    entryCount: records.length,
+    oldestAgeMs: ages.length ? Math.max(...ages) : undefined,
+    newestAgeMs: ages.length ? Math.min(...ages) : undefined,
+  };
+}
+
 async function saveCachedContextRecords(records: CachedContextRecords): Promise<void> {
   if (Object.keys(records).length === 0) {
     await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);

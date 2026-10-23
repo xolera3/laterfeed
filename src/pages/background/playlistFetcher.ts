@@ -1,6 +1,7 @@
 import { YTNodes, type Innertube, type YT } from 'youtubei.js/web';
 import type { CachedVideo } from '../../shared/types';
 import { mapPageVideos, readNonEmptyString, textOf } from './videoMapper';
+import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
 
 export interface PlaylistPage {
@@ -145,14 +146,17 @@ export async function* fetchPlaylistPages(
   let pageNumber = 1;
   let totalProcessedVideos = 0;
   let playlist = await client.getPlaylist(playlistId);
-  logger.debug(`[fetchPlaylistPages] playlist for "${playlistId}":`, playlist);
   const playlistTitle = extractPlaylistTitle(playlist);
   const totalVideos = extractPlaylistTotalVideos(playlist);
-  logger.debug(`[fetchPlaylistPages] resolved playlist "${playlistTitle}", totalVideos: ${totalVideos ?? 'unknown'}`);
+  bgLogger.debug('Playlist', `Fetched playlist metadata; declared count ${totalVideos ?? 'unknown'}`);
 
   while (true) {
-    const { videos, rawCount } = mapPageVideos(playlist, playlistId);
+    const { videos, rawCount, failedCount } = mapPageVideos(playlist);
     totalProcessedVideos += rawCount;
+
+    if (failedCount > 0) {
+      bgLogger.warn('Playlist', `Skipped ${failedCount} playlist item${failedCount === 1 ? '' : 's'} that could not be mapped on page ${pageNumber}.`);
+    }
 
     const missingCount = totalVideos !== undefined ? totalVideos - totalProcessedVideos : 0;
     // TRUNCATION: YouTube's InnerTube API sometimes terminates pagination prematurely
@@ -162,8 +166,9 @@ export async function* fetchPlaylistPages(
     // by legitimately skipped unplayable/deleted videos.
     const isTruncated = !playlist.has_continuation && totalVideos !== undefined && missingCount >= MIN_TRUNCATION_MISSING_COUNT;
     if (isTruncated) {
-      logger.warn(
-        `[fetchPlaylistPages] Premature continuation termination detected: processed ${totalProcessedVideos} of ${totalVideos} declared videos (stopped at page ${pageNumber})`,
+      bgLogger.warn(
+        'Playlist',
+        `Playlist pagination ended early after page ${pageNumber}: received ${totalProcessedVideos} of ${totalVideos} declared items.`,
       );
     }
 

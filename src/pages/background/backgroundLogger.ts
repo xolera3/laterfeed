@@ -11,9 +11,9 @@ class BackgroundLogger {
   private logEvent(level: LogEntry['level'], context: string, message: string, error?: unknown): void {
     // 1. Log to console for developer tools
     if (error !== undefined) {
-      logger[level](message, error);
+      logger[level](context, message, error);
     } else {
-      logger[level](message);
+      logger[level](context, message);
     }
     
     // 2. warn/error go to storage for user-facing Options page
@@ -21,15 +21,18 @@ class BackgroundLogger {
       const entry = error !== undefined
         ? createLogEntry(context, level, `${message} -`, error)
         : createLogEntry(context, level, message);
-      void appendSyncLog(entry);
+      void appendSyncLog(entry).catch((appendError: unknown) => {
+        // Storage failures are reported to the console without recursively logging to storage.
+        logger.error('Failed to persist background log entry', appendError);
+      });
     }
   }
 
-  debug(_context: string, message: string, error?: unknown): void {
+  debug(context: string, message: string, error?: unknown): void {
     if (error !== undefined) {
-      logger.debug(message, error);
+      logger.debug(context, message, error);
     } else {
-      logger.debug(message);
+      logger.debug(context, message);
     }
   }
 

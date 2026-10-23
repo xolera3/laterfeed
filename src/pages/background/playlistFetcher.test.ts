@@ -6,8 +6,11 @@ import {
 } from './playlistFetcher';
 import type { Innertube, YT } from 'youtubei.js/web';
 
+const backgroundLog = vi.hoisted(() => ({ debug: vi.fn(), warn: vi.fn() }));
+vi.mock('./backgroundLogger', () => ({ bgLogger: backgroundLog }));
+
 vi.mock('./videoMapper', () => ({
-  mapPageVideos: vi.fn(() => ({ videos: [{ id: 'v1', title: 'Video 1' }], rawCount: 1 })),
+  mapPageVideos: vi.fn(() => ({ videos: [{ id: 'v1', title: 'Video 1' }], rawCount: 1, failedCount: 0 })),
   readNonEmptyString: vi.fn((s) => (typeof s === 'string' && s.trim() ? s.trim() : undefined)),
   textOf: vi.fn((t) => (typeof t === 'string' ? t.trim() : t?.text?.trim() ?? (t ? String(t) : undefined))),
 }));
@@ -126,6 +129,27 @@ describe('playlistFetcher', () => {
   });
 
   describe('fetchPlaylistPages', () => {
+    it('records one aggregate warning for mapping failures without playlist identifiers', async () => {
+      const page = {
+        has_continuation: false,
+        videos: { filterType: () => [] },
+        page: {},
+      } as unknown as YT.Playlist;
+      const { mapPageVideos } = await import('./videoMapper');
+      vi.mocked(mapPageVideos).mockReturnValueOnce({ videos: [], rawCount: 4, failedCount: 3 });
+
+      const mockClient = { getPlaylist: vi.fn().mockResolvedValue(page) } as unknown as Innertube;
+      const pages = [];
+      for await (const pageData of fetchPlaylistPages(mockClient, 'private-playlist-id')) pages.push(pageData);
+
+      expect(pages).toHaveLength(1);
+      expect(backgroundLog.warn).toHaveBeenCalledTimes(1);
+      expect(backgroundLog.warn).toHaveBeenCalledWith(
+        'Playlist', 'Skipped 3 playlist items that could not be mapped on page 1.',
+      );
+      expect(JSON.stringify(backgroundLog.warn.mock.calls)).not.toContain('private-playlist-id');
+    });
+
     it('detects premature continuation termination when totalVideos > fetched and continuation missing', async () => {
       const page1 = {
         has_continuation: false,
@@ -199,6 +223,7 @@ describe('playlistFetcher', () => {
       vi.mocked(mapPageVideos).mockReturnValueOnce({
         videos: Array.from({ length: 98 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
         rawCount: 100, // 100 total nodes returned by YouTube, 98 valid
+        failedCount: 0,
       });
 
       const mockClient = {
@@ -229,6 +254,7 @@ describe('playlistFetcher', () => {
       vi.mocked(mapPageVideos).mockReturnValueOnce({
         videos: Array.from({ length: 70 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
         rawCount: 100,
+        failedCount: 0,
       });
 
       const mockClient = {
@@ -281,6 +307,7 @@ describe('playlistFetcher', () => {
         vi.mocked(mapPageVideos).mockReturnValueOnce({
           videos: Array.from({ length: 81 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
           rawCount: 81,
+          failedCount: 0,
         });
 
         const mockClient = {
@@ -309,6 +336,7 @@ describe('playlistFetcher', () => {
         vi.mocked(mapPageVideos).mockReturnValueOnce({
           videos: Array.from({ length: 80 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
           rawCount: 80,
+          failedCount: 0,
         });
 
         const mockClient = {
@@ -337,6 +365,7 @@ describe('playlistFetcher', () => {
         vi.mocked(mapPageVideos).mockReturnValueOnce({
           videos: Array.from({ length: 79 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}` } as any)),
           rawCount: 79,
+          failedCount: 0,
         });
 
         const mockClient = {

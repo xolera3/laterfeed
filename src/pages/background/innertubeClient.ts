@@ -3,16 +3,9 @@ import type { SessionInfo } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { InnertubeStorageCache } from './innertubeCache';
 import { getEffectiveClientVersion } from './remoteConfig';
+import { findSapisidCookie } from '../../shared/authCookies';
 
 const NETWORK_TIMEOUT_MS = 30_000;
-
-const SAPISID_COOKIE_CANDIDATES = [
-  '__Secure-3PAPISID',
-  '__Secure-1PAPISID',
-  '__Secure-PAPISID',
-  'SAPISID',
-  'APISID',
-] as const;
 
 /**
  * Fetches the SAPISID cookie (or modern __Secure-* variants) needed by youtubei.js
@@ -25,15 +18,8 @@ const SAPISID_COOKIE_CANDIDATES = [
  * (2) Avoids holding all session tokens in service-worker memory.
  */
 export async function buildSapisidCookie(): Promise<string> {
-  for (const name of SAPISID_COOKIE_CANDIDATES) {
-    const cookie = await chrome.cookies.get({
-      url: 'https://www.youtube.com',
-      name,
-    });
-    if (cookie?.value) {
-      return `SAPISID=${cookie.value}`;
-    }
-  }
+  const cookie = await findSapisidCookie();
+  if (cookie) return `SAPISID=${cookie.value}`;
 
   throw new Error('Authentication missing: No SAPISID cookie found');
 }

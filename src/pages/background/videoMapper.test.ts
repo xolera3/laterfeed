@@ -445,7 +445,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    const { videos, rawCount } = mapPageVideos(playlistMock, 'WL');
+    const { videos, rawCount } = mapPageVideos(playlistMock);
     expect(videos.length).toBe(1);
     expect(videos[0].id).toBe('MGmrCV6AbAI');
     expect(rawCount).toBe(1);
@@ -460,7 +460,17 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(mapPageVideos(playlistMock, 'WL')).toEqual({ videos: [], rawCount: 1 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 1, failedCount: 1 });
+  });
+
+  it('counts unexpected per-item errors and continues mapping the page', () => {
+    const malformedNode = { is: () => { throw new Error('malformed item'); } };
+    const playlistMock = {
+      videos: { filterType: () => [malformedNode], length: 1 },
+      messages: [],
+    } as any;
+
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 1, failedCount: 1 });
   });
 
   it('mapPageVideos returns [] for genuinely empty playlist (YouTube sends empty-state message)', () => {
@@ -469,7 +479,7 @@ describe('videoMapper', () => {
       messages: [{ type: 'Message', text: 'No videos in this playlist yet' }],
     } as any;
 
-    expect(mapPageVideos(playlistMock, 'WL')).toEqual({ videos: [], rawCount: 0 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 0, failedCount: 0 });
   });
 
   it('mapPageVideos returns [] when playlist has unrecognized node types (valid 200 — e.g. Shorts, ReelItem)', () => {
@@ -482,7 +492,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(mapPageVideos(playlistMock, 'WL')).toEqual({ videos: [], rawCount: 0 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 0, failedCount: 0 });
   });
 
   it('mapPageVideos throws on schema drift when 0 total nodes and no empty-state message', () => {
@@ -491,7 +501,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(() => mapPageVideos(playlistMock, 'WL')).toThrow(/Schema drift detected/);
+    expect(() => mapPageVideos(playlistMock)).toThrow(/Schema drift detected/);
   });
 
   it('mapPageVideos throws on schema drift even when has_continuation is true but 0 total nodes', () => {
@@ -502,6 +512,6 @@ describe('videoMapper', () => {
       has_continuation: true,
     } as any;
 
-    expect(() => mapPageVideos(playlistMock, 'WL')).toThrow(/Schema drift detected/);
+    expect(() => mapPageVideos(playlistMock)).toThrow(/Schema drift detected/);
   });
 });

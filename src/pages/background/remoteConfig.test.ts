@@ -16,7 +16,7 @@ vi.mock('../../shared/storage', async (importOriginal) => {
     ...actual,
     loadRemoteConfigState: vi.fn(),
     saveRemoteConfigState: vi.fn(),
-    appendSyncLog: vi.fn(),
+    appendSyncLog: vi.fn().mockResolvedValue(undefined),
   };
 });
 
