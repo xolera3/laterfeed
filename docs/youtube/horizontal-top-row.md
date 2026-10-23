@@ -2,14 +2,15 @@
 
 The optional `horizontalTopRow` mode uses an extension-owned scroll viewport with native YouTube cards. It defaults to false and applies only to `first-row` and `first-row-and-mixed`. See [ADR 0004](../decisions.md) for the architectural decision; [research history](custom-scroll-prototype.md) preserves experiments and source evidence.
 
-When the eligible cache fits within one row, use ordinary Top Row payload injection instead: saved cards come first and native recommendations immediately fill the remaining cells. The custom viewport is selected only when the eligible count exceeds the columns resolved by the existing Top Row column strategy (ADR 0002, including its pre-render estimate). Placement is stored per feed array in a `WeakMap` so Tier 1/Tier 2 replays, cache updates and history restoration cannot add a second row or inject the same cards twice. A fresh payload can select a different placement. The controller mounts only after that payload decision; it does not independently guess another placement from DOM state.
+When the eligible cache fits within one row, use ordinary Top Row payload injection instead: saved cards come first and native recommendations immediately fill the remaining cells. The custom viewport is selected only when the eligible count exceeds the columns resolved by the existing Top Row column strategy (ADR 0002, including its pre-render estimate). Placement and the default-feed source are stored per rich-grid owner in a `WeakMap` so bootstrap/page-event replays, cache updates and history restoration cannot add a second row or inject the same cards twice. A fresh payload can select a different placement. The controller mounts only after that payload decision; it does not independently guess another placement from DOM state.
 
 ## Responsibilities and lifetime
 
 | Module | Owns |
 | --- | --- |
 | `feedModifier.ts` | Leaves the native top-row payload intact, captures native menu/palette data, and continues ordinary mixed insertion when selected. |
-| `CustomHorizontalRow.ts` | Eligibility, bounded readiness, native home ownership/visibility, chip handling and failure recovery. |
+| `CustomHorizontalRow.ts` | Eligibility, bounded readiness, native home ownership/visibility, chip UI reaction and failure recovery. |
+| `feedInterception.ts`, `FeedSessionManager.ts` | Shared capture events, chip state and per-rich-grid replay/pagination state. |
 | `HorizontalRowView.ts` | Owned DOM, virtual card window, browser input/scrolling, responsive layout and teardown. |
 | `nativeCardElement.ts`, `nativeGrid.ts`, `horizontalControls.ts` | Observed YouTube card, geometry, button and popup-action contracts. |
 | `pageBridgeData.ts` | Document settings snapshot and playlist/cache consistency. |

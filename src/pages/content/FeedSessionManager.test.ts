@@ -22,6 +22,105 @@ describe('FeedSessionManager', () => {
     expect(manager.isNativeChipActive).toBe(false);
   });
 
+  it('preserves each feed snapshot by owner identity and treats a new grid as new despite equal target ids', () => {
+    const firstGrid = {};
+    const secondGrid = {};
+    expect(manager.activateFeed(firstGrid)).toBe(true);
+    manager.resetFullFeed([createVideo('v1'), createVideo('v2')], { targetId: 'same' });
+    manager.advanceOffset(1);
+    expect(manager.activateFeed(secondGrid)).toBe(true);
+    expect(manager.fullFeedOffset).toBe(0);
+    manager.resetFullFeed([createVideo('other')], { targetId: 'same' });
+    manager.advanceOffset(1);
+    expect(manager.activateFeed(firstGrid)).toBe(false);
+    expect(manager.fullFeedOffset).toBe(1);
+    expect(manager.fullFeedVideos.map(video => video.id)).toEqual(['v1', 'v2']);
+    expect(manager.activateFeed(firstGrid)).toBe(false);
+  });
+
+  it('accepts a synthetic command only once for the feed that created it', () => {
+    const command = {};
+    const firstGrid = {};
+    manager.activateFeed(firstGrid);
+    manager.bindSyntheticCommand(command);
+    expect(manager.canHandleSyntheticCommand(command)).toBe(true);
+    manager.markSyntheticCommandHandled(command);
+    expect(manager.canHandleSyntheticCommand(command)).toBe(false);
+    manager.activateFeed({});
+    expect(manager.canHandleSyntheticCommand(command)).toBe(false);
+  });
+
+  it('restores the latest pagination, removals and chip state after switching owners', () => {
+    const firstGrid = {};
+    const secondGrid = {};
+    manager.activateFeed(firstGrid);
+    manager.resetFullFeed([createVideo('v1'), createVideo('v2'), createVideo('v3')], {
+      targetId: 'first', menuLabels: { share: 'Share' },
+    });
+    manager.advanceOffset(2);
+    manager.removeVideo('v1');
+    manager.setNativeChipActive(true);
+
+    manager.activateFeed(secondGrid);
+    manager.resetFullFeed([createVideo('other')], { targetId: 'second' });
+    manager.activateFeed(firstGrid);
+    expect(manager.targetId).toBe('first');
+    expect(manager.fullFeedVideos.map(video => video.id)).toEqual(['v2', 'v3']);
+    expect(manager.fullFeedOffset).toBe(1);
+    expect(manager.fullFeedMenuLabels).toEqual({ share: 'Share' });
+    expect(manager.isNativeChipActive).toBe(true);
+
+    manager.reset('reset-first');
+    manager.activateFeed(secondGrid);
+    manager.activateFeed(firstGrid);
+    expect(manager.targetId).toBe('reset-first');
+    expect(manager.fullFeedVideos).toEqual([]);
+    expect(manager.fullFeedOffset).toBe(0);
+    expect(manager.fullFeedMenuLabels).toBeUndefined();
+    expect(manager.isNativeChipActive).toBe(false);
+  });
+
+  it('reconciles removals made while another owner is active without double-adjusting the restored cursor', () => {
+    const firstGrid = {};
+    const secondGrid = {};
+    manager.activateFeed(firstGrid);
+    manager.resetFullFeed([
+      createVideo('rendered-removed'),
+      createVideo('rendered-kept'),
+      createVideo('pending-kept'),
+      createVideo('pending-removed'),
+    ], { targetId: 'first' });
+    manager.advanceOffset(2);
+
+    // Switching owners saves A at cursor 2. Its rendered and pending videos are
+    // then removed while B is active, so neither is in the active video array.
+    manager.activateFeed(secondGrid);
+    manager.resetFullFeed([createVideo('other')], { targetId: 'second' });
+    expect(manager.removeVideo('rendered-removed')).toBe(false);
+    expect(manager.removeVideo('pending-removed')).toBe(false);
+
+    // A later owner snapshot can contain the same ID again if it was re-added
+    // after deletion; its newer snapshot revision must keep that video.
+    manager.resetFullFeed([
+      createVideo('other'),
+      createVideo('rendered-removed'),
+    ], { targetId: 'second' });
+    manager.advanceOffset(1);
+
+    manager.activateFeed(firstGrid);
+    expect(manager.fullFeedVideos.map(video => video.id)).toEqual(['rendered-kept', 'pending-kept']);
+    expect(manager.fullFeedOffset).toBe(1);
+
+    // Saving and restoring the already-reconciled snapshot must not apply the
+    // rendered removal to its cursor a second time.
+    manager.activateFeed(secondGrid);
+    expect(manager.fullFeedVideos.map(video => video.id)).toEqual(['other', 'rendered-removed']);
+    expect(manager.fullFeedOffset).toBe(1);
+    manager.activateFeed(firstGrid);
+    expect(manager.fullFeedVideos.map(video => video.id)).toEqual(['rendered-kept', 'pending-kept']);
+    expect(manager.fullFeedOffset).toBe(1);
+  });
+
   it('resets full feed state correctly', () => {
     const videos = [createVideo('v1'), createVideo('v2')];
     manager.resetFullFeed(videos, { targetId: 'target-1' });
@@ -75,21 +174,4 @@ describe('FeedSessionManager', () => {
     });
   });
 
-  describe('restoreFullFeed', () => {
-    it('restores full feed state with custom offset and options', () => {
-      const videos = [createVideo('v1'), createVideo('v2'), createVideo('v3')];
-      manager.restoreFullFeed(videos, 2, {
-        targetId: 'target-restored',
-        themedPalette: { lightTheme: { color: '#fff' } } as any,
-        menuLabels: { share: 'Share' },
-      });
-
-      expect(manager.targetId).toBe('target-restored');
-      expect(manager.fullFeedOffset).toBe(2);
-      expect(manager.fullFeedVideos).toEqual(videos);
-      expect(manager.fullFeedThemedPalette).toEqual({ lightTheme: { color: '#fff' } });
-      expect(manager.fullFeedMenuLabels).toEqual({ share: 'Share' });
-      expect(manager.isNativeChipActive).toBe(false);
-    });
-  });
 });

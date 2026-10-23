@@ -1,4 +1,4 @@
-import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette } from '../../shared/types';
+import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
 
 export interface ResetFullFeedOptions {
   targetId?: string;
@@ -6,15 +6,13 @@ export interface ResetFullFeedOptions {
   menuLabels?: ExtractedMenuLabels;
 }
 
-export interface PatchedResponseMeta {
-  offset: number;
-  videos: CachedVideo[];
-  targetId?: string;
-  themedPalette?: NativeCopiedThemedPalette;
-  menuLabels?: ExtractedMenuLabels;
-}
-
 export class FeedSessionManager {
+  private activeFeedOwner: object | undefined;
+  private readonly feedSnapshots = new WeakMap<object, FeedSnapshot>();
+  private readonly syntheticCommands = new WeakMap<object, object>();
+  private readonly handledSyntheticCommands = new WeakSet<object>();
+  private readonly removalRevisions = new Map<string, number>();
+  private removalRevision = 0;
   public targetId: string | undefined;
   public fullFeedOffset: number = 0;
   public fullFeedVideos: CachedVideo[] = [];
@@ -31,14 +29,40 @@ export class FeedSessionManager {
    */
   public readonly patchedResponses = new WeakSet<object>();
 
-  /**
-   * Stores pagination metadata associated with patched feed arrays
-   * to allow seamless session restoration on Back/BFCache navigation.
-   */
-  public readonly patchedResponseMetadata = new WeakMap<object, PatchedResponseMeta>();
+  /** Retains default-feed data even while native grid.contents holds a topic. */
+  public readonly horizontalFeeds = new WeakMap<object, { items: YtFeedItem[]; horizontal: boolean }>();
 
-  /** Keep each native payload's top-row placement stable through replay and Back. */
-  public readonly horizontalRowChoices = new WeakMap<object, boolean>();
+  /** Saves the outgoing feed on owner changes; the active feed lives in these fields. */
+  activateFeed(owner: object): boolean {
+    if (this.activeFeedOwner === owner) return false;
+    this.saveActiveFeed();
+    const saved = this.feedSnapshots.get(owner);
+    if (saved) {
+      this.restoreSnapshot(saved);
+    } else {
+      this.reset();
+    }
+    this.activeFeedOwner = owner;
+    return !saved;
+  }
+
+  hasActiveFeed(): boolean {
+    return this.activeFeedOwner !== undefined;
+  }
+
+  bindSyntheticCommand(command: object): void {
+    if (this.activeFeedOwner) this.syntheticCommands.set(command, this.activeFeedOwner);
+  }
+
+  canHandleSyntheticCommand(command: object): boolean {
+    return this.activeFeedOwner !== undefined
+      && this.syntheticCommands.get(command) === this.activeFeedOwner
+      && !this.handledSyntheticCommands.has(command);
+  }
+
+  markSyntheticCommandHandled(command: object): void {
+    this.handledSyntheticCommands.add(command);
+  }
 
   setNativeChipActive(active: boolean) {
     this.isNativeChipActive = active;
@@ -65,19 +89,6 @@ export class FeedSessionManager {
     this.isNativeChipActive = false;
   }
 
-  restoreFullFeed(
-    videos: CachedVideo[],
-    offset: number,
-    options: ResetFullFeedOptions = {},
-  ) {
-    this.targetId = options.targetId;
-    this.fullFeedOffset = offset;
-    this.fullFeedVideos = [...videos];
-    this.fullFeedThemedPalette = options.themedPalette;
-    this.fullFeedMenuLabels = options.menuLabels;
-    this.isNativeChipActive = false;
-  }
-
   advanceOffset(nextOffset: number) {
     this.fullFeedOffset = nextOffset;
   }
@@ -88,6 +99,9 @@ export class FeedSessionManager {
    * decrements fullFeedOffset to maintain pagination alignment and prevent skipping items.
    */
   removeVideo(videoId: string): boolean {
+    // Cached owners are held weakly and cannot be enumerated. Reconcile their
+    // snapshots on restoration so a later replay cannot resurrect this removal.
+    this.removalRevisions.set(videoId, ++this.removalRevision);
     const index = this.fullFeedVideos.findIndex((v) => v.id === videoId);
     if (index === -1) return false;
     this.fullFeedVideos.splice(index, 1);
@@ -105,8 +119,43 @@ export class FeedSessionManager {
   }
 
   isActiveContinuationTarget(targetId: string | undefined): boolean {
-    if (!targetId) return true;
+    if (!targetId) return false;
     if (!this.targetId) return false;
     return targetId === this.targetId;
   }
+
+  private saveActiveFeed(): void {
+    if (!this.activeFeedOwner) return;
+    this.feedSnapshots.set(this.activeFeedOwner, {
+      targetId: this.targetId,
+      offset: this.fullFeedOffset,
+      videos: this.fullFeedVideos,
+      themedPalette: this.fullFeedThemedPalette,
+      menuLabels: this.fullFeedMenuLabels,
+      isNativeChipActive: this.isNativeChipActive,
+      removalRevision: this.removalRevision,
+    });
+  }
+
+  private restoreSnapshot(snapshot: FeedSnapshot): void {
+    this.targetId = snapshot.targetId;
+    const removedSinceSnapshot = (video: CachedVideo): boolean =>
+      (this.removalRevisions.get(video.id) ?? 0) > snapshot.removalRevision;
+    const removedBeforeCursor = snapshot.videos.slice(0, snapshot.offset).filter(removedSinceSnapshot).length;
+    this.fullFeedOffset = Math.max(0, snapshot.offset - removedBeforeCursor);
+    this.fullFeedVideos = snapshot.videos.filter(video => !removedSinceSnapshot(video));
+    this.fullFeedThemedPalette = snapshot.themedPalette;
+    this.fullFeedMenuLabels = snapshot.menuLabels;
+    this.isNativeChipActive = snapshot.isNativeChipActive;
+  }
+}
+
+interface FeedSnapshot {
+  targetId: string | undefined;
+  offset: number;
+  videos: CachedVideo[];
+  themedPalette: NativeCopiedThemedPalette | undefined;
+  menuLabels: ExtractedMenuLabels | undefined;
+  isNativeChipActive: boolean;
+  removalRevision: number;
 }

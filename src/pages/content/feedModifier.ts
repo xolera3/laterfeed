@@ -18,7 +18,7 @@ import { filterAds } from '../../adapters/youtube/adFilter';
 import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
 import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
-import { logger } from '../../shared/logger';
+import { reportFeedIssue, traceFeed } from './feedLogging';
 
 /** Number of visual card rows per page in full-feed pagination mode */
 const FULL_FEED_ROWS_PER_PAGE = 4;
@@ -27,6 +27,7 @@ export interface ModifyContext {
   bridgeData: BridgePayload | null;
   currentPage: YtPageType;
   feedSession: FeedSessionManager;
+  onNewFeed?: () => void;
   captureFirstRow?: (items: YtFeedItem[], horizontal: boolean) => void;
 }
 
@@ -67,8 +68,21 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
       return { data, modified: false };
     }
 
+    let isNewFeed = false;
+    const grid = !isContinuation ? extractRichGrid(data) : null;
+    if (grid) {
+      isNewFeed = context.feedSession.activateFeed(grid);
+      if (isNewFeed) context.onNewFeed?.();
+    }
+
+    // Publication without a bridge is deliberately native for this lifecycle.
+    // Do not adopt its target later through an unrelated continuation.
+    if (!context.bridgeData) return { data, modified: false };
+
     // Never modify feeds when a topic filter chip (e.g. Music, Gaming) is active.
     if (context.feedSession.isNativeChipActive) {
+      const captured = grid ? context.feedSession.horizontalFeeds.get(grid) : undefined;
+      if (captured) context.captureFirstRow?.(captured.items, captured.horizontal);
       return { data, modified: false };
     }
 
@@ -77,9 +91,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
       return { data, modified: false };
     }
 
-    if (!isContinuation) {
-      updateActiveFeedTarget(data, context);
-    }
+    if (!isContinuation) updateActiveFeedTarget(data, context);
 
     if (!isCacheOwnerValid(context)) {
       return { data, modified: false };
@@ -90,37 +102,18 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
         if (!isContinuation) context.captureFirstRow?.(feedItems, selectHorizontalRow(feedItems, data, context));
         return { data, modified: false };
       }
-      context.feedSession.setNativeChipActive(false);
-      const savedMeta = context.feedSession.patchedResponseMetadata.get(feedItems);
-      if (savedMeta && context.bridgeData) {
-        const restoredVideos = savedMeta.videos && savedMeta.videos.length > 0
-          ? savedMeta.videos
-          : getInjectableVideos(context.bridgeData);
-        context.feedSession.restoreFullFeed(restoredVideos, savedMeta.offset, {
-          targetId: savedMeta.targetId,
-          themedPalette: savedMeta.themedPalette,
-          menuLabels: savedMeta.menuLabels,
-        });
-      }
       return { data, modified: false };
     }
 
-    const modified = modifyFeedItems(feedItems, data, label, context, isContinuation);
+    const modified = modifyFeedItems(feedItems, data, label, context, isContinuation, isNewFeed);
 
     if (modified) {
       context.feedSession.patchedResponses.add(feedItems);
-      context.feedSession.patchedResponseMetadata.set(feedItems, {
-        offset: context.feedSession.fullFeedOffset,
-        videos: [...context.feedSession.fullFeedVideos],
-        targetId: context.feedSession.targetId,
-        themedPalette: context.feedSession.fullFeedThemedPalette,
-        menuLabels: context.feedSession.fullFeedMenuLabels,
-      });
     }
 
     return { data, modified };
   } catch (error) {
-    logger.error(`Interception error in ${label}, degrading gracefully:`, error);
+    reportFeedIssue('response-modification-failed', context, error);
     return { data, modified: false };
   }
 }
@@ -156,19 +149,28 @@ export function modifyFeedItemsFromContinuation(action: unknown, context: Modify
       context.feedSession.patchedResponses.add(feedItems);
     }
   } catch (error) {
-    logger.error('Continuation modification failed, leaving feed items as-is:', error);
+    reportFeedIssue('continuation-modification-failed', context, error);
   }
 }
 
-export function populateSyntheticFullFeedContinuation(action: unknown, context: ModifyContext): boolean {
+export function populateSyntheticFullFeedContinuation(action: unknown, context: ModifyContext, canConsume = true): boolean {
   try {
     const payload = getAppendContinuationPayload(action);
     if (!payload?.ytwlSyntheticFullFeed) return false;
 
-    if (context.feedSession.isNativeChipActive) {
+    if (!canConsume || !context.feedSession.canHandleSyntheticCommand(payload)
+      || context.feedSession.isNativeChipActive || !isActivePage(context.currentPage)) {
+      // Native append removes a sentinel even for an empty item list. An owned
+      // stale/duplicate command must not address the current grid at all.
+      // The native consumer requires matching targetId (capture: bundle 206665+).
+      delete payload.targetId;
       payload.continuationItems = [];
       return true;
     }
+    // Restore an unhandled cached owner's command if an earlier stale delivery
+    // was suppressed while another feed was active.
+    if (!payload.targetId) payload.targetId = context.feedSession.targetId;
+    context.feedSession.markSyntheticCommandHandled(payload);
 
     if (!isCacheOwnerValid(context)) {
       payload.continuationItems = [];
@@ -176,19 +178,19 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
     }
 
     if (!context.bridgeData || !isActivePage(context.currentPage)) {
-      logger.log('Full-feed continuation ended: page is no longer active. Reload the page to resume.');
+      traceFeed('Full-feed continuation ended: page is no longer active.');
       payload.continuationItems = [];
       return true;
     }
     const { settings } = context.bridgeData;
     if (!settings.enabled || !isFullFeedMode(settings.displayMode)) {
-      logger.log('Full-feed continuation ended: extension disabled or display mode changed mid-session. Reload the page to restore the full feed.');
+      traceFeed('Full-feed continuation ended: extension disabled or display mode changed.');
       payload.continuationItems = [];
       return true;
     }
 
     if (!isActiveFeedContinuationTarget(payload.targetId, context)) {
-      logger.log('Full-feed continuation ignored: belongs to a stale grid instance (page likely navigated since it was scheduled).');
+      traceFeed('Full-feed continuation ignored: stale grid target.');
       payload.continuationItems = [];
       return true;
     }
@@ -209,14 +211,14 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
     }
 
     if (context.feedSession.fullFeedOffset >= context.feedSession.fullFeedVideos.length) {
-      logger.log('Full-feed exhausted: all cached Watch Later videos shown. New syncs or setting changes won\'t appear until the page is reloaded.');
+      traceFeed('Full-feed exhausted.');
       payload.continuationItems = [];
       return true;
     }
 
     const targetId = payload.targetId ?? context.feedSession.targetId;
     if (!targetId) {
-      logger.warn('Synthetic full-feed continuation skipped: missing rich grid targetId.');
+      reportFeedIssue('full-feed-target-missing', context);
       payload.continuationItems = [];
       return true;
     }
@@ -233,12 +235,14 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
 
     payload.targetId = targetId;
     payload.continuationItems = page.items;
+    bindSyntheticContinuationCommands(page.items, context.feedSession);
     context.feedSession.advanceOffset(page.nextOffset);
     return true;
   } catch (error) {
-    logger.error('Synthetic full-feed continuation failed, degrading gracefully:', error);
+    reportFeedIssue('synthetic-continuation-failed', context, error);
     const payload = getAppendContinuationPayload(action);
     if (payload?.ytwlSyntheticFullFeed) {
+      delete payload.targetId;
       payload.continuationItems = [];
       return true;
     }
@@ -247,17 +251,18 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
 }
 
 function selectHorizontalRow(feedItems: YtFeedItem[], data: unknown, context: ModifyContext): boolean {
-  const previous = context.feedSession.horizontalRowChoices.get(feedItems);
-  if (previous !== undefined) return previous;
+  const owner = extractRichGrid(data) ?? feedItems;
+  const previous = context.feedSession.horizontalFeeds.get(owner);
+  if (previous) return previous.horizontal;
   const count = context.bridgeData ? getInjectableVideos(context.bridgeData).length : 0;
   // A cache that fits one row needs no viewport: native Top Row naturally flows
   // recommendations into the remaining cells. Use its existing column strategy.
   const horizontal = count > getColumnCount(document.documentElement.clientWidth, data, true);
-  context.feedSession.horizontalRowChoices.set(feedItems, horizontal);
+  context.feedSession.horizontalFeeds.set(owner, { items: feedItems, horizontal });
   return horizontal;
 }
 
-function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, context: ModifyContext, isContinuation: boolean): boolean {
+function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, context: ModifyContext, isContinuation: boolean, isNewFeed = false): boolean {
   if (!context.bridgeData) return false;
 
   const { settings } = context.bridgeData;
@@ -267,9 +272,9 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
 
   if (settings.filterAds) {
     try {
-      modified = applyAdFiltering(feedItems, label);
+      modified = applyAdFiltering(feedItems);
     } catch (error) {
-      logger.error(`Ad filtering failed in ${label}:`, error);
+      reportFeedIssue('ad-filter-failed', context, error);
     }
   }
 
@@ -286,32 +291,32 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
 
   if (videosToInject.length > 0) {
     try {
-      const injected = applyVideoInjection(feedItems, videosToInject, data, context, isContinuation, horizontal);
+      const injected = applyVideoInjection(feedItems, videosToInject, data, context, isContinuation, horizontal, isNewFeed);
       if (injected) {
         modified = true;
-        logger.log(`Injected Watch Later videos (${settings.displayMode}) into ${label}`);
+        traceFeed(`Injected Watch Later videos (${settings.displayMode}) into ${label}`);
       }
     } catch (error) {
       // Ad filtering above may have already spliced feedItems in place — that mutation stands
       // regardless of this failure, so `modified` must still reflect it instead of reporting false.
-      logger.error(`Video injection failed in ${label}, feed left as-is beyond any ad filtering already applied:`, error);
+      reportFeedIssue('video-injection-failed', context, error);
     }
   }
 
   return modified;
 }
 
-function applyAdFiltering(feedItems: YtFeedItem[], label: string): boolean {
+function applyAdFiltering(feedItems: YtFeedItem[]): boolean {
   const beforeCount = feedItems.length;
   const filtered = filterAds(feedItems);
   if (filtered.length === beforeCount) return false;
 
   feedItems.splice(0, feedItems.length, ...filtered);
-  logger.log(`Filtered ${beforeCount - filtered.length} ads from ${label}`);
+  traceFeed(`Filtered ${beforeCount - filtered.length} ads.`);
   return true;
 }
 
-function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], data: unknown, context: ModifyContext, isContinuation: boolean, horizontal = false): boolean {
+function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], data: unknown, context: ModifyContext, isContinuation: boolean, horizontal = false, isNewFeed = false): boolean {
   if (!context.bridgeData) return false;
   const { settings } = context.bridgeData;
   const mode = settings.displayMode;
@@ -328,11 +333,9 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
 
   switch (mode) {
     case 'full-feed': {
-      // WHY reset here, not in hookPageDataFetched: both Tier 1 and Tier 2 fire on cold
-      // load. patchedResponses ensures applyVideoInjection runs only once per feedItems
-      // array, so resetting here on !isContinuation is safe and executes exactly once
-      // per page render, avoiding the duplicate-first-page bug.
-      if (!isContinuation) {
+      // Bootstrap and the page event can share a payload. Feed activation resets a
+      // new owner even when targetId is reused; replay keeps its latest cursor.
+      if (!isContinuation && (isNewFeed || !context.feedSession.fullFeedVideos.length)) {
         const targetId = updateActiveFeedTarget(data, context);
         resetFullFeedState(context, orderedVideos, { targetId, themedPalette, menuLabels });
       } else if (context.feedSession.fullFeedVideos.length === 0 && orderedVideos.length > 0) {
@@ -345,7 +348,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       }
 
       if (!context.feedSession.targetId) {
-        logger.warn('Full-feed injection has no continuation token: missing rich grid targetId. Scrolling past this page will not load more videos.');
+        reportFeedIssue('full-feed-target-missing', context);
       }
 
       const previousOffset = context.feedSession.fullFeedOffset;
@@ -362,6 +365,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
           playlistId,
         }
       );
+      bindSyntheticContinuationCommands(feedItems, context.feedSession);
       context.feedSession.advanceOffset(nextOffset);
       return context.feedSession.fullFeedOffset !== previousOffset;
     }
@@ -374,6 +378,15 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
     default:
       return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, menuLabels, playlistId }) > 0;
+  }
+}
+
+function bindSyntheticContinuationCommands(items: YtFeedItem[], feedSession: FeedSessionManager): void {
+  for (const item of items) {
+    const endpoint = item.continuationItemRenderer?.continuationEndpoint;
+    if (!endpoint || !v.is(YtActionSchema, endpoint)) continue;
+    const payload = endpoint.appendContinuationItemsAction;
+    if (payload?.ytwlSyntheticFullFeed) feedSession.bindSyntheticCommand(payload);
   }
 }
 
@@ -434,10 +447,7 @@ export function isCacheOwnerValid(context: ModifyContext): boolean {
   const ownerDelegatedId = cacheOwnerDelegatedSessionId ?? null;
 
   if (currentSessionIndex !== ownerSessionIndex || currentDelegatedId !== ownerDelegatedId) {
-    logger.log('Feed modification blocked: bridge cache belongs to a different YouTube account.', {
-      cacheOwner: { index: cacheOwnerSessionIndex, delegated: cacheOwnerDelegatedSessionId },
-      currentSession: { index: currentSession.sessionIndex, delegated: currentSession.delegatedSessionId }
-    });
+    traceFeed('Feed modification blocked: bridge cache belongs to a different YouTube account.');
     return false;
   }
   

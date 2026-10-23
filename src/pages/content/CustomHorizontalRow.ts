@@ -2,16 +2,10 @@ import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/feedInjector';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import type { YtFeedItem } from '../../shared/types';
-import { logger } from '../../shared/logger';
+import { reportFeedIssue, traceFeed } from './feedLogging';
 import { isActivePage } from '../../shared/pageRouter';
 import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
 import { HorizontalRowView } from './HorizontalRowView';
-import * as v from 'valibot';
-
-const log = logger.withContext('CustomRow');
-const ChipActionSchema = v.object({ actionName: v.picklist([
-  'yt-chip-cloud-chip-select-action', 'yt-chip-cloud-chip-deselect-action',
-]) });
 
 /** Bounded, cancellable readiness wait; no observer remains to repair YouTube's DOM. */
 export class CustomHorizontalRow {
@@ -23,14 +17,11 @@ export class CustomHorizontalRow {
   private failed = false;
   private navigating = false;
   private options: CreateCardOptions = {};
-  private chipEvents: AbortController | null = null;
   private horizontalSelected = false;
 
   constructor(private readonly context: () => ModifyContext) {}
 
   beginFeed(): void {
-    this.chipEvents?.abort();
-    this.chipEvents = null;
     this.failed = false;
     this.options = {};
     // A refreshed payload does not invalidate a snapshot still owned by the
@@ -47,6 +38,15 @@ export class CustomHorizontalRow {
     this.horizontalSelected = horizontal;
     this.options = { themedPalette: extractThemedPalette(items), menuLabels: extractMenuLabels(items) };
     this.refresh();
+  }
+
+  /** Applies native chip state already normalized by the shared coordinator. */
+  nativeChipChanged(topic: boolean): void {
+    this.clear();
+    if (!topic) {
+      this.failed = false;
+      this.refresh();
+    }
   }
 
   navigateStart(): void {
@@ -78,15 +78,11 @@ export class CustomHorizontalRow {
     const context = this.context();
     const bridge = context.bridgeData;
     if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings) || !this.horizontalSelected) {
-      this.chipEvents?.abort();
-      this.chipEvents = null;
       this.clear();
       return;
     }
     if (this.view && (!this.view.isAttached || !this.homeBrowse())) this.clear();
     if (!isActivePage(context.currentPage)) {
-      this.chipEvents?.abort();
-      this.chipEvents = null;
       this.stopWaiting();
       this.view?.setActive(this.isHomeVisible());
       return;
@@ -101,8 +97,6 @@ export class CustomHorizontalRow {
     if (this.view) {
       const visible = this.isHomeVisible();
       this.view.setActive(visible);
-      const grid = this.view.root.parentElement;
-      if (visible && grid) this.trackChipActions(grid);
       return;
     }
     if (!isCacheOwnerValid(context)) return;
@@ -122,7 +116,6 @@ export class CustomHorizontalRow {
     }
 
     this.stopWaiting();
-    this.trackChipActions(grid);
     const ordered = [...videos];
     if (bridge.settings.videoOrder === 'shuffle') {
       for (let index = ordered.length - 1; index > 0; index--) {
@@ -168,26 +161,6 @@ export class CustomHorizontalRow {
     this.deadline = setTimeout(() => this.fail('Homepage or supported native renderer unavailable after 15 seconds'), 15_000);
   }
 
-  private trackChipActions(grid: HTMLElement): void {
-    if (this.chipEvents) return;
-    this.chipEvents = new AbortController();
-    // Native default-chip deselection restores cached contents without a new page
-    // response. Observe the named action before the grid consumes it, not its text.
-    grid.addEventListener('yt-action', (event) => {
-      if (!(event instanceof CustomEvent)) return;
-      if (!event.composedPath().some(node => node instanceof Element && node.localName === 'yt-chip-cloud-chip-renderer')) return;
-      const parsed = v.safeParse(ChipActionSchema, event.detail);
-      if (!parsed.success) return;
-      const topic = parsed.output.actionName === 'yt-chip-cloud-chip-select-action';
-      this.context().feedSession.setNativeChipActive(topic);
-      this.clear();
-      if (!topic) {
-        this.failed = false;
-        this.refresh();
-      }
-    }, { capture: true, signal: this.chipEvents.signal });
-  }
-
   private stopWaiting(): void {
     this.waiting?.disconnect();
     this.waiting = null;
@@ -196,10 +169,9 @@ export class CustomHorizontalRow {
 
   private fail(reason: unknown): void {
     this.failed = true;
-    this.chipEvents?.abort();
-    this.chipEvents = null;
     this.clear();
-    log.warn('Saved row omitted; native YouTube feed preserved.', reason);
+    reportFeedIssue('horizontal-row-unavailable', this.context());
+    traceFeed('Saved row omitted:', reason);
   }
 
   private clear(): void {

@@ -102,16 +102,12 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
 
-  it('releases chip listeners after failure instead of retaining a detached native grid', async () => {
-    const chip = document.createElement('yt-chip-cloud-chip-renderer');
-    grid.prepend(chip);
+  it('removes the row when the coordinator reports a chip selection', async () => {
     row.refresh();
     await tick();
-    document.querySelector('ytd-browse')?.remove();
-    await tick();
-    chip.dispatchEvent(new CustomEvent('yt-action', { bubbles: true,
-      detail: { actionName: 'yt-chip-cloud-chip-select-action' } }));
-    expect(context.feedSession.isNativeChipActive).toBe(false);
+    context.feedSession.setNativeChipActive(true);
+    row.nativeChipChanged(true);
+    expect(context.feedSession.isNativeChipActive).toBe(true);
     expect(fake.disposals).toHaveBeenCalledTimes(1);
   });
 
@@ -190,7 +186,7 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the same view and restores chip handling when navigation returns to the visible home', async () => {
+  it('keeps the same view when navigation returns to the visible home', async () => {
     row.refresh();
     await tick();
     const root = grid.querySelector('section');
@@ -200,9 +196,8 @@ describe('custom row lifecycle and degradation', () => {
     expect(grid.querySelector('section')).toBe(root);
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     expect(fake.disposals).not.toHaveBeenCalled();
-    const chip = document.createElement('yt-chip-cloud-chip-renderer');
-    grid.prepend(chip);
-    chip.dispatchEvent(new CustomEvent('yt-action', { bubbles: true, detail: { actionName: 'yt-chip-cloud-chip-select-action' } }));
+    context.feedSession.setNativeChipActive(true);
+    row.nativeChipChanged(true);
     expect(context.feedSession.isNativeChipActive).toBe(true);
     expect(fake.disposals).toHaveBeenCalledTimes(1);
   });
@@ -280,25 +275,18 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(2);
   });
 
-  it('handles native default-chip cache restoration without waiting for a page response', async () => {
+  it('restores the row on coordinator-reported deselection without waiting for a page response', async () => {
     row.refresh();
     await tick();
-    // Native grid can consume the action before ytd-app's action hook sees it.
-    grid.addEventListener('yt-action', event => event.stopPropagation());
-    const chip = document.createElement('yt-chip-cloud-chip-renderer');
-    grid.prepend(chip);
-    const action = (actionName: unknown) => new CustomEvent('yt-action', { detail: { actionName }, bubbles: true });
-    chip.dispatchEvent(action('yt-chip-cloud-chip-select-action'));
+    context.feedSession.setNativeChipActive(true);
+    row.nativeChipChanged(true);
     expect(context.feedSession.isNativeChipActive).toBe(true);
     expect(fake.disposals).toHaveBeenCalledTimes(1);
-    chip.dispatchEvent(action('yt-chip-cloud-chip-deselect-action'));
+    context.feedSession.setNativeChipActive(false);
+    row.nativeChipChanged(false);
     await tick();
     expect(context.feedSession.isNativeChipActive).toBe(false);
     expect(fake.mounts).toHaveBeenCalledTimes(2);
-    chip.dispatchEvent(action(42));
-    chip.dispatchEvent(action('unknown-action'));
-    grid.dispatchEvent(action('yt-chip-cloud-chip-select-action'));
-    expect(context.feedSession.isNativeChipActive).toBe(false);
   });
 
   it('does not fight YouTube removing the row; a new navigation permits a new attempt', async () => {

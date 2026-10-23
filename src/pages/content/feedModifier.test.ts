@@ -9,7 +9,7 @@ import { FeedSessionManager } from './FeedSessionManager';
 import { extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import type { BridgePayload, CachedVideo, DisplayMode, VideoOrder, YtFeedItem } from '../../shared/types';
-import { logger } from '../../shared/logger';
+import * as feedLogging from './feedLogging';
 
 import { getColumnCount } from '../../utils/grid';
 
@@ -236,9 +236,10 @@ describe('custom first row leaves native rendering intact', () => {
   });
 
   it('does not prepare custom cards while a native chip is active', () => {
-    sessionManager.setNativeChipActive(true);
     const captureFirstRow = vi.fn();
     const data = makeInitialData(makeNativeItems(3));
+    sessionManager.activateFeed(data.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.richGridRenderer);
+    sessionManager.setNativeChipActive(true);
     const before = structuredClone(data);
     modifyResponseData(data, 'chip', {
       bridgeData: makeBridgeData('first-row', 8), currentPage: 'home',
@@ -271,7 +272,6 @@ describe('populateSyntheticFullFeedContinuation', () => {
     const action = {
       appendContinuationItemsAction: getAppendEndpoint(initialContinuation).appendContinuationItemsAction,
     };
-
     const handled = populateSyntheticFullFeedContinuation(action, context);
 
     expect(handled).toBe(true);
@@ -310,6 +310,7 @@ describe('populateSyntheticFullFeedContinuation', () => {
         ytwlSyntheticFullFeed: true,
       },
     };
+    sessionManager.bindSyntheticCommand(action.appendContinuationItemsAction);
 
     const handled = populateSyntheticFullFeedContinuation(action, context);
     expect(handled).toBe(true);
@@ -440,7 +441,7 @@ describe('full-feed-shuffle chip/tab reload', () => {
 
 describe('Privacy by Design (Error Logging)', () => {
   it('does NOT log the raw YouTube payload when an error occurs during feed modification', () => {
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
     
     // We pass a valid payload so it passes schema validation and reaches the modification logic.
     // However, we pass `null` for bridgeData (which is typed as non-null), 
@@ -476,21 +477,19 @@ describe('Privacy by Design (Error Logging)', () => {
       currentPage: 'home'
     } as any;
 
-    // This throws a TypeError internally and catches it, logging the error but NOT malformedData
+    // The failure is reported with bounded metadata, not the page-derived payload.
     const result = modifyResponseData(malformedData, 'ytInitialData', context);
 
-    expect(result).toEqual({ data: malformedData, modified: false }); // Fails gracefully, returns original
-    expect(errorSpy).toHaveBeenCalled();
-    
-    // Ensure the payload is not passed to logger.error
-    const loggedArgs = errorSpy.mock.calls[0];
-    expect(loggedArgs).toHaveLength(2);
-    expect(loggedArgs[0]).toMatch(/Interception error/);
-    expect(loggedArgs[1]).toBeInstanceOf(Error);
-    expect((loggedArgs[1] as Error).message).toMatch(/Cannot read properties of null|Cannot read property/);
-    expect(loggedArgs).not.toContain(malformedData);
+    expect(result).toEqual({ data: malformedData, modified: false });
+    expect(issueSpy).toHaveBeenCalledOnce();
+    const [code, reportedContext, actualError] = issueSpy.mock.calls[0];
+    expect(code).toBe('response-modification-failed');
+    expect(reportedContext).toBe(context);
+    expect(actualError).toBeInstanceOf(TypeError);
+    expect((actualError as TypeError).message).toMatch(/Cannot read properties of null|Cannot read property/);
+    expect(issueSpy.mock.calls.flat()).not.toContain(malformedData);
 
-    errorSpy.mockRestore();
+    issueSpy.mockRestore();
   });
 });
 
@@ -555,7 +554,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
   });
 
   it('modifyFeedItemsFromContinuation degrades gracefully and does not throw on unexpected errors', () => {
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
 
     const context = {
       get bridgeData(): any {
@@ -581,12 +580,21 @@ describe('Tier 3 Continuation Security & Resilience', () => {
     };
 
     expect(() => modifyFeedItemsFromContinuation(appendAction, context)).not.toThrow();
-    expect(errorSpy).toHaveBeenCalled();
-    errorSpy.mockRestore();
+    expect(issueSpy).toHaveBeenCalledOnce();
+    const [code, reportedContext, actualError] = issueSpy.mock.calls[0];
+    expect(code).toBe('continuation-modification-failed');
+    expect(reportedContext).toBe(context);
+    expect(actualError).toBeInstanceOf(Error);
+    expect((actualError as Error).message).toBe('Unexpected settings explosion');
+    expect(issueSpy.mock.calls.flat()).not.toContain(scrollItems);
+    issueSpy.mockRestore();
   });
 
   it('populateSyntheticFullFeedContinuation degrades gracefully without throwing on error', () => {
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
+    sessionManager.activateFeed({});
+    sessionManager.resetFullFeed([makeVideo('already-rendered'), makeVideo('pending')], { targetId: 'rich-grid-target' });
+    sessionManager.advanceOffset(1);
 
     const context = {
       get bridgeData(): any {
@@ -608,6 +616,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
         ytwlSyntheticFullFeed: true,
       },
     };
+    sessionManager.bindSyntheticCommand(action.appendContinuationItemsAction);
 
     let result = false;
     expect(() => {
@@ -616,8 +625,18 @@ describe('Tier 3 Continuation Security & Resilience', () => {
 
     expect(result).toBe(true);
     expect(action.appendContinuationItemsAction.continuationItems).toEqual([]);
-    expect(errorSpy).toHaveBeenCalled();
-    errorSpy.mockRestore();
+    expect(action.appendContinuationItemsAction.targetId).toBeUndefined();
+    expect(sessionManager.fullFeedOffset).toBe(1);
+    const nativeWouldRemoveSentinel = action.appendContinuationItemsAction.targetId === sessionManager.targetId;
+    expect(nativeWouldRemoveSentinel).toBe(false);
+    expect(issueSpy).toHaveBeenCalledOnce();
+    const [code, reportedContext, actualError] = issueSpy.mock.calls[0];
+    expect(code).toBe('synthetic-continuation-failed');
+    expect(reportedContext).toBe(context);
+    expect(actualError).toBeInstanceOf(Error);
+    expect((actualError as Error).message).toBe('Boom in synthetic settings');
+    expect(issueSpy.mock.calls.flat()).not.toContain(action.appendContinuationItemsAction);
+    issueSpy.mockRestore();
   });
 
   it('restores full-feed session on cache hit (Back navigation) and avoids duplicate videos when continuing scroll', () => {
@@ -634,7 +653,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
     expect(sessionManager.fullFeedOffset).toBe(4);
 
     // Step 2: User navigates away to another page with a different grid target
-    sessionManager.updateTargetIfChanged('different-channel-grid');
+    sessionManager.activateFeed({});
     expect(sessionManager.fullFeedVideos).toHaveLength(0);
     expect(sessionManager.fullFeedOffset).toBe(0);
 
@@ -654,6 +673,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
         ytwlSyntheticFullFeed: true,
       },
     };
+    sessionManager.bindSyntheticCommand(appendAction.appendContinuationItemsAction);
 
     const continuationHandled = populateSyntheticFullFeedContinuation(appendAction, context);
     expect(continuationHandled).toBe(true);
@@ -682,7 +702,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
     expect(sessionManager.fullFeedOffset).toBe(4);
 
     // Step 2: Navigate away
-    sessionManager.updateTargetIfChanged('other-grid');
+    sessionManager.activateFeed({});
     expect(sessionManager.fullFeedVideos).toHaveLength(0);
 
     // Step 3: Back navigation

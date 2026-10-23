@@ -8,75 +8,26 @@ Technical architecture, data flows, storage schemas, and Kevlar injection mechan
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as User
-    participant Main as MAIN World Content Script<br/>(mainWorld.iife.ts)
-    participant Isolated as Isolated Content Script<br/>(content/content.ts)
-    participant BG as Background Service Worker<br/>(background/*.ts)
-    participant LocalStorage as chrome.storage.local
-    participant SessionStorage as chrome.storage.session
-    participant YT as YouTube Page / InnerTube API
-
-    %% Background cache flow
-    loop Periodic Alarms (Quick: ~30m, Full: ~24h)
-        BG->>BG: canRunSync(): Check enabled, session, and tab engagement
-        BG->>YT: Fetch playlist via youtubei.js (MWEB, SAPISIDHASH, cookies)
-        YT-->>BG: Stream playlist pages (fetchPlaylistPages)
-        BG->>SessionStorage: Update live syncProgress
-        BG->>BG: Map nodes (PlaylistVideo & LockupView) to CachedVideo[]
-        BG->>BG: Reconcile via mergeByIdAnchor (Quick) or replace (Full)
-        BG->>LocalStorage: Commit cachedVideos & syncMeta atomically
+    participant BG as Background sync
+    participant Storage as chrome.storage
+    participant Isolated as Isolated content script
+    participant Main as MAIN capture listeners
+    participant YT as YouTube navigation/action consumers
+    BG->>Storage: Store normalized playlist snapshot
+    Isolated->>Storage: Read settings/cache/session
+    Isolated->>Main: Validated bridge snapshot
+    Note over Main: document_start: capture listeners + advisory ytInitialData
+    YT->>Main: yt-page-data-fetched, original pageData reference
+    alt Bridge ready and supported Home
+        Main->>Main: Activate rich-grid owner; restore replay or modify new feed
+    else Bridge not ready
+        Main->>Main: Leave this publication native; no asynchronous gate
     end
-
-    %% Cold Load Injection
-    User->>YT: Open youtube.com
-    Note over Main: Injected at document_start
-    Main->>Main: Hook window.ytInitialData (Tier 1 — advisory)
-    Main->>Main: Hook ytd-app.onYtPageDataFetched (Tier 2 — authoritative gate)
-    Main->>Main: Hook ytd-app.onYtActionBoundListener_ (Tier 3 — continuations)
-    Main->>Isolated: Emit YTWL_MAIN_READY (dataset & CustomEvent)
-    
-    Isolated->>LocalStorage: Read cachedVideos, settings, sessionInfo, syncMeta
-    LocalStorage-->>Isolated: Return storage snapshot
-    Isolated->>Isolated: Derive CacheStatus
-    Isolated->>Main: Send YTWL_BRIDGE_DATA via window.postMessage
-
-    Note over Main: YouTube fires onYtPageDataFetched
-    alt bridgeData already present (Fast Path)
-        Main->>Main: Mutate detail.pageData.response in-place
-        Main->>YT: Call original onYtPageDataFetched
-    else bridgeData pending (Cold-Load Deferral Gate)
-        Note over Main: Defer original method call up to 100ms
-        Main->>Main: Bridge data arrives (typically 5–30ms)
-        Main->>Main: Mutate detail.pageData.response in-place
-        Main->>YT: Call original onYtPageDataFetched with patched data
-    end
-    YT->>YT: Native Polymer engine renders modified feed
-
-    %% Infinite Scroll
-    Note over YT: User scrolls down
-    YT->>Main: yt-append-continuation-items-action
-    alt Full Feed Mode (Synthetic Continuation)
-        Main->>Main: populateSyntheticFullFeedContinuation(): Fill next local WL page
-        Main->>YT: Native rich-grid handler appends items
-    else Mixed / First Row & Mixed Mode
-        Main->>Main: modifyFeedItemsFromContinuation(): Inject mixed cards in-place
-        Main->>YT: Native rich-grid handler appends modified payload
-    end
-
-    %% Topic Filter Chips & SPA Navigation
-    Note over YT: User clicks topic chip (Music, Gaming)
-    YT->>Main: yt-reload-continuation-items-command
-    Main->>Main: FeedSessionManager.setNativeChipActive(true) (shield native category feed)
-
-    Note over YT: User navigates back to Home / "All"
-    YT->>Main: yt-navigate-finish & onYtPageDataFetched
-    alt isCacheHit === true (Back navigation)
-        Main->>Main: Retain previous native chip state
-    else isCacheHit === false (Fresh navigation / "All" tab)
-        Main->>Main: FeedSessionManager.setNativeChipActive(false)
-        Main->>Main: Modify homepage response in-place
-    end
+    Main-->>YT: Same event continues with original payload
+    YT->>Main: yt-action append/reload/chip
+    Main->>Main: Validate envelope, target and owner; update state/payload
+    Main-->>YT: Native consumer appends/renders
+    Note over Main,YT: All may restore cachedContents without a page response
 ```
 
 ---
@@ -125,18 +76,14 @@ The Chrome build packages this entry as a standalone IIFE through CRXJS. Chrome 
 Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloads in-place before rendering:
 
 - **Page Routing (`pageRouter.ts`)**: Activates only on homepage (`/`). Non-home routes bypass modification entirely.
-- **Three-Tier Interception Pipeline**:
-  1. **Tier 1 (`window.ytInitialData`)**: Getter/setter hook via `Object.defineProperty`. Early advisory patch on cold load.
-  2. **Tier 2 (`ytd-app.onYtPageDataFetched`)**: Authoritative gate for cold load and SPA navigation.
-     - *Cold-Load Deferral Gate*: If `bridgeData` is pending on an active page, defers the original method call up to 100 ms (`deferUntilBridgeData()`). Resolves immediately once bridge data arrives.
-     - *Filter Chip Lifecycle*: Inspects `cacheMetadata.isCacheHit`. Back navigation preserves active topic chip mode; fresh navigations reset `isNativeChipActive = false`.
-  3. **Tier 3 (`ytd-app.onYtActionBoundListener_`)**: Action bus hook.
-     - *Topic Chip Click (`yt-reload-continuation-items-command`)*: Sets `isNativeChipActive = true`, shielding category feeds from modification.
-     - *Infinite Scroll (`yt-append-continuation-items-action`)*: Injects synthetic continuation pages (Full Feed) or mutates continuation items in-place (Mixed).
-     - *Watch Later Removal (`yt-open-popup-action`)*: Intercepts Undo toast notifications across all YouTube pages, extracts the removed video's ID, immediately purges in-memory arrays (`bridgeData.videos`, `FeedSessionManager.fullFeedVideos` with offset adjustment), and relays `YTWL_REMOVE_CACHED_VIDEO` to `content.ts` for atomic deletion from `chrome.storage.local`.
-- **Feed State Management (`FeedSessionManager.ts`)**: Tracks grid `targetId`, `fullFeedOffset`, `fullFeedVideos`, `isNativeChipActive`, and `patchedResponses` (`WeakSet`).
-- **Custom-row navigation lifecycle**: Navigation starts cancel pending mounting work while preserving the outgoing mounted row. A hidden cached home retains the same row/cards, measured height and horizontal offset; resize/render/probe work pauses while hidden and resumes on unhide. Returning via history or cancelling navigation reuses the owned view and restores chip handling, independently of cache metadata flags. Native replacement/removal of the grid, contents or home invalidates that view. Navigation-finish events may precede the native page visibility update, so disposal/resumption follows actual DOM ownership and visibility.
-- **Short top-row caches**: Before rendering an opted-in top-row payload, compare the eligible cache count with the existing Top Row column resolution. A cache fitting one row uses ordinary payload injection, so recommendations fill the remaining cells. Larger caches select the custom viewport. `FeedSessionManager.horizontalRowChoices` retains that choice per native feed array through replay/history, and the controller waits for this selection before mounting. A fresh payload reevaluates placement; DOM nodes are never transferred between layouts.
+- **Named Kevlar capture (`feedInterception.ts`)**: Window capture listeners for `yt-page-data-fetched` and `yt-action` run before native consumers, without app-method overrides, cancellation or replay. Valibot validates envelopes; opaque payload leaves retain original references. The MAIN script resolves route context for each event.
+- **Advisory bootstrap**: `ytInitialData` getter/setter may patch before publication. Once a page event has been consumed, a late bridge does not mutate that old bootstrap payload. If bridge data is unavailable at publication, native rendering continues synchronously; there is no cold-load Promise deferral or automatic repair/reload.
+- **Page sessions (`FeedSessionManager.ts`)**: `feedModifier` activates the owner once for both bootstrap and page events, notifying the row lifecycle before capturing presentation data. WeakMap snapshots keyed by native `richGridRenderer` object identity preserve the latest video order/cursor, target and topic state when switching away; the active state lives in the manager's fields. A new owner resets state even when targetId is reused. Replay restores known state without relying on `cacheMetadata.isCacheHit`; a WeakSet prevents duplicate array injection. Document-local removal revisions filter deletions made after a cached snapshot and adjust its cursor on restore; newer snapshots can retain a re-added video.
+- **Continuation**: Mixed insertion mutates native continuationItems. Full Feed fills owned synthetic append commands from its local snapshot, binds successor commands to the active feed owner, and rejects stale/duplicate commands. Interception explicitly passes whether the publication allows continuation consumption, keeping route context unchanged. Suppressed synthetic commands lose their target ID so the native consumer cannot remove the current sentinel. Missing/foreign target IDs do not authorize native-feed mutation. A target ID alone is not a unique page-generation identifier.
+- **Chips**: The shared capture listener validates select/deselect names and a chip-renderer origin inside Home. It owns topic state for every mode; a reload command alone is not classified as a topic selection. `CustomHorizontalRow.nativeChipChanged` performs UI cleanup/restoration, including All's local cachedContents restore, without a second chip listener.
+- **Removal relay**: A validated `yt-open-popup-action` for the configured playlist updates MAIN cache/session state and emits `YTWL_REMOVE_CACHED_VIDEO` for the existing privileged storage boundary.
+- **Custom-row navigation lifecycle**: Outgoing mounted rows remain with cached native Home. Hidden work pauses; native ownership/visibility controls disposal/resumption. A cached topic replay recaptures the saved default-feed presentation so All can restore the row. Native owner replacement ends its view lifetime.
+- **Short top-row caches**: The existing Top Row column strategy selects native insertion for a one-row cache and the custom viewport for larger caches. The choice and default-feed source are retained per rich-grid owner, including topic/replay transitions. No DOM nodes are transferred between layouts.
 - **Feed Injection Modes (`feedInjector.ts` & `feedModifier.ts`)**:
   - `first-row`: Inserts a regular first row by default. Opt-in `horizontalTopRow` instead mounts `CustomHorizontalRow` immediately before the home grid's managed `#contents`, using fresh native cards and browser scrolling. The same toggle in `first-row-and-mixed` replaces only top-row injection; mixing continues below. `CustomHorizontalRow` owns eligibility/lifecycle, `HorizontalRowView` owns the bounded viewport, and YouTube adapters isolate observed card/geometry/control contracts. At most three pages plus a focused card are mounted. Saved-card height is measured and retained until geometry changes; one native reference supplies responsive width/gap/columns. Missing geometry is never replaced with guessed dimensions. Native arrow UI and a one-shot popup close action preserve card interactions; readiness is bounded and failure omits the row without DOM repair. This scoped exception to payload-only rendering is accepted in ADR 0004. See the [support contract and acceptance criteria](youtube/horizontal-top-row.md); previous shelf experiments and the removed timing probe remain in Git history.
   - `mixed`: Inserts cards at regular intervals (`splice(i, 0, card)`).
@@ -144,13 +91,13 @@ Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloa
   - `full-feed`: Clears feed (`splice(0)`), fills with local page (`columns * 4`), and appends synthetic continuation sentinel. Finite mode ends when cached videos are exhausted.
   - `filterAds`: Filters promotional renderers (`AD_CONTENT_KEYS`) and logs warnings for unrecognized ad-like keys.
 - **Event Debugger (`window.__ytDebug`)**: Dev-only runtime controller (tree-shaken from production builds) for inspecting YouTube action bus events (`enable`, `disable`, `configure`, `status`).
+- **Feed logging (`feedLogging.ts`)**: Fixed warn/error issue codes report the first occurrence per code per document to the namespaced console and existing `LOG_EVENT` → isolated script → `APPEND_LOG` diagnostics path. Persisted messages contain whitelisted route/mode, bridge/topic/target-presence flags, cursor and exception class, never feed payloads, target/account/video IDs or exception text. The finite vocabulary currently allows at most 15 reports per document, including an on-demand experiment-diagnostics failure. Routine feed traces/raw exception details and `feedLifecycleDiagnostics.ts` are DEV-only; release bundle inspection verifies their exclusion. The existing storage journal retains at most 50 entries. This is local best-effort reporting, not network telemetry or guaranteed delivery before the isolated listener is ready; it does not redefine logging for the rest of the extension.
 
-#### 2.3.1 Note: Kevlar & Wiz Runtime Coexistence
+#### 2.3.1 Kevlar and component migration
 
-> YouTube currently operates in a hybrid state where the legacy **Polymer (Kevlar)** outer shell (`<ytd-app>`) hosts modern **Wiz (Components on Web / CoW)** view models (such as `<yt-lockup-view-model>`). The extension's three-tier interception pipeline hooks into this outer Polymer lifecycle (`onYtPageDataFetched`, `onYtActionBoundListener_`), while its injected video cards already output native Wiz `lockupViewModel` structures.
-> 
-> For an empirical analysis of the YouTube runtime, transport mechanics, and serialization protocols, see [`docs/youtube/runtime-transport-and-wiz-migration.md`](./youtube/runtime-transport-and-wiz-migration.md).
+Named Kevlar page/action contracts are the accepted integration boundary (ADR 0005). Interception does not call Polymer lifecycle/data methods or minified dispatchers. The observed renderer remains hybrid: rich-grid/rich-item wrappers host a lockup view-model component. This source evidence does not by itself establish Wiz ownership of that component. The independent horizontal card adapter still uses the explicit Polymer data contract accepted in ADR 0004; a usable Wiz mounting alternative has not been established.
 
+See [the source and runtime investigation](youtube/home-feed-lifecycle-2026-10-23.md) for callback binding, cache expiry, event ordering and the status of Wiz alternatives.
 ---
 
 ### 2.4 YouTube Adapters Layer (`src/adapters/youtube/`)

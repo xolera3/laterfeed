@@ -272,8 +272,6 @@ function listenForTabMessages(): void {
           pageType: resolvePageType(window.location.pathname),
           viewport: `${window.innerWidth}x${window.innerHeight}`,
           mainWorldReady: document.documentElement.dataset.ytwlMainReady === 'true',
-          // Indicates if the cold-load deferral gate was triggered (bridgeData arrived after onYtPageDataFetched)
-          deferralActive: document.documentElement.dataset.ytwlDeferActive === 'true',
           hasGridRenderer: !!document.querySelector('ytd-rich-grid-renderer'),
           experiments,
         };

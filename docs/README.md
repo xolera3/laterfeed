@@ -10,7 +10,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 
 | Document | Description |
 | --- | --- |
-| [`architecture.md`](./architecture.md) | Technical architecture, 3-tier interception flow, background sync engine, storage schemas, and sequence diagrams. |
+| [`architecture.md`](./architecture.md) | Technical architecture, synchronous Kevlar capture, background sync engine, storage schemas, and sequence diagrams. |
 | [`youtube/horizontal-top-row.md`](./youtube/horizontal-top-row.md) | Optional horizontal top row: ownership, verified YouTube contracts, performance/recovery criteria, acceptance checks and limits. |
 
 ---
@@ -32,5 +32,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | [`../AGENTS.md`](../AGENTS.md) | Agent scope, trust boundaries, error ownership and local verification workflow. |
 | [`event-debugger.md`](./event-debugger.md) | Usage guide for `eventDebugger.ts`, DevTools console commands (`window.__ytDebug`), and YouTube DOM event monitoring. |
 | [`experiment-debugger.md`](./experiment-debugger.md) | Usage guide for `experimentDebugger.ts`, DevTools console commands (`window.__ytExperiments`), presets (Canary/Wiz, Classic), and YouTube feature flag simulation. |
+| [`youtube/home-feed-lifecycle-2026-10-23.md`](./youtube/home-feed-lifecycle-2026-10-23.md#maintenance-entry-point) | Start here for Home feed maintenance: code map, invariants, validation limits; source/runtime research follows. |
+| [`youtube/home-feed-production-readiness-2026-10-23.md`](./youtube/home-feed-production-readiness-2026-10-23.md) | Production review of the lifecycle change: fixed blockers, bounded persistent feed logging, final checks, release artifacts and browser-validation limits. |
 | [`youtube/horizontal-row-prototype.md`](./youtube/horizontal-row-prototype.md) | Historical native-shelf experiments and timing research, preserved in Git. |
 | [`youtube/custom-scroll-prototype.md`](./youtube/custom-scroll-prototype.md) | Custom-container research history: source evidence, experiments, browser observations and preserved checkpoints. |

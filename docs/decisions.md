@@ -9,7 +9,7 @@ ADR 0004 adds a scoped horizontal-row exception to ADR 0001; payload interceptio
 ## [0001] In-Place Kevlar Payload Interception over DOM Manipulation
 
 **Date:** 2026-07-28
-**Status:** Accepted
+**Status:** Accepted; interception entry points superseded by ADR 0005
 
 ### Context
 Traditional browser extensions that customize YouTube feeds rely on reactive DOM manipulation: waiting for Polymer web components to mount (`ytd-rich-item-renderer`), scanning the DOM with `MutationObserver`, hiding or removing recommendation cards, and inserting custom HTML elements. This approach causes severe Flash of Unwanted Content (FOUC), layout jitter, breakage when YouTube updates its web components or shadow DOM encapsulation, and high CPU overhead on continuous scrolling.
@@ -47,7 +47,7 @@ We adopt a **Two-Tier Strategy** with strict failure boundaries:
 ## [0003] Cold-Start Race Elimination via `onYtPageDataFetched` Deferral
 
 **Date:** 2026-09-01
-**Status:** Accepted
+**Status:** Superseded by ADR 0005; retained as historical rationale
 
 ### Context
 The extension's isolated content script reads `chrome.storage.local` asynchronously (5–30 ms IPC latency). On cold load, YouTube's scripts can fire `onYtPageDataFetched` before bridge data arrives. The previous approach used a reactive `MutationObserver` (`recoveryObserver.ts`) that detected unpatched feed cards in the DOM and triggered `yt-navigate-reload`, causing FOUC (Flash of Unwanted Content) and double network requests to the InnerTube API. Additionally, if Tier 1 (`ytInitialData` interception) failed due to another extension setting the property non-configurable, the recovery observer was never armed, leaving the feed permanently unpatched with no fallback.
@@ -88,3 +88,28 @@ Native horizontal-list/shelf experiments did not provide the required normal car
 ### Consequences
 
 The mode provides normal native cards with our own horizontal interaction and a small live component window. Independent native mounting and named DOM/data/action contracts remain unversioned dependencies requiring browser checks. RTL is unsupported, Firefox compatibility is unverified, and the deferred inline-ad preview overlap remains tracked. Native-shelf alternatives are retained in Git, not as runtime fallback branches. The [support contract and acceptance criteria](youtube/horizontal-top-row.md) define maintenance and verification requirements.
+
+---
+
+## [0005] Synchronous Named Kevlar Capture and Per-Feed Replay State
+
+**Date:** 2026-10-23
+**Status:** Accepted and implemented; earlier Chrome Full Feed capture/append/SPA validation recorded, final production browser regression outstanding
+
+### Context
+
+Current YouTube registers bound page/action callbacks before replacing their host properties can intercept them. Runtime capture sees page/reload events while the old wrappers are never entered. History can replay the same modified array or publish a new array after expiration, including into the same DOM grid. Observed responses do not supply the cacheMetadata.isCacheHit used by the previous lifecycle code. All can restore cachedContents locally, as already supported by the horizontal-row fix.
+
+### Decision
+
+Use window capture listeners for named `yt-page-data-fetched` and `yt-action`, preserving the original payload references and allowing normal native propagation. Validate page-derived envelopes at entry. Do not call Polymer lifecycle methods, replace app callbacks, invoke minified dispatchers or replay events.
+
+Track current pagination/order/topic state by the native richGridRenderer object in a WeakMap. Replaying that owner restores its latest state; a new owner starts a new session even if its targetId is equal. Retain array dedupe, bind owned synthetic continuations to their feed owner and reject stale/repeated delivery. Observe chip select/deselect centrally for all modes and leave horizontal UI reaction to CustomHorizontalRow.
+
+Keep ytInitialData as advisory bootstrap only. Missing bridge data at synchronous publication leaves that generation native; late bridge delivery does not mutate already-consumed bootstrap data. There is no asynchronous page deferral or automatic reload/repair. This explicitly replaces ADR 0003's gate.
+
+### Consequences
+
+The accepted boundary is the named Kevlar contract. Native consumers/renderers remain owned by YouTube, with the explicit independent horizontal-card mounting exception in ADR 0004. No usable Wiz replacement for page/continuation ingress has been established; generic Wiz renderer-dispatch helpers do not establish an equivalent operation. Future alternatives exposed only through minified entrypoints are ineligible under the user's integration policy.
+
+Cold-load injection is best-effort if the bridge is late. Synthetic command reference preservation and native event ordering require browser validation; mocked tests do not establish native compatibility. See [diagnostic evidence and proposal](youtube/home-feed-lifecycle-2026-10-23.md).
