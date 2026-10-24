@@ -16,15 +16,16 @@ describe('horizontal top-row setting', () => {
   it('saves the toggle and retains it when switching between both top-row modes', async () => {
     render(DisplayModeSection);
     expect(screen.getByText(/Reload YouTube/)).toBeInTheDocument();
-    const toggle = screen.getByRole('checkbox', { name: 'Horizontal Top Row' });
+    const toggle = screen.getByRole('checkbox', { name: 'Scrollable Top Row' });
+    expect(screen.getByText('Browse more saved videos without leaving the top row.')).toBeInTheDocument();
     expect(toggle).not.toBeChecked();
     await fireEvent.click(toggle);
     expect(store.settings.horizontalTopRow).toBe(true);
     expect(store.save).toHaveBeenCalledTimes(1);
     await fireEvent.click(screen.getByRole('radio', { name: /Top Row & Mixed/ }));
-    expect(screen.getByRole('checkbox', { name: 'Horizontal Top Row' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Scrollable Top Row' })).toBeChecked();
     await fireEvent.click(screen.getByRole('radio', { name: /^Mixed/ }));
-    expect(screen.queryByRole('checkbox', { name: 'Horizontal Top Row' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Scrollable Top Row' })).not.toBeInTheDocument();
     expect(store.settings.horizontalTopRow).toBe(true);
   });
 });

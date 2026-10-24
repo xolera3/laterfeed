@@ -65,8 +65,8 @@
   {#if selectedMode === 'first-row' || selectedMode === 'first-row-and-mixed'}
     <div class="setting-item shuffle-option-row">
       <div class="setting-info">
-        <label for="horizontal-top-row">Horizontal Top Row</label>
-        <span class="description">Scroll your saved videos in the top row</span>
+        <label for="horizontal-top-row">Scrollable Top Row</label>
+        <span class="description">Browse more saved videos without leaving the top row.</span>
       </div>
       <div class="setting-control">
         <label class="switch">
