@@ -272,4 +272,18 @@
         justify-self: end;
     }
 }
+
+@media (max-width: 600px) and (max-height: 640px) {
+    .display-mode-grid {
+        gap: 6px;
+    }
+
+    .mode-card {
+        padding-block: 8px;
+    }
+
+    .shuffle-option-row {
+        margin-top: 4px;
+    }
+}
 </style>

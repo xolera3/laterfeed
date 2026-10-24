@@ -239,4 +239,10 @@ h1 {
         font-weight: 600;
     }
 }
+
+@media (max-width: 600px) and (max-height: 640px) {
+    .app-header {
+        padding-bottom: 8px;
+    }
+}
 </style>

@@ -101,3 +101,23 @@
         font-size: var(--text-xs);
     }
 }
+
+/* Keep the regular compact layout on taller viewports (e.g. 666px at 90% zoom).
+   Short viewports trade vertical spacing for room without shrinking controls or text. */
+@media (max-width: 600px) and (max-height: 640px) {
+    body {
+        padding-block: 10px;
+    }
+
+    .settings-container {
+        gap: 10px;
+    }
+
+    .settings-group {
+        gap: 8px;
+    }
+
+    .section-intro {
+        margin-bottom: 0;
+    }
+}
