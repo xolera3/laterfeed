@@ -122,6 +122,7 @@ Translates internal extension models into native YouTube Kevlar/Wiz structures:
 
 Built with **Svelte 5** runes (`$state`, `$derived`, `$effect`) using a multi-view hash-routed architecture:
 
+- **Popup scale prototype**: The shared entry point identifies action-popup windows with `chrome.extension.getViews({ type: 'popup' })` and marks the root with `is-popup`. Where CSS `zoom` is supported, the popup body uses `zoom: 0.9` and the root is 342px wide (380px × 0.9), reproducing the original popup's proportions at 90% browser zoom as its new 100% baseline. Options tabs retain their existing layout, and browsers without CSS `zoom` retain the original popup sizing. Browser zoom still applies on top of this baseline.
 - **Views**:
   - `Settings`: Main configuration view with interactive SVG display mode cards, watched filter slider, living playlist card, sync status bar, and advanced timing settings.
   - `Help & FAQ` (`#help`, `#about`, `#faq`): User documentation (sorting rules, hover limitations, filter behavior), GitHub resources, and embedded diagnostics.

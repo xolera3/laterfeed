@@ -101,3 +101,17 @@
         font-size: var(--text-xs);
     }
 }
+
+/* Prototype: reproduce the original popup at 90% page zoom as its new 100% size.
+   Keep the root at the rendered width so popup auto-sizing leaves no empty strip.
+   Older browsers without CSS zoom retain the original compact layout. */
+@supports (zoom: 0.9) {
+    html.is-popup {
+        width: 342px;
+        max-width: 342px;
+    }
+
+    html.is-popup body {
+        zoom: 0.9;
+    }
+}
