@@ -22,6 +22,7 @@ describe('settings before account discovery', () => {
     expect(screen.getByRole('heading', { name: 'Synchronization' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Advanced Settings' })).toBeVisible();
     expect(screen.getByRole('group', { name: 'Account settings' })).toBeDisabled();
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
     expect(screen.getAllByRole('radio')[0]).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit playlist' })).toBeDisabled();
@@ -50,6 +51,8 @@ describe('settings before account discovery', () => {
     currentStore.activeAccountId = 'profile||';
     await tick();
     expect(screen.getByRole('group', { name: 'Account settings' })).toBeEnabled();
+    expect(screen.getByText('On', { exact: true })).toBeVisible();
+    expect(screen.queryByText(/Settings and the On \/ Off switch apply/)).not.toBeInTheDocument();
     expect(screen.getAllByRole('radio')[0]).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Edit playlist' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Quick Sync' })).toBeEnabled();

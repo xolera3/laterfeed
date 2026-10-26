@@ -50,7 +50,9 @@
   </div>
   <div class="header-actions">
     <div class="header-switch-badge" id="master-switch-badge" class:active-master={store.canEdit && store.settings.enabled}>
-      <span class="master-switch-label" id="master-switch-label">{store.canEdit ? store.settings.enabled ? 'On' : 'Off' : '—'}</span>
+      {#if store.canEdit}
+        <span class="master-switch-label" id="master-switch-label">{store.settings.enabled ? 'On' : 'Off'}</span>
+      {/if}
       <label class="switch master-switch" title="Enable for this account">
         <input type="checkbox" id="enable-extension" aria-label="Enable for this account" disabled={!store.canEdit} checked={store.canEdit && store.settings.enabled} onchange={handleMasterSwitchChange}>
         <span class="slider master-slider"></span>
@@ -155,8 +157,12 @@ h1 {
     background-color: var(--card-hover-bg);
     border: 1px solid var(--border-color);
     border-radius: 18px;
-    padding: 3px 4px 3px 10px;
+    padding: 3px 4px;
     transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.header-switch-badge:has(.master-switch-label) {
+    padding-left: 10px;
 }
 
 .master-switch-label {
@@ -226,7 +232,7 @@ h1 {
 }
 
 :global(:where(html.is-compact)) .header-switch-badge {
-    padding: 3px 5px 3px 10px;
+    padding: 3px 5px;
     gap: 6px;
     flex-shrink: 0;
 }
