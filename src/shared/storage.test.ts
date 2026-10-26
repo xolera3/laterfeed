@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   loadSettings,
+  loadAccountSettings,
+  loadAccountSnapshot,
+  accountSettingsKey,
   saveSettings,
   loadCachedVideos,
   saveCachedVideos,
@@ -128,6 +131,137 @@ describe('loadSettings / saveSettings', () => {
     expect(v.parse(AppSettingsSchema, { playlistId: '' }).playlistId).toBe('WL');
     expect(v.parse(AppSettingsSchema, { playlistId: '   ' }).playlistId).toBe('WL');
     expect(v.parse(AppSettingsSchema, { playlistId: '  PLcustom  ' }).playlistId).toBe('PLcustom');
+  });
+});
+
+describe('per-account settings', () => {
+  const accountA = { sessionIndex: 0, dataSyncId: 'account-a||', accountName: 'Personal' };
+  const accountB = { sessionIndex: 1, dataSyncId: 'account-b||', accountName: 'Work' };
+
+  it('keeps a disabled profile and its playlist separate when switching away and back', async () => {
+    await resetAccountSession(accountA);
+    const custom = { ...DEFAULT_SETTINGS, enabled: false, playlistId: 'PL_PRIVATE', displayMode: 'mixed' as const };
+    await saveSettings(custom, accountA.dataSyncId);
+    await resetAccountSession(accountB);
+    expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(await loadSettings(accountA.dataSyncId)).toEqual(custom);
+    await resetAccountSession(accountA);
+    expect(await loadSettings()).toEqual(custom);
+    const profiles = (await loadAccountSettings()).profiles;
+    expect(profiles[accountSettingsKey(accountA.dataSyncId)].name).toBe('Personal');
+    expect(profiles[accountSettingsKey(accountB.dataSyncId)].name).toBe('Work');
+  });
+
+  it('preserves legacy preferences through anonymous and unresolved reports until the first profile', async () => {
+    store.settings = { ...DEFAULT_SETTINGS, playlistId: 'PL_LEGACY', enabled: false };
+    await resetAccountSession({ sessionIndex: null });
+    expect((await loadSettings()).enabled).toBe(false);
+    await resetAccountSession({ sessionIndex: 0 });
+    expect((await loadAccountSettings()).profiles).toEqual({});
+    await resetAccountSession(accountA);
+    expect((await loadSettings()).playlistId).toBe('PL_LEGACY');
+    expect((await loadAccountSettings()).unclaimedSettings).toBeUndefined();
+    await resetAccountSession(accountB);
+    expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('does not replace active preferences when another profile is edited', async () => {
+    await resetAccountSession(accountA);
+    await saveSettings({ ...DEFAULT_SETTINGS, enabled: false }, accountB.dataSyncId);
+    expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect((await loadSettings(accountB.dataSyncId)).enabled).toBe(false);
+  });
+
+  it('preserves preferences on logout and leaves unresolved profile settings disabled', async () => {
+    await resetAccountSession(accountA);
+    await saveSettings({ ...DEFAULT_SETTINGS, videoOrder: 'shuffle' }, accountA.dataSyncId);
+    await resetAccountSession({ sessionIndex: null });
+    expect((await loadSettings()).enabled).toBe(false);
+    expect((await loadSettings(accountA.dataSyncId)).videoOrder).toBe('shuffle');
+    expect((await loadSettings(null)).enabled).toBe(false);
+  });
+
+  it('rebinds the same profile to a new selector in one write without clearing its cache', async () => {
+    await resetAccountSession(accountA);
+    const videos = [{ id: 'v1', title: 'Video', thumbnailUrl: 'https://img/1' }];
+    await saveSyncResult(videos, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 });
+    vi.mocked(chrome.storage.local.set).mockClear();
+    vi.mocked(chrome.storage.local.remove).mockClear();
+    await resetAccountSession({ ...accountA, sessionIndex: 3 }, { preserveCache: true });
+    expect((await loadSessionInfo()).sessionIndex).toBe(3);
+    expect(await loadCachedVideos()).toEqual(videos);
+    expect((await loadSyncMeta()).lastQuickSyncTime).toBe(10);
+    expect(chrome.storage.local.set).toHaveBeenCalledTimes(1);
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
+  });
+
+  it('reads old session fields only until a canonical session record exists', async () => {
+    store.sessionIndex = 2;
+    store.delegatedSessionId = 'old-brand';
+    expect(await loadSessionInfo()).toEqual({ sessionIndex: 2, delegatedSessionId: 'old-brand' });
+    await resetAccountSession({ sessionIndex: null });
+    expect((await loadSessionInfo()).sessionIndex).toBeNull();
+    expect((await loadSessionInfo()).delegatedSessionId).toBeUndefined();
+  });
+
+  it.each([
+    { sessionIndex: null, dataSyncId: accountA.dataSyncId },
+    { sessionIndex: 0 },
+    accountB,
+  ])('does not preserve a cache across logout, missing identity or another profile: %o', async (session) => {
+    await resetAccountSession(accountA);
+    await saveSyncResult([{ id: 'v1', title: 'Video', thumbnailUrl: 'https://img/1' }], {
+      cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10,
+    });
+    await resetAccountSession(session, { preserveCache: true });
+    expect(await loadCachedVideos()).toEqual([]);
+    expect((await loadSyncMeta()).lastQuickSyncTime).toBeUndefined();
+  });
+
+  it('rejects unsupported storage versions and invalid persisted account settings', async () => {
+    store.accountSettings = { version: 2, profiles: {} };
+    await expect(loadAccountSettings()).rejects.toThrow();
+    store.accountSettings = { version: 1, profiles: { 'yt:a': { settings: { enabled: 'yes' } } } };
+    await expect(loadAccountSettings()).rejects.toThrow();
+    store.accountSettings = { version: 1, profiles: { unprefixed: { settings: DEFAULT_SETTINGS } } };
+    await expect(loadAccountSettings()).rejects.toThrow();
+    // Prototype names cannot be generated by the prefixed key helper.
+    expect(accountSettingsKey('__proto__')).toBe('yt:__proto__');
+    store.accountSettings = { version: 1, profiles: {} };
+    expect(await loadSettings('missing||')).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('rejects an invalid profile report before changing storage', async () => {
+    await resetAccountSession(accountA);
+    vi.mocked(chrome.storage.local.set).mockClear();
+    await expect(resetAccountSession({ sessionIndex: 1, dataSyncId: ' ' })).rejects.toThrow();
+    await expect(resetAccountSession({ sessionIndex: 1, dataSyncId: 'x'.repeat(257) })).rejects.toThrow();
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+    expect((await loadSessionInfo()).dataSyncId).toBe(accountA.dataSyncId);
+  });
+
+  it('keeps the cache and its owner together when storage changes before a read settles', async () => {
+    await resetAccountSession(accountA);
+    await saveSettings({ ...DEFAULT_SETTINGS, videoOrder: 'shuffle' }, accountA.dataSyncId);
+    const videosA = [{ id: 'a', title: 'Video A', thumbnailUrl: 'https://img/a' }];
+    await saveSyncResult(videosA, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 });
+    const captured = await chrome.storage.local.get([
+      'settings', 'accountSettings', 'sessionInfo', 'sessionIndex', 'delegatedSessionId', 'syncMeta', 'cachedVideos',
+    ]);
+    await resetAccountSession(accountB);
+    await saveSyncResult([{ id: 'b', title: 'Video B', thumbnailUrl: 'https://img/b' }], {
+      cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 20,
+    });
+    vi.mocked(chrome.storage.local.get).mockImplementationOnce(async () => captured);
+    const snapshot = await loadAccountSnapshot(accountA.dataSyncId);
+    expect(snapshot.sessionInfo.dataSyncId).toBe(accountA.dataSyncId);
+    expect(snapshot.settings.videoOrder).toBe('shuffle');
+    expect(snapshot.videos).toEqual(videosA);
+    expect(snapshot.syncMeta.lastQuickSyncTime).toBe(10);
+    const current = await loadAccountSnapshot(accountA.dataSyncId);
+    expect(current.sessionInfo.dataSyncId).toBe(accountB.dataSyncId);
+    expect(current.settings.videoOrder).toBe('shuffle');
+    expect(current.videos[0].id).toBe('b');
   });
 });
 

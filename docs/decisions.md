@@ -4,6 +4,7 @@ This log records major architectural decisions (ADRs) and their rationale.
 
 ADR 0004 adds a scoped horizontal-row exception to ADR 0001; payload interception remains the default for other modes.
 
+
 ---
 
 ## [0001] In-Place Kevlar Payload Interception over DOM Manipulation
@@ -113,3 +114,18 @@ Keep ytInitialData as advisory bootstrap only. Missing bridge data at synchronou
 The accepted boundary is the named Kevlar contract. Native consumers/renderers remain owned by YouTube, with the explicit independent horizontal-card mounting exception in ADR 0004. No usable Wiz replacement for page/continuation ingress has been established; generic Wiz renderer-dispatch helpers do not establish an equivalent operation. Future alternatives exposed only through minified entrypoints are ineligible under the user's integration policy.
 
 Cold-load injection is best-effort if the bridge is late. Synthetic command reference preservation and native event ordering require browser validation; mocked tests do not establish native compatibility. See [diagnostic evidence and proposal](youtube/home-feed-lifecycle-2026-10-23.md).
+
+---
+
+## [0006] Profile Settings by Full YouTube Datasync Identity
+
+**Date:** 2026-10-26
+**Status:** Implemented; live YouTube account/delegation browser validation outstanding
+
+Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. YouTube's captured client uses the full datasync value to partition persistent local data; the same ordinary profile retains its value across captures 48 days apart. See [identity evidence and limits](youtube/account-identity-2026-10-26.md).
+
+Migrate old global preferences to the first identified profile only; new profiles use standard enabled defaults. Keep one video cache and one active scheduling projection in this iteration. Switching profiles clears that cache, while reindexing the same authenticated profile preserves it. This gives independent enablement/configuration without adding multi-cache retention or background sync for inactive profiles.
+
+Serialize transitions, preference writes, removals and sync startup in background. Network work remains cancellable outside that queue. Bind popup/shortcut actions to explicit document identity; unresolved identity preserves native rendering, and stale operations cannot target a different profile. Preserve the existing reload boundary for feed-setting changes.
+
+The full delegated value includes both delegated profile and authorizing user. Sharing settings for the same brand channel through different managers is outside this scope; locally captured brand and logout/reindex scenarios remain browser acceptance work. Storage/version behavior is documented in [storage migrations](storage-migrations.md).

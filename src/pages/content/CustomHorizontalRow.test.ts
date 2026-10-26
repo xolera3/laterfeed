@@ -342,3 +342,14 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(2);
   });
 });
+
+
+it('disposes an already mounted row when its account owner no longer matches', async () => {
+  row.refresh();
+  await tick();
+  expect(fake.mounts).toHaveBeenCalledTimes(1);
+  bridge.cacheOwnerSessionIndex = 1;
+  row.refresh();
+  await tick();
+  expect(fake.disposals).toHaveBeenCalledTimes(1);
+});

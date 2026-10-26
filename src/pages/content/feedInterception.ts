@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import { isActivePage } from '../../shared/pageRouter';
 import { reportFeedIssue } from './feedLogging';
-import { modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation, type ModifyContext } from './feedModifier';
+import { isCacheOwnerValid, modifyResponseData, modifyFeedItemsFromContinuation, populateSyntheticFullFeedContinuation, type ModifyContext } from './feedModifier';
 
 // Opaque leaves keep the original response/command references for native consumers.
 const PageEnvelope = v.object({ pageData: v.object({ response: v.unknown() }) });
@@ -75,7 +75,7 @@ export function installFeedInterception(options: InterceptionOptions): () => voi
       const context = options.context();
       if (actionName === 'yt-open-popup-action') {
         const removal = v.safeParse(RemovalCommand, command);
-        if (removal.success && removal.output.openPopupAction.popup.notificationActionRenderer.actionButton.buttonRenderer.command.playlistEditEndpoint.playlistId === context.bridgeData?.settings.playlistId) {
+        if (isCacheOwnerValid(context) && removal.success && removal.output.openPopupAction.popup.notificationActionRenderer.actionButton.buttonRenderer.command.playlistEditEndpoint.playlistId === context.bridgeData?.settings.playlistId) {
           const id = removal.output.openPopupAction.popup.notificationActionRenderer.actionButton.buttonRenderer.command.playlistEditEndpoint.actions[0]?.addedVideoId;
           if (id) options.videoRemoved(id);
         }

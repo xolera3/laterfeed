@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, type AppSettings, type BridgePayload, type SessionInfo } from '../../shared/types';
+import * as storage from '../../shared/storage';
+
+const boundary = vi.hoisted(() => ({
+  events: new Map<string, (payload: unknown) => void | Promise<void>>(),
+  dispatch: vi.fn<(payload: BridgePayload) => void>(),
+  emit: vi.fn(),
+  messages: vi.fn<(message: Record<string, unknown>) => Promise<unknown>>(),
+}));
+vi.mock('../../shared/bridge', async importOriginal => ({
+  ...await importOriginal<typeof import('../../shared/bridge')>(),
+  on: (name: string, callback: (payload: unknown) => void | Promise<void>) => {
+    boundary.events.set(name, callback);
+    return () => boundary.events.delete(name);
+  },
+  dispatchDataViaPostMessage: boundary.dispatch,
+  emit: boundary.emit,
+}));
+vi.mock('../../shared/storage', () => ({
+  loadAccountSnapshot: vi.fn(),
+}));
+
+let settings: Map<string, AppSettings>;
+let tabMessage: (message: { type: string }, sender: unknown, reply: (value: unknown) => void) => boolean;
+
+beforeEach(async () => {
+  vi.resetModules();
+  vi.clearAllMocks();
+  boundary.events.clear();
+  settings = new Map([['profile-a||', { ...DEFAULT_SETTINGS, displayMode: 'mixed' }],
+    ['profile-b||', { ...DEFAULT_SETTINGS, enabled: false }]]);
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  document.documentElement.dataset.ytwlMainReady = 'true';
+  vi.mocked(storage.loadAccountSnapshot).mockImplementation(async id => ({
+    settings: id ? settings.get(id) ?? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, enabled: false },
+    sessionInfo: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+    syncMeta: { syncedPlaylistId: 'WL', cachedVideoCount: 1, lastQuickSyncTime: 1000 },
+    videos: [{ id: 'saved-a', title: 'Saved A', thumbnailUrl: 'https://example.com/a.jpg' }],
+  }));
+  boundary.messages.mockResolvedValue({ status: 'unchanged' });
+  vi.stubGlobal('chrome', {
+    storage: { onChanged: { addListener: vi.fn() } },
+    runtime: {
+      sendMessage: boundary.messages,
+      onMessage: { addListener: (listener: typeof tabMessage) => { tabMessage = listener; } },
+    },
+  });
+  await import('./content');
+  await vi.waitFor(() => expect(boundary.dispatch).toHaveBeenCalled());
+});
+afterEach(() => vi.unstubAllGlobals());
+
+async function report(session: SessionInfo): Promise<void> {
+  await boundary.events.get('YTWL_SESSION_READY')?.(session);
+}
+
+function latestBridge(): BridgePayload {
+  const result = boundary.dispatch.mock.calls.at(-1)?.[0];
+  if (!result) throw new Error('Expected a bridge delivery');
+  return result;
+}
+
+describe('profile-bound isolated content bridge', () => {
+  it('starts native until page identity is available, then loads that profile explicitly', async () => {
+    expect(latestBridge().settings.enabled).toBe(false);
+    expect(latestBridge().videos).toEqual([]);
+    await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+    expect(storage.loadAccountSnapshot).toHaveBeenLastCalledWith('profile-a||');
+    expect(latestBridge()).toMatchObject({ settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||', settings: { displayMode: 'mixed' } });
+    expect(latestBridge().videos.map(video => video.id)).toEqual(['saved-a']);
+  });
+
+  it('does not pair another profile cache with this tab settings or sync a disabled profile', async () => {
+    boundary.messages.mockClear();
+    boundary.messages.mockResolvedValue({ status: 'transitioned' });
+    await report({ sessionIndex: 0, dataSyncId: 'profile-b||' });
+    expect(latestBridge()).toMatchObject({ settingsAccountId: 'profile-b||', settings: { enabled: false } });
+    expect(latestBridge().videos).toEqual([]);
+    expect(boundary.messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'OPPORTUNISTIC_SYNC' }));
+    expect(boundary.emit).not.toHaveBeenCalledWith('YTWL_TOAST_COMMAND', expect.anything());
+  });
+
+  it('marks a newly selected playlist pending instead of reporting it as a synced empty playlist', async () => {
+    settings.set('profile-a||', { ...DEFAULT_SETTINGS, playlistId: 'PLnew' });
+    await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+    expect(latestBridge().videos).toEqual([]);
+    expect(latestBridge().cacheStatus).toBe('pending-sync');
+  });
+
+  it('lets hidden tabs resolve their own settings without replacing the active background account', async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    boundary.messages.mockClear();
+    await report({ sessionIndex: 1, dataSyncId: 'profile-b||' });
+    expect(latestBridge().settingsAccountId).toBe('profile-b||');
+    expect(boundary.messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'REPORT_SESSION' }));
+  });
+
+  it('returns the tab identity rather than the current global cache owner', async () => {
+    await report({ sessionIndex: 1, dataSyncId: 'profile-b||' });
+    const reply = vi.fn();
+    tabMessage({ type: 'GET_ACCOUNT_SESSION' }, {}, reply);
+    expect(reply).toHaveBeenCalledWith({ sessionIndex: 1, dataSyncId: 'profile-b||' });
+  });
+
+  it('forwards removals with the owning profile and playlist, rejecting foreign events', async () => {
+    await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+    boundary.messages.mockClear();
+    const remove = boundary.events.get('YTWL_REMOVE_CACHED_VIDEO');
+    await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-b||', playlistId: 'WL' });
+    expect(boundary.messages).not.toHaveBeenCalled();
+    await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
+    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
+  });
+
+  it('ignores a delayed report completion after the tab has selected another profile', async () => {
+    let complete: (value: unknown) => void = () => {};
+    boundary.messages.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const first = report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+    await vi.waitFor(() => expect(boundary.messages).toHaveBeenCalledWith({
+      type: 'REPORT_SESSION', payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+    }));
+    // Existing preferences/cache reach MAIN while the worker's transition is pending.
+    expect(latestBridge().settingsAccountId).toBe('profile-a||');
+    expect(latestBridge().videos).toHaveLength(1);
+    await report({ sessionIndex: 1, dataSyncId: 'profile-b||' });
+    complete({ status: 'transitioned' });
+    await first;
+    expect(latestBridge().settingsAccountId).toBe('profile-b||');
+    expect(boundary.emit).not.toHaveBeenCalledWith('YTWL_TOAST_COMMAND', expect.anything());
+  });
+});

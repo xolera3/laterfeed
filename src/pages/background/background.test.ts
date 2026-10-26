@@ -25,6 +25,7 @@ vi.mock('./alarms', () => ({
 }));
 
 vi.mock('./syncRunner', () => ({
+  cancelActiveSync: vi.fn(() => Promise.resolve()),
   runSingleSync: vi.fn(() =>
     Promise.resolve({
       ok: true,
@@ -41,6 +42,8 @@ vi.mock('./remoteConfig', () => ({
 
 vi.mock('../../shared/storage', () => ({
   appendSyncLog: vi.fn(() => Promise.resolve()),
+  loadSessionInfo: vi.fn(() => Promise.resolve({ sessionIndex: 0, dataSyncId: 'account-a||' })),
+  removeCachedVideo: vi.fn(() => Promise.resolve(true)),
   loadLastOpportunisticAttemptTime: vi.fn(() => Promise.resolve(null)),
   loadSettings: vi.fn(() =>
     Promise.resolve({
@@ -74,6 +77,7 @@ vi.mock('./backgroundLogger', () => ({
 
 vi.mock('./sessionCoordinator', () => ({
   handleSessionReport: vi.fn(() => Promise.resolve({ status: 'unchanged' })),
+  saveAccountSettings: vi.fn(() => Promise.resolve()),
   SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'ytwl-alarm-session-change-full',
 }));
 
@@ -152,6 +156,50 @@ describe('background service worker', () => {
   });
 
   describe('chrome.runtime.onMessage', () => {
+    it('saves explicit account preferences through the coordinator', async () => {
+      const settings = await storage.loadSettings();
+      const sendResponse = vi.fn();
+      messageListener({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'account-b||', settings }, {}, sendResponse);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
+      expect(sessionCoordinator.saveAccountSettings).toHaveBeenCalledWith('account-b||', settings);
+    });
+
+    it('rejects a page-origin settings write', () => {
+      const sendResponse = vi.fn();
+      messageListener({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'account-a||', settings: {} }, { tab: { id: 4 } }, sendResponse);
+      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
+      expect(sessionCoordinator.saveAccountSettings).not.toHaveBeenCalled();
+    });
+
+    it('ignores a removal from an obsolete account or playlist', async () => {
+      for (const payload of [
+        { dataSyncId: 'account-b||', playlistId: 'WL' },
+        { dataSyncId: 'account-a||', playlistId: 'another-playlist' },
+      ]) {
+        const sendResponse = vi.fn();
+        messageListener({ type: 'REMOVE_CACHED_VIDEO', videoId: 'v1', ...payload }, {}, sendResponse);
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
+      }
+      expect(storage.removeCachedVideo).not.toHaveBeenCalled();
+      expect(syncRunner.cancelActiveSync).not.toHaveBeenCalled();
+    });
+
+    it('cancels current fetching before committing a matching removal', async () => {
+      const sendResponse = vi.fn();
+      messageListener({ type: 'REMOVE_CACHED_VIDEO', dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'v1' }, {}, sendResponse);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
+      expect(syncRunner.cancelActiveSync).toHaveBeenCalledOnce();
+      expect(storage.removeCachedVideo).toHaveBeenCalledWith('v1');
+      expect(vi.mocked(syncRunner.cancelActiveSync).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(storage.removeCachedVideo).mock.invocationCallOrder[0]);
+    });
+
+    it('does not spend another account cooldown on an obsolete opportunistic request', async () => {
+      const sendResponse = vi.fn();
+      messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-b||' }, {}, sendResponse);
+      await vi.waitFor(() => expect(storage.loadSessionInfo).toHaveBeenCalled());
+      expect(storage.loadLastOpportunisticAttemptTime).not.toHaveBeenCalled();
+      expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+    });
     it('returns false and logs error for invalid message schema', () => {
       const sendResponse = vi.fn();
       const handled = messageListener({ invalid: 'unknown' }, {}, sendResponse);
@@ -224,7 +272,7 @@ describe('background service worker', () => {
         const handled = messageListener({ type: 'MANUAL_SYNC' }, {}, sendResponse);
 
         expect(handled).toBe(true);
-        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
+        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', undefined);
 
         await vi.waitFor(() => {
           expect(sendResponse).toHaveBeenCalledWith(syncResult);
@@ -239,7 +287,7 @@ describe('background service worker', () => {
         const handled = messageListener({ type: 'FULL_SYNC' }, {}, sendResponse);
 
         expect(handled).toBe(true);
-        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual');
+        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual', undefined);
 
         await vi.waitFor(() => {
           expect(sendResponse).toHaveBeenCalledWith(syncResult);
@@ -295,7 +343,7 @@ describe('background service worker', () => {
     describe('OPPORTUNISTIC_SYNC', () => {
       it('responds immediately with ok: true and returns false', () => {
         const sendResponse = vi.fn();
-        const handled = messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, sendResponse);
+        const handled = messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, sendResponse);
 
         expect(handled).toBe(false);
         expect(sendResponse).toHaveBeenCalledWith({ ok: true });
@@ -305,7 +353,7 @@ describe('background service worker', () => {
         const recentAttempt = Date.now() - 60_000; // 1 min ago (< 5 min cooldown)
         vi.mocked(storage.loadLastOpportunisticAttemptTime).mockResolvedValueOnce(recentAttempt);
 
-        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+        messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, vi.fn());
 
         await vi.waitFor(() => {
           expect(storage.loadSettings).not.toHaveBeenCalled();
@@ -335,7 +383,7 @@ describe('background service worker', () => {
           lastQuickSyncTime: Date.now() - 10 * 60_000,
         });
 
-        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+        messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, vi.fn());
 
         await vi.waitFor(() => {
           expect(storage.saveLastOpportunisticAttemptTime).not.toHaveBeenCalled();
@@ -376,7 +424,7 @@ describe('background service worker', () => {
           totalCached: 50,
         });
 
-        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+        messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, vi.fn());
 
         await vi.waitFor(() => {
           expect(storage.saveLastOpportunisticAttemptTime).toHaveBeenCalledWith(now);
@@ -384,7 +432,7 @@ describe('background service worker', () => {
             'Sync',
             expect.stringContaining('Opportunistic sync triggered')
           );
-          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'tab-activation');
+          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'tab-activation', 'account-a||');
         });
       });
 
@@ -417,7 +465,7 @@ describe('background service worker', () => {
           error: 'Execution lock held',
         });
 
-        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+        messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, vi.fn());
 
         await vi.waitFor(() => {
           expect(bgLogger.info).toHaveBeenCalledWith(
@@ -453,7 +501,7 @@ describe('background service worker', () => {
         const err = new Error('Opportunistic crash');
         vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
 
-        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+        messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, vi.fn());
 
         await vi.waitFor(() => {
           expect(bgLogger.error).toHaveBeenCalledWith('Sync', 'Opportunistic sync failed', err);
@@ -464,7 +512,7 @@ describe('background service worker', () => {
         const storageErr = new Error('Storage read failure');
         vi.mocked(storage.loadLastOpportunisticAttemptTime).mockRejectedValueOnce(storageErr);
 
-        messageListener({ type: 'OPPORTUNISTIC_SYNC' }, {}, vi.fn());
+        messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, vi.fn());
 
         await vi.waitFor(() => {
           expect(bgLogger.error).toHaveBeenCalledWith(
@@ -523,7 +571,10 @@ describe('background service worker', () => {
         const handled = messageListener({ type: 'APPEND_LOG', payload: entry }, {}, sendResponse);
 
         expect(handled).toBe(true);
-        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
+        await vi.waitFor(() => expect(bgLogger.warn).toHaveBeenCalledWith(
+          'Messages', 'Could not deliver extension message response', responseError,
+        ));
+        expect(sendResponse).toHaveBeenCalledOnce();
       });
 
       it('appends log entry for error level', async () => {
@@ -805,6 +856,7 @@ describe('background service worker', () => {
     it('resets failure count and syncs alarms when playlistId changes', async () => {
       const oldSettings = { ...baseSettings, playlistId: 'WL' };
       const newSettings = { ...baseSettings, playlistId: 'PL_NEW' };
+      vi.mocked(storage.loadSettings).mockResolvedValueOnce(newSettings);
 
       storageListener(
         {
@@ -825,6 +877,7 @@ describe('background service worker', () => {
     it('syncs alarms without resetting failure count when playlistId is unchanged', async () => {
       const oldSettings = { ...baseSettings, syncInterval: '30' };
       const newSettings = { ...baseSettings, syncInterval: '15' };
+      vi.mocked(storage.loadSettings).mockResolvedValueOnce(newSettings);
 
       storageListener(
         {
@@ -844,6 +897,7 @@ describe('background service worker', () => {
 
     it('logs error if handling settings change fails', async () => {
       const err = new Error('Alarm sync failed');
+      vi.mocked(storage.loadSettings).mockResolvedValueOnce({ ...baseSettings, syncInterval: '60' });
       vi.mocked(alarms.syncAlarmsOnSettingsChange).mockRejectedValueOnce(err);
 
       storageListener(

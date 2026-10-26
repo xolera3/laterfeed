@@ -50,7 +50,7 @@ const settings: AppSettings = {
   playlistId: 'WL',
 };
 
-const signedInSession: SessionInfo = { sessionIndex: 0 };
+const signedInSession: SessionInfo = { sessionIndex: 0, dataSyncId: 'account-a||' };
 
 describe('syncRunner cancellation', () => {
   beforeEach(() => {
@@ -71,6 +71,15 @@ describe('syncRunner cancellation', () => {
 
     expect(receivedSignal).toBeDefined();
     expect(receivedSignal!.aborted).toBe(false);
+  });
+
+  it('tags progress with the profile captured at sync startup', async () => {
+    vi.mocked(sync.syncWatchLaterQuick).mockImplementation(async reportProgress => {
+      await reportProgress?.({ type: 'quick', phase: 'fetching', fetched: 20, total: 20, page: 1, startedAt: 1000 });
+      return { freshCount: 20, totalCached: 20 };
+    });
+    await runSingleSync('quick', 'manual');
+    expect(storage.saveSyncProgress).toHaveBeenCalledWith(expect.objectContaining({ dataSyncId: signedInSession.dataSyncId }));
   });
 
   it('aborts an active sync and reports it as cancelled', async () => {
@@ -122,6 +131,19 @@ describe('syncRunner cancellation', () => {
       syncType: 'quick',
       error: 'Sync skipped: Playlist changed, full sync required',
     });
+    expect(sync.syncWatchLaterQuick).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale account request before fetching', async () => {
+    const result = await runSingleSync('quick', 'manual', 'account-b||');
+    expect(result).toEqual({ ok: false, syncType: 'quick', error: 'Sync skipped: Switch to this YouTube account first' });
+    expect(sync.syncWatchLaterQuick).not.toHaveBeenCalled();
+  });
+
+  it('blocks legacy sessions until their stable account identity is known', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
+    const result = await runSingleSync('quick', 'manual');
+    expect(result.ok).toBe(false);
     expect(sync.syncWatchLaterQuick).not.toHaveBeenCalled();
   });
 
@@ -275,6 +297,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
     );
 
     const syncPromise = runSingleSync('full', 'manual');
+    await vi.waitFor(() => expect(sync.syncWatchLaterFull).toHaveBeenCalled());
     await cancelActiveSync();
     const result = await syncPromise;
 

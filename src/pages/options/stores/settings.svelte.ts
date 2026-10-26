@@ -1,19 +1,63 @@
 import { setContext, getContext } from 'svelte';
 import * as v from 'valibot';
 
-import { AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
+import { AppSettingsSchema, DEFAULT_SETTINGS, SessionInfoSchema } from '../../../shared/schemas';
 import { isSessionAnonymous, isSessionUninitialized } from '../../../shared/session';
-import type { AppSettings } from '../../../shared/schemas';
+import type { AppSettings, SessionInfo } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
-import { loadSettings, saveSettings, loadSyncMeta, loadSessionInfo, loadSyncProgress, DEFAULT_SYNC_META } from '../../../shared/storage';
+import {
+  accountSettingsKey, loadAccountSettings, loadAccountSnapshot,
+  loadSyncProgress, DEFAULT_SYNC_META,
+} from '../../../shared/storage';
 import { logger } from '../../../shared/logger';
 
 const SYNC_SUCCESS_RESET_DELAY_MS = 3500;
 const SYNC_ERROR_RESET_DELAY_MS = 5000;
 const TOAST_DISPLAY_DURATION_MS = 2200;
+const ACCOUNT_TAB_TIMEOUT_MS = 500;
+
+interface AccountOption {
+  dataSyncId: string;
+  label: string;
+}
+
+/** A YouTube tab with no readable identity must never fall back to another tab's account. */
+async function resolveInitialSession(storedSession: SessionInfo): Promise<SessionInfo> {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.query) return storedSession;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const readTab = async (): Promise<SessionInfo> => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.url || new URL(tab.url).hostname !== 'www.youtube.com') return storedSession;
+      if (tab.id === undefined || tab.discarded || tab.frozen) return {};
+      const raw: unknown = await chrome.tabs.sendMessage(tab.id, { type: 'GET_ACCOUNT_SESSION' });
+      const parsed = v.safeParse(SessionInfoSchema, raw);
+      return parsed.success ? parsed.output : {};
+    };
+    return await Promise.race([
+      readTab(),
+      new Promise<SessionInfo>(resolve => {
+        timer = setTimeout(() => resolve({}), ACCOUNT_TAB_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (error) {
+    logger.debug('Could not read the active YouTube account', error);
+    return {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class SettingsStore {
   settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
+  accounts = $state<AccountOption[]>([]);
+  selectedAccountId = $state<string | null>(null);
+  activeAccountId = $state<string | null>(null);
+  loaded = $state(false);
+  loadingProfile = $state(false);
+  canEdit = $derived(this.loaded && !this.loadingProfile && this.selectedAccountId !== null);
+  selectedAccountIsActive = $derived(this.selectedAccountId !== null && this.selectedAccountId === this.activeAccountId);
+  canSync = $derived(this.canEdit && this.selectedAccountIsActive && this.settings.enabled);
   syncMeta = $state<SyncMeta>({ ...DEFAULT_SYNC_META });
   syncProgress = $state<SyncProgress | null>(null);
   syncStatus = $state<'idle' | 'syncing' | 'success' | 'error'>('idle');
@@ -26,72 +70,132 @@ export class SettingsStore {
   isSyncing = $state(false);
   syncingType = $state<'quick' | 'full' | null>(null);
 
+  private boundAccount = false;
+  private loadRevision = 0;
+  private editRevision = 0;
+  private pendingSaves: Record<string, number> = {};
+  private destroyed = false;
   private syncStatusResetTimeout: ReturnType<typeof setTimeout> | undefined;
   private toastTimeout: ReturnType<typeof setTimeout> | undefined;
   private storageCleanup: (() => void) | undefined;
 
   async loadAll(): Promise<void> {
+    const revision = ++this.loadRevision;
+    const editRevision = this.editRevision;
     try {
-      const [loadedSettings, loadedSyncMeta, sessionInfo, activeProgress] = await Promise.all([
-        loadSettings(),
-        loadSyncMeta(),
-        loadSessionInfo(),
-        loadSyncProgress(),
+      const [accountSettings, snapshot, progress] = await Promise.all([
+        loadAccountSettings(), loadAccountSnapshot(undefined, { includeVideos: false }), loadSyncProgress(),
       ]);
+      const { sessionInfo: session, syncMeta } = snapshot;
+      const initialSession = this.boundAccount ? null : await resolveInitialSession(session);
+      if (revision !== this.loadRevision || this.destroyed) return;
 
-      this.settings = loadedSettings;
-      this.syncMeta = loadedSyncMeta;
-      this.needsYouTubeVisit = isSessionUninitialized(sessionInfo);
-      this.isLoggedOut = isSessionAnonymous(sessionInfo);
-      this.syncProgress = activeProgress;
-      if (activeProgress) {
-        this.isSyncing = true;
-        this.syncingType = activeProgress.type;
-      } else {
-        this.isSyncing = false;
-        this.syncingType = null;
+      this.activeAccountId = session.dataSyncId ?? null;
+      if (initialSession) {
+        this.selectedAccountId = initialSession.dataSyncId ?? null;
+        this.boundAccount = this.selectedAccountId !== null;
+        this.needsYouTubeVisit = isSessionUninitialized(initialSession)
+          || (!initialSession.dataSyncId && !isSessionAnonymous(initialSession));
+        this.isLoggedOut = isSessionAnonymous(initialSession);
       }
+
+      this.accounts = Object.entries(accountSettings.profiles).map(([key, profile], index) => ({
+        dataSyncId: key.slice('yt:'.length),
+        label: profile.name || `YouTube account ${index + 1}`,
+      }));
+      if (this.selectedAccountId && !this.accounts.some(account => account.dataSyncId === this.selectedAccountId)) {
+        this.accounts.push({
+          dataSyncId: this.selectedAccountId,
+          label: initialSession?.accountName || `YouTube account ${this.accounts.length + 1}`,
+        });
+      }
+
+      // A storage event can arrive while the user is editing. Never replace a newer draft.
+      if (editRevision === this.editRevision && (!this.selectedAccountId || !this.pendingSaves[accountSettingsKey(this.selectedAccountId)])) {
+        const profile = this.selectedAccountId
+          ? accountSettings.profiles[accountSettingsKey(this.selectedAccountId)] : undefined;
+        this.settings = { ...(profile?.settings ?? DEFAULT_SETTINGS) };
+      }
+      this.syncMeta = this.selectedAccountIsActive ? syncMeta : { ...DEFAULT_SYNC_META };
+      this.applyProgress(this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null);
+      this.loaded = true;
+      this.loadingProfile = false;
     } catch (error) {
-      logger.error('Failed to load settings:', error);
+      if (revision !== this.loadRevision || this.destroyed) return;
+      this.loadingProfile = false;
+      logger.error('Failed to load account settings:', error);
+      this.showToast('Could not load account settings', true);
     }
   }
 
-  async resetSyncStatus(): Promise<void> {
+  async selectAccount(dataSyncId: string): Promise<void> {
+    if (!this.accounts.some(account => account.dataSyncId === dataSyncId)) return;
+    this.boundAccount = true;
+    this.selectedAccountId = dataSyncId;
+    this.loadingProfile = true;
+    this.editRevision += 1;
+    this.clearSyncStatus();
+    this.syncMeta = { ...DEFAULT_SYNC_META };
+    this.applyProgress(null);
+    await this.loadAll();
+  }
+
+  private applyProgress(progress: SyncProgress | null): void {
+    this.syncProgress = progress;
+    this.isSyncing = progress !== null;
+    this.syncingType = progress?.type ?? null;
+  }
+
+  private clearSyncStatus(): void {
+    clearTimeout(this.syncStatusResetTimeout);
     this.syncStatus = 'idle';
     this.syncStatusPrimary = '';
     this.syncStatusSecondary = '';
+  }
+
+  async resetSyncStatus(): Promise<void> {
+    this.clearSyncStatus();
     await this.loadAll();
   }
 
   showToast = (message: string, isError = false): void => {
     this.toastMessage = message;
     this.toastIsError = isError;
-    if (this.toastTimeout) {
-      clearTimeout(this.toastTimeout);
-    }
-    this.toastTimeout = setTimeout(() => {
-      this.toastMessage = null;
-    }, TOAST_DISPLAY_DURATION_MS);
+    clearTimeout(this.toastTimeout);
+    this.toastTimeout = setTimeout(() => { this.toastMessage = null; }, TOAST_DISPLAY_DURATION_MS);
   };
 
   async save(): Promise<void> {
+    const dataSyncId = this.selectedAccountId;
+    if (!this.canEdit || !dataSyncId) return;
+    const key = accountSettingsKey(dataSyncId);
+    this.pendingSaves[key] = (this.pendingSaves[key] ?? 0) + 1;
     try {
-      const snap = $state.snapshot(this.settings);
-      const validatedSettings = v.parse(AppSettingsSchema, snap);
-      await saveSettings(validatedSettings);
-      this.showToast('Settings saved');
+      const settings = v.parse(AppSettingsSchema, $state.snapshot(this.settings));
+      const result: unknown = await chrome.runtime.sendMessage({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId, settings });
+      if (typeof result !== 'object' || result === null || !('ok' in result) || result.ok !== true) {
+        throw new Error('Account settings were not saved');
+      }
+      if (this.selectedAccountId === dataSyncId && !this.destroyed) this.showToast('Settings saved for this account');
     } catch (error) {
-      logger.error('Failed to save settings:', error);
-      this.showToast('Error saving settings', true);
+      logger.error('Failed to save account settings:', error);
+      if (this.selectedAccountId === dataSyncId && !this.destroyed) this.showToast('Error saving settings', true);
+    } finally {
+      const remaining = (this.pendingSaves[key] ?? 1) - 1;
+      if (remaining === 0) delete this.pendingSaves[key];
+      else this.pendingSaves[key] = remaining;
     }
   }
 
   updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
+    if (!this.canEdit) return;
+    this.editRevision += 1;
     this.settings[key] = value;
   }
 
   triggerSync(type: 'MANUAL_SYNC' | 'FULL_SYNC'): void {
-    if (this.isSyncing) return;
+    const dataSyncId = this.selectedAccountId;
+    if (this.isSyncing || !this.canSync || !dataSyncId) return;
 
     this.isSyncing = true;
     this.syncingType = type === 'FULL_SYNC' ? 'full' : 'quick';
@@ -99,8 +203,9 @@ export class SettingsStore {
     this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
     this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
 
-    chrome.runtime?.sendMessage({ type }, (rawResult: unknown) => {
-      const lastError = chrome.runtime?.lastError;
+    chrome.runtime.sendMessage({ type, dataSyncId }, (rawResult: unknown) => {
+      const lastError = chrome.runtime.lastError;
+      if (this.selectedAccountId !== dataSyncId || this.destroyed) return;
       const result = rawResult as SyncResult | undefined;
       const failed = lastError || !result || result.ok === false;
 
@@ -116,73 +221,44 @@ export class SettingsStore {
         this.syncStatus = 'success';
         this.syncStatusPrimary = result.isTruncated ? 'Partial sync complete' : 'Full sync complete';
         this.syncStatusSecondary = result.isTruncated
-          ? `${result.videoCount} videos preserved (YouTube limited output)`
-          : `${result.videoCount} videos cached`;
+          ? `${result.videoCount} videos preserved (YouTube limited output)` : `${result.videoCount} videos cached`;
       }
 
       this.isSyncing = false;
       this.syncingType = null;
-
-      if (this.syncStatusResetTimeout) {
-        clearTimeout(this.syncStatusResetTimeout);
-      }
-      const resetDelay = failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS;
-      this.syncStatusResetTimeout = setTimeout(() => {
-        void this.resetSyncStatus();
-      }, resetDelay);
+      clearTimeout(this.syncStatusResetTimeout);
+      this.syncStatusResetTimeout = setTimeout(() => { void this.resetSyncStatus(); },
+        failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS);
     });
   }
 
   setupStorageListeners(): () => void {
     const onSessionChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if ('syncProgress' in changes) {
-        const progress = (changes.syncProgress.newValue as SyncProgress) ?? null;
-        this.syncProgress = progress;
-        if (progress) {
-          this.isSyncing = true;
-          this.syncingType = progress.type;
-        } else {
-          this.isSyncing = false;
-          this.syncingType = null;
-        }
+        // Read the owner and progress together instead of trusting a late progress event after a switch.
+        void this.loadAll();
       }
     };
-
     const onLocalChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
-      if (changes.syncMeta?.newValue) {
-        this.syncMeta = changes.syncMeta.newValue as SyncMeta;
-      }
-      if (changes.sessionIndex) {
-        const val = changes.sessionIndex.newValue as number | null | undefined;
-        this.needsYouTubeVisit = isSessionUninitialized(val);
-        this.isLoggedOut = isSessionAnonymous(val);
-      }
+      if (changes.accountSettings || changes.sessionInfo || changes.sessionIndex || changes.syncMeta) void this.loadAll();
     };
 
     chrome.storage?.session?.onChanged?.addListener(onSessionChange);
     chrome.storage?.local?.onChanged?.addListener(onLocalChange);
-
     this.storageCleanup = () => {
       chrome.storage?.session?.onChanged?.removeListener(onSessionChange);
       chrome.storage?.local?.onChanged?.removeListener(onLocalChange);
     };
-
     return this.storageCleanup;
   }
 
   destroy(): void {
-    if (this.syncStatusResetTimeout) {
-      clearTimeout(this.syncStatusResetTimeout);
-      this.syncStatusResetTimeout = undefined;
-    }
-    if (this.toastTimeout) {
-      clearTimeout(this.toastTimeout);
-      this.toastTimeout = undefined;
-    }
-    if (this.storageCleanup) {
-      this.storageCleanup();
-      this.storageCleanup = undefined;
-    }
+    this.destroyed = true;
+    this.loadRevision += 1;
+    clearTimeout(this.syncStatusResetTimeout);
+    clearTimeout(this.toastTimeout);
+    this.storageCleanup?.();
+    this.storageCleanup = undefined;
   }
 }
 

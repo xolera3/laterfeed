@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import * as v from 'valibot';
+import { ExtensionMessageSchema } from './schemas';
 import {
   isSameSession,
   isSessionAuthenticated,
@@ -25,9 +27,23 @@ describe('isSameSession', () => {
     expect(isSameSession({ sessionIndex: 0, delegatedSessionId: 'a' }, { sessionIndex: 0, delegatedSessionId: 'b' })).toBe(false);
     expect(isSameSession({ sessionIndex: 0, delegatedSessionId: 'a' }, { sessionIndex: 0 })).toBe(false);
   });
+
+  it('compares stable identity separately from the mutable display name', () => {
+    expect(isSameSession(
+      { sessionIndex: 0, dataSyncId: 'a||', accountName: 'Before' },
+      { sessionIndex: 0, dataSyncId: 'a||', accountName: 'After' },
+    )).toBe(true);
+    expect(isSameSession({ sessionIndex: 0, dataSyncId: 'a||' }, { sessionIndex: 0, dataSyncId: 'b||' })).toBe(false);
+  });
 });
 
 describe('session predicates and helpers', () => {
+  it.each([NaN, Infinity, -Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, 'not-a-number', '-1', 'Infinity']) (
+    'rejects invalid page-reported session index %s', (sessionIndex) => {
+      expect(v.safeParse(ExtensionMessageSchema, { type: 'REPORT_SESSION', payload: { sessionIndex } }).success).toBe(false);
+    },
+  );
+
   it('correctly identifies authenticated, uninitialized, and anonymous states', () => {
     expect(isSessionAuthenticated({ sessionIndex: 0 })).toBe(true);
     expect(isSessionAuthenticated({ sessionIndex: null })).toBe(false);
@@ -50,6 +66,7 @@ describe('session predicates and helpers', () => {
     expect(getSessionSyncBlockReason({ sessionIndex: null })).toBe(
       'You are not logged into YouTube.',
     );
-    expect(getSessionSyncBlockReason({ sessionIndex: 0 })).toBeNull();
+    expect(getSessionSyncBlockReason({ sessionIndex: 0 })).toBe('Please open or refresh YouTube to identify this account.');
+    expect(getSessionSyncBlockReason({ sessionIndex: 0, dataSyncId: 'account||' })).toBeNull();
   });
 });

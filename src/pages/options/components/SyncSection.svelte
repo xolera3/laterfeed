@@ -202,14 +202,18 @@
     {/if}
   </div>
 
-  <SyncStatusBar store={store} {isPlaylistChanged} />
+  {#if !store.selectedAccountIsActive}
+    <p class="section-intro">Open this account on YouTube to sync its playlist.</p>
+  {:else}
+    <SyncStatusBar store={store} {isPlaylistChanged} />
+  {/if}
 
   <div class="sync-actions-row">
     <button
       id="sync-btn"
       class="btn btn-secondary sync-btn"
       title={isPlaylistChanged ? 'Full Sync is required when changing playlist' : 'Syncs the latest 20 videos (Shortcut: Alt + Shift + S)'}
-      disabled={store.isSyncing || isPlaylistChanged}
+      disabled={!store.canSync || store.isSyncing || isPlaylistChanged}
       onclick={handleQuickSync}
     >
       <QuickSyncIcon class="btn-icon {store.syncingType === 'quick' && store.isSyncing ? 'spinning' : ''}" />
@@ -220,7 +224,7 @@
       id="full-sync-btn"
       class="btn {isPlaylistChanged ? 'btn-primary' : 'btn-secondary'} sync-btn"
       title="Deep syncs the entire playlist (up to {store.settings.maxVideos} videos)"
-      disabled={store.isSyncing}
+      disabled={!store.canSync || store.isSyncing}
       onclick={handleFullSync}
     >
       <FullSyncIcon class="btn-icon {store.syncingType === 'full' && store.isSyncing ? 'spinning' : ''}" />

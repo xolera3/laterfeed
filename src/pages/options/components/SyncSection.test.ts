@@ -44,6 +44,8 @@ describe('SyncSection', () => {
       syncStatusPrimary: '',
       syncStatusSecondary: '',
       isSyncing: false,
+      canSync: true,
+      selectedAccountIsActive: true,
       syncingType: null,
       save: vi.fn(() => Promise.resolve()),
       triggerSync: vi.fn(),
@@ -79,6 +81,14 @@ describe('SyncSection', () => {
     const fullSyncBtn = screen.getByRole('button', { name: /full sync/i }) as HTMLButtonElement;
     expect(fullSyncBtn).not.toHaveClass('btn-primary');
     expect(fullSyncBtn).toHaveClass('btn-secondary');
+  });
+
+  it('does not offer sync or show another account cache while editing an inactive profile', () => {
+    render(SyncSection, { store: createMockStore({ canSync: false, selectedAccountIsActive: false }) });
+    expect(screen.getByText('Open this account on YouTube to sync its playlist.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /quick sync/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /full sync/i })).toBeDisabled();
+    expect(screen.queryByText('42')).not.toBeInTheDocument();
   });
 
   it('renders custom playlist when synced', () => {

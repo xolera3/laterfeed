@@ -1,310 +1,130 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as storage from '../../shared/storage';
 import * as syncRunner from './syncRunner';
-import {
-  COMMAND_QUICK_SYNC,
-  COMMAND_TOGGLE_MODE,
-  handleQuickSync,
-  handleToggleMode,
-  initCommands,
-} from './commands';
-import type { AppSettings, SessionInfo, SyncResult } from '../../shared/types';
+import { saveAccountSettings } from './sessionCoordinator';
+import { COMMAND_QUICK_SYNC, COMMAND_TOGGLE_MODE, handleQuickSync, handleToggleMode, initCommands } from './commands';
+import { DEFAULT_SETTINGS } from '../../shared/schemas';
+import type { SessionInfo } from '../../shared/types';
 
-vi.mock('../../shared/storage', () => ({
-  loadSettings: vi.fn(),
-  saveSettings: vi.fn(() => Promise.resolve()),
-  loadSessionInfo: vi.fn(),
-}));
+vi.mock('../../shared/storage', () => ({ loadSettings: vi.fn(), loadSessionInfo: vi.fn() }));
+vi.mock('./syncRunner', () => ({ runSingleSync: vi.fn() }));
+vi.mock('./sessionCoordinator', () => ({ saveAccountSettings: vi.fn(() => Promise.resolve()) }));
+vi.mock('./backgroundLogger', () => ({ bgLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-vi.mock('./syncRunner', () => ({
-  runSingleSync: vi.fn(),
-}));
+const session: SessionInfo = { sessionIndex: 0, dataSyncId: 'account-a||' };
+let tabSession: SessionInfo | null;
+let tabs: chrome.tabs.Tab[];
+let sendMessage: ReturnType<typeof vi.fn>;
+let reload: ReturnType<typeof vi.fn>;
 
-vi.mock('./backgroundLogger', () => ({
-  bgLogger: {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-  },
-}));
-
-describe('handleToggleMode', () => {
-  const baseSettings: AppSettings = {
-    enabled: true,
-    syncInterval: '30',
-    fullSyncInterval: '1440',
-    maxVideos: 500,
-    displayMode: 'first-row',
-    previousDisplayMode: 'first-row',
-    horizontalTopRow: false,
-    videoOrder: 'default',
-    filterAds: false,
-    filterWatched: false,
-    filterWatchedThreshold: 80,
-    playlistId: 'WL',
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('toggles from first-row to full-feed and records previousDisplayMode', async () => {
-    vi.mocked(storage.loadSettings).mockResolvedValue({ ...baseSettings, displayMode: 'first-row' });
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([])),
-        reload: vi.fn(() => Promise.resolve()),
-      },
-    };
-
-    await handleToggleMode();
-
-    expect(storage.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        displayMode: 'full-feed',
-        previousDisplayMode: 'first-row',
-        horizontalTopRow: false,
-      })
-    );
-  });
-
-  it('toggles from full-feed back to recorded previousDisplayMode', async () => {
-    vi.mocked(storage.loadSettings).mockResolvedValue({
-      ...baseSettings,
-      displayMode: 'full-feed',
-      previousDisplayMode: 'mixed',
-      horizontalTopRow: false,
-    });
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([])),
-        reload: vi.fn(() => Promise.resolve()),
-      },
-    };
-
-    await handleToggleMode();
-
-    expect(storage.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        displayMode: 'mixed',
-        previousDisplayMode: 'mixed',
-        horizontalTopRow: false,
-      })
-    );
-  });
-
-  it('reloads active tab if on YouTube homepage', async () => {
-    vi.mocked(storage.loadSettings).mockResolvedValue(baseSettings);
-    const reloadMock = vi.fn(() => Promise.resolve());
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 101, url: 'https://www.youtube.com/' }])),
-        reload: reloadMock,
-      },
-    };
-
-    await handleToggleMode();
-
-    expect(reloadMock).toHaveBeenCalledWith(101);
-  });
-
-  it('does NOT reload tab if on a watch page', async () => {
-    vi.mocked(storage.loadSettings).mockResolvedValue(baseSettings);
-    const reloadMock = vi.fn(() => Promise.resolve());
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 102, url: 'https://www.youtube.com/watch?v=xyz' }])),
-        reload: reloadMock,
-      },
-    };
-
-    await handleToggleMode();
-
-    expect(reloadMock).not.toHaveBeenCalled();
+beforeEach(() => {
+  vi.clearAllMocks();
+  tabSession = session;
+  tabs = [{ id: 101, url: 'https://www.youtube.com/', active: true, index: 0, pinned: false, highlighted: true, windowId: 1, incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1 }];
+  sendMessage = vi.fn((_tabId: number, message: { type: string }) => Promise.resolve(message.type === 'GET_ACCOUNT_SESSION' ? tabSession : undefined));
+  reload = vi.fn(() => Promise.resolve());
+  vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS });
+  vi.mocked(storage.loadSessionInfo).mockResolvedValue(session);
+  vi.mocked(syncRunner.runSingleSync).mockResolvedValue({ ok: true, syncType: 'quick', freshCount: 3, totalCached: 15 });
+  vi.stubGlobal('chrome', {
+    tabs: { query: vi.fn(async () => tabs), sendMessage, reload },
+    commands: { onCommand: { addListener: vi.fn() } },
   });
 });
 
-describe('handleQuickSync', () => {
-  const loggedInSession: SessionInfo = { sessionIndex: 0 };
+function toasts() {
+  return sendMessage.mock.calls.filter(([, message]) => message.type === 'SHOW_TOAST').map(([, message]) => message);
+}
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(storage.loadSessionInfo).mockResolvedValue(loggedInSession);
+describe('account keyboard commands', () => {
+  it('toggles the active tab profile rather than the last stored account', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: 'account-b||' });
+    await handleToggleMode();
+    expect(storage.loadSettings).toHaveBeenCalledWith(session.dataSyncId);
+    expect(saveAccountSettings).toHaveBeenCalledWith(session.dataSyncId, expect.objectContaining({ displayMode: 'full-feed', previousDisplayMode: 'first-row' }));
+    expect(reload).toHaveBeenCalledWith(101);
   });
 
-  it('skips sync and notifies to refresh YouTube tab if session is uninitialized (undefined)', async () => {
-    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: undefined });
-    const sendMessageMock = vi.fn(() => Promise.resolve());
+  it('restores the recorded previous mode', async () => {
+    vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS, displayMode: 'full-feed', previousDisplayMode: 'mixed' });
+    await handleToggleMode();
+    expect(saveAccountSettings).toHaveBeenCalledWith(session.dataSyncId, expect.objectContaining({ displayMode: 'mixed', previousDisplayMode: 'mixed' }));
+  });
 
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 201 }])),
-        sendMessage: sendMessageMock,
-      },
-    };
+  it('does not reload a watch page', async () => {
+    tabs[0].url = 'https://www.youtube.com/watch?v=xyz';
+    await handleToggleMode();
+    expect(saveAccountSettings).toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
 
+  it('does not change settings for an unidentified tab', async () => {
+    tabSession = null;
+    await handleToggleMode();
+    expect(saveAccountSettings).not.toHaveBeenCalled();
+  });
+
+  it('skips both shortcuts for a disabled profile', async () => {
+    vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS, enabled: false });
+    await handleToggleMode();
     await handleQuickSync();
-
-    expect(sendMessageMock).toHaveBeenCalledWith(201, expect.objectContaining({
-      type: 'SHOW_TOAST',
-      text: 'LaterFeed: Sync skipped: Open or refresh YouTube to get started',
-    }));
+    expect(saveAccountSettings).not.toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
   });
 
-  it('skips sync and notifies if user is logged out (null)', async () => {
-    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: null });
-    const sendMessageMock = vi.fn(() => Promise.resolve());
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 201 }])),
-        sendMessage: sendMessageMock,
-      },
-    };
-
+  it('reports an anonymous tab without syncing another account', async () => {
+    tabSession = { sessionIndex: null };
     await handleQuickSync();
-
-    expect(sendMessageMock).toHaveBeenCalledWith(201, expect.objectContaining({
-      type: 'SHOW_TOAST',
-      text: 'LaterFeed: Sync skipped: Sign in to YouTube required',
-    }));
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([expect.objectContaining({ text: expect.stringContaining('Sign in to YouTube required') })]);
   });
 
-  it('relays failure message if sync fails during execution', async () => {
-    const syncFailure: SyncResult = {
-      ok: false,
-      syncType: 'quick',
-      error: 'Network timeout',
-    };
-    vi.mocked(syncRunner.runSingleSync).mockResolvedValue(syncFailure);
-    const sendMessageMock = vi.fn(() => Promise.resolve());
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 201 }])),
-        sendMessage: sendMessageMock,
-      },
-    };
-
+  it('asks to identify the tab when its dataSyncId is missing', async () => {
+    tabSession = { sessionIndex: 0 };
     await handleQuickSync();
-
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
-    expect(sendMessageMock).toHaveBeenNthCalledWith(1, 201, expect.objectContaining({
-      type: 'SHOW_TOAST',
-      text: 'LaterFeed: Syncing Watch Later…',
-    }));
-    expect(sendMessageMock).toHaveBeenNthCalledWith(2, 201, expect.objectContaining({
-      type: 'SHOW_TOAST',
-      text: 'LaterFeed: Sync failed.',
-    }));
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([expect.objectContaining({ text: expect.stringContaining('identify this account') })]);
   });
 
-  it('runs sync and notifies active tab of success', async () => {
-    const syncResult: SyncResult = { ok: true, syncType: 'quick', freshCount: 3, totalCached: 15 };
-    vi.mocked(syncRunner.runSingleSync).mockResolvedValue(syncResult);
-
-    const sendMessageMock = vi.fn(() => Promise.resolve());
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 202 }])),
-        sendMessage: sendMessageMock,
-      },
-    };
-
+  it('binds quick sync to the tab profile and notifies on success', async () => {
     await handleQuickSync();
-
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
-    expect(sendMessageMock).toHaveBeenNthCalledWith(1, 202, expect.objectContaining({
-      type: 'SHOW_TOAST',
-      text: 'LaterFeed: Syncing Watch Later…',
-    }));
-    expect(sendMessageMock).toHaveBeenNthCalledWith(2, 202, expect.objectContaining({
-      type: 'SHOW_TOAST',
-      text: 'LaterFeed: Watch Later synced.',
-    }));
+    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', session.dataSyncId);
+    expect(toasts()).toEqual([
+      expect.objectContaining({ text: 'LaterFeed: Syncing Watch Later…' }),
+      expect.objectContaining({ text: 'LaterFeed: Watch Later synced.' }),
+    ]);
   });
 
-  it('runs cleanly without errors when no active YouTube tab exists', async () => {
-    const syncResult: SyncResult = { ok: true, syncType: 'quick', freshCount: 0, totalCached: 10 };
-    vi.mocked(syncRunner.runSingleSync).mockResolvedValue(syncResult);
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([])),
-        sendMessage: vi.fn(),
-      },
-    };
-
+  it('reports a failed sync', async () => {
+    vi.mocked(syncRunner.runSingleSync).mockResolvedValue({ ok: false, syncType: 'quick', error: 'Network timeout' });
     await handleQuickSync();
-
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual');
+    expect(toasts().at(-1)).toEqual(expect.objectContaining({ text: 'LaterFeed: Sync failed.' }));
   });
 
-  it('does NOT display Sync failed toast if another sync is already running', async () => {
-    const syncFailure: SyncResult = {
-      ok: false,
-      syncType: 'quick',
-      error: 'Another sync is already running',
-    };
-    vi.mocked(syncRunner.runSingleSync).mockResolvedValue(syncFailure);
-    const sendMessageMock = vi.fn(() => Promise.resolve());
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 203 }])),
-        sendMessage: sendMessageMock,
-      },
-    };
-
+  it('does not report an already-running sync as failed', async () => {
+    vi.mocked(syncRunner.runSingleSync).mockResolvedValue({ ok: false, syncType: 'quick', error: 'Another sync is already running' });
     await handleQuickSync();
-
-    // First call was 'LaterFeed: Syncing Watch Later…'
-    expect(sendMessageMock).toHaveBeenCalledTimes(1);
-    expect(sendMessageMock).toHaveBeenCalledWith(203, expect.objectContaining({
-      text: 'LaterFeed: Syncing Watch Later…',
-    }));
+    expect(toasts()).toHaveLength(1);
   });
 
-  it('gracefully handles sendMessage delivery failure without crashing', async () => {
-    const syncResult: SyncResult = { ok: true, syncType: 'quick', freshCount: 1, totalCached: 5 };
-    vi.mocked(syncRunner.runSingleSync).mockResolvedValue(syncResult);
+  it('uses the stored profile when no YouTube tab is active', async () => {
+    tabs = [];
+    await handleQuickSync();
+    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', session.dataSyncId);
+    expect(toasts()).toEqual([]);
+  });
 
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      tabs: {
-        query: vi.fn(() => Promise.resolve([{ id: 204 }])),
-        sendMessage: vi.fn(() => Promise.reject(new Error('Receiving end does not exist'))),
-      },
-    };
-
-    // Should complete cleanly without unhandled rejection
+  it('handles disconnected tabs without falling back to another profile', async () => {
+    sendMessage.mockRejectedValue(new Error('Receiving end does not exist'));
     await expect(handleQuickSync()).resolves.toBeUndefined();
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
-});
 
-describe('initCommands', () => {
-  it('registers listener on chrome.commands.onCommand', () => {
-    let listener: ((cmd: string) => void) | undefined;
-    const addListenerMock = vi.fn((cb: (cmd: string) => void) => {
-      listener = cb;
-    });
-
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      commands: {
-        onCommand: {
-          addListener: addListenerMock,
-        },
-      },
-    };
-
+  it('registers both command handlers', () => {
     initCommands();
-    expect(addListenerMock).toHaveBeenCalledTimes(1);
-    expect(listener).toBeDefined();
+    expect(chrome.commands.onCommand.addListener).toHaveBeenCalledOnce();
+    expect(COMMAND_TOGGLE_MODE).toBe('toggle-mode');
+    expect(COMMAND_QUICK_SYNC).toBe('quick-sync');
   });
 });

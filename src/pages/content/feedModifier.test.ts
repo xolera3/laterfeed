@@ -56,6 +56,7 @@ function makeBridgeData(displayMode: DisplayMode, count: number, videoOrder: Vid
     },
     cacheStatus: 'ready',
     cacheOwnerSessionIndex: 0,
+    settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||',
     cacheOwnerDelegatedSessionId: undefined,
   };
 }
@@ -131,6 +132,7 @@ beforeEach(() => {
     (window as any).ytcfg = {
       get: (key: string) => {
         if (key === 'SESSION_INDEX') return '0';
+        if (key === 'DATASYNC_ID') return 'profile-a||';
         return undefined;
       }
     };
@@ -468,6 +470,7 @@ describe('Privacy by Design (Error Logging)', () => {
         return {
           videos: [makeVideo('1')],
           cacheOwnerSessionIndex: 0,
+    settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||',
           get settings() {
             throw new TypeError('Cannot read properties of null');
           }
@@ -563,6 +566,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
             throw new Error('Unexpected settings explosion');
           },
           cacheOwnerSessionIndex: 0,
+    settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||',
         };
       },
       currentPage: 'home' as const,
@@ -603,6 +607,7 @@ describe('Tier 3 Continuation Security & Resilience', () => {
             throw new Error('Boom in synthetic settings');
           },
           cacheOwnerSessionIndex: 0,
+    settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||',
         };
       },
       currentPage: 'home' as const,
@@ -712,5 +717,42 @@ describe('Tier 3 Continuation Security & Resilience', () => {
     const restoredOrder = sessionManager.fullFeedVideos.map((v) => v.id);
     expect(restoredOrder).toEqual(initialOrder);
     expect(sessionManager.fullFeedOffset).toBe(4);
+  });
+});
+
+
+describe('stable account ownership', () => {
+  it('does not inject or filter ads for another profile sharing the same account index', () => {
+    const bridgeData = makeBridgeData('full-feed', 5);
+    bridgeData.cacheOwnerDataSyncId = 'profile-b||';
+    bridgeData.settings.filterAds = true;
+    const items: YtFeedItem[] = [{ richItemRenderer: { content: { adSlotRenderer: {} } } }, ...makeNativeItems(2)];
+    const original = [...items];
+    const data = makeInitialData(items);
+    const result = modifyResponseData(data, 'foreign identity', { bridgeData, currentPage: 'home', feedSession: sessionManager });
+    expect(result.modified).toBe(false);
+    expect(items).toEqual(original);
+  });
+
+  it('does not apply settings from another profile even when cache owner matches', () => {
+    const bridgeData = makeBridgeData('full-feed', 5);
+    bridgeData.settingsAccountId = 'profile-b||';
+    const items = makeNativeItems(2);
+    expect(modifyResponseData(makeInitialData(items), 'foreign settings', {
+      bridgeData, currentPage: 'home', feedSession: sessionManager,
+    }).modified).toBe(false);
+    expect(getWatchLaterIds(items)).toEqual([]);
+  });
+
+  it('preserves native feed when the page identity is unknown despite a matching account index', () => {
+    (window as unknown as { ytcfg: { get: (key: string) => unknown } }).ytcfg = {
+      get: key => key === 'SESSION_INDEX' ? '0' : undefined,
+    };
+    const bridgeData = makeBridgeData('full-feed', 5);
+    const items = makeNativeItems(2);
+    expect(modifyResponseData(makeInitialData(items), 'unknown identity', {
+      bridgeData, currentPage: 'home', feedSession: sessionManager,
+    }).modified).toBe(false);
+    expect(getWatchLaterIds(items)).toEqual([]);
   });
 });

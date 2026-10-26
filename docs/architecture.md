@@ -38,10 +38,10 @@ sequenceDiagram
 
 Handles authenticated background fetching, playlist pagination, cache reconciliation, session transitions, and alarm scheduling:
 
-- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `OPPORTUNISTIC_SYNC` with 5-minute session storage cooldown, `REPORT_SESSION`, `APPEND_LOG`).
+- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `OPPORTUNISTIC_SYNC` with 5-minute session storage cooldown, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile; stale requests cannot synchronize a different profile. Removal checks profile and playlist ownership. Settings writes come from extension controls.
 - **`alarms.ts`**: Schedules periodic alarms (`quick-sync`, `full-sync`) and bounded transient retry alarms (`full-sync-retry`). Preserves constant base periodic cadence (never inflates 24h schedule), schedules one-shot retries (5m -> 15m -> 30m, max 3) on transient failures, and cleans up failure state on settings changes.
 - **`syncErrorClassifier.ts`**: Implements YouTube Web Client's 3-tier error model (`kG`/`vSk`), classifying failures into Type 1 (Network drops in Chrome & Firefox, timeouts), Type 2 (Transient HTTP 429, 503, 504), and Type 3 (Fatal HTTP 400/401/403/404/500/502, alert errors, missing auth, schema drift).
-- **`sessionCoordinator.ts`**: Coordinates account transitions (login, switch, logout). Aborts running syncs (`cancelActiveSync`), wipes account cache, commits new session credentials atomically, and reschedules alarms.
+- **`sessionCoordinator.ts`**: Coordinates login, switch, logout and profile preference writes through `accountOperations.ts`. Cancels and awaits running syncs before changing account/cache ownership. Atomically commits canonical `sessionInfo`, profile preferences and the active settings projection. A different profile or logout clears the single video cache; reindexing the same authenticated `DATASYNC_ID` preserves it. Disabled/unidentified profiles have no initial sync or transition toast. Enabling an active profile starts quick sync and schedules full sync. Sync startup shares the operation queue, while network work runs outside it so transitions can cancel it; old progress cleanup finishes before cancellation resolves.
 - **`syncRunner.ts`**: Enforces single-execution mutex (`syncInFlight`) with full-over-quick sync preemption. Verifies guard checks (`canRunSync` skips periodic quick sync if no YouTube tab was active/audible in the last hour). Manages `AbortController` per run.
 - **`sync.ts`**: Orchestrates `syncWatchLaterQuick` (fetches 20 videos, runs ID-anchored merge) and `syncWatchLaterFull` (fetches up to `maxVideos`, replaces cache atomically). Maintains MV3 keepalive heartbeat (`chrome.runtime.getPlatformInfo`).
 - **`innertubeClient.ts`**: Uses `shared/authCookies.ts` to scan cookie candidates (`__Secure-3PAPISID`, `__Secure-1PAPISID`, `__Secure-PAPISID`, `SAPISID`, `APISID`) for `Authorization: SAPISIDHASH`; diagnostics uses the same selector and exports only availability. Configures MWEB client (selected over WEB because MWEB yields high-resolution thumbnails suitable for desktop homepage cards, despite 20-item batches) with custom headers (`Origin`, `Referer`, `X-Origin`, `X-Youtube-Bootstrap-Logged-In`) and a 30s timeout.
@@ -60,13 +60,14 @@ Passive sensor and bridge between `chrome.storage` and the MAIN world context:
 
 The Chrome build packages this entry as a standalone IIFE through CRXJS. Chrome injects it directly at `document_start`, with its imports bundled into the same file instead of loading them through a dynamic-import content-script loader. The Firefox build retains its separate configuration.
 
-- **Bridge Dispatch**: Waits for `YTWL_MAIN_READY`, loads storage data, computes derived `CacheStatus` (`awaiting-session` | `pending-sync` | `synced-empty` | `ready`), and dispatches `BridgePayload` via `window.postMessage` (`YTWL_BRIDGE_DATA`).
+- **Bridge Dispatch**: Waits for `YTWL_MAIN_READY`, reads one `loadAccountSnapshot(pageDataSyncId)` containing profile settings, session/cache owner, videos and metadata, computes derived `CacheStatus` (`awaiting-session` | `pending-sync` | `synced-empty` | `ready`), and dispatches `BridgePayload` via `window.postMessage` (`YTWL_BRIDGE_DATA`). `settingsAccountId` identifies the local document's preferences independently of `cacheOwnerDataSyncId`; a foreign cache or playlist is withheld. MAIN requires matching stable identity and routing context before feed changes. Unidentified documents remain native.
 - **Multi-Tab Sync**: Listens to `chrome.storage.onChanged` to push updated bridge data to all open tabs on sync completion or settings edit. MAIN world retains each document's initial feed settings; display changes require reloading YouTube. A cache for a newly selected playlist is not paired with the old document's playlist commands.
 - **Sensors & Relays**:
-  - `visibilitychange`: Dispatches `OPPORTUNISTIC_SYNC` to background if cache is stale past `syncInterval`.
-  - `SESSION_INFO_EVENT`: Relays detected session info to background via `REPORT_SESSION`.
+  - `visibilitychange`: MAIN republishes its session on activation; enabled identified content dispatches profile-scoped `OPPORTUNISTIC_SYNC`, with staleness checked in background.
+  - `SESSION_INFO_EVENT`: Receives full opaque `DATASYNC_ID`, optional `USER_ACCOUNT_NAME`, `SESSION_INDEX` and `DELEGATED_SESSION_ID` from verified `ytcfg` paths. MAIN samples config on bootstrap payload access, DOM readiness and page publications; it deduplicates unchanged samples; only visible documents report `REPORT_SESSION`, so hidden tabs do not select the active global account.
+  - `GET_ACCOUNT_SESSION`: Returns the isolated document's normalized local session to the popup and keyboard shortcuts. This identifies their intended profile without relying on the last globally reporting tab.
   - `TOAST_EVENT` / `CLOSE_TOAST_EVENT`: Relays isolated world notifications to MAIN world for native toast rendering.
-  - `REMOVE_CACHED_VIDEO_EVENT`: Relays immediate video deletions from MAIN world to update `chrome.storage.local` atomically via `removeCachedVideo`.
+  - `REMOVE_CACHED_VIDEO_EVENT`: Validates profile/playlist/video fields and sends `REMOVE_CACHED_VIDEO` to background. A serialized owner check and sync cancellation precede the cache update; obsolete documents cannot edit another profile's cache.
   - `GET_TAB_DIAGNOSTICS`: Responds with page type, viewport, the MAIN readiness marker, grid presence, and a validated on-demand MAIN snapshot. The `YTWL_TAB_DIAGNOSTICS_REQUEST` / `YTWL_TAB_DIAGNOSTICS_RESPONSE` relay has a 200ms deadline; its result distinguishes success, timeout, malformed response and page error. The MAIN snapshot includes bridge/cache/feed state, target presence as a boolean, and only the ten experiment flags read by `utils/grid.ts`. Unreadable/invalid flags produce `experiments: null` while retaining the other page state; `{}` means a valid empty flag set. A readiness marker alone does not establish bridge delivery. Page-origin diagnostic/log event strings are bounded before parsing.
 
 ---
@@ -188,8 +189,23 @@ interface LogEntry {
   count?: number;
 }
 
+interface SessionInfo {
+  sessionIndex?: number | null;
+  delegatedSessionId?: string;
+  dataSyncId?: string; // full opaque DATASYNC_ID; optional only for legacy/unresolved states
+  accountName?: string; // display label only
+}
+
+interface AccountSettings {
+  version: 1;
+  profiles: Record<string, { settings: AppSettings; name?: string }>; // key: yt:<full DATASYNC_ID>
+  unclaimedSettings?: AppSettings; // legacy preferences awaiting the first identified profile
+}
+
 interface StorageSchema {
-  settings: AppSettings;
+  settings: AppSettings; // active projection for background scheduling/sync consumers
+  accountSettings?: AccountSettings;
+  sessionInfo?: SessionInfo; // canonical session, committed with its projection/cache transition
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
@@ -212,10 +228,15 @@ interface RemoteConfigState {
 
 > **Note on InnerTube Context Cache:** `innertube_context_cache` is stored in `chrome.storage.local` under `INNERTUBE_CONTEXT_CACHE_KEY` separately with a 24h TTL, outside the core `StorageSchema` interface. When `clientVersion` changes via remote config, this cache is automatically cleared to ensure clean session generation.
 
+Profile settings have no TTL and survive logout/cache resets. New profiles receive standard enabled defaults. Existing global preferences are claimed once by the first identified profile, including when an anonymous report precedes discovery; they are not copied to later profiles. Legacy top-level session fields are read only until canonical `sessionInfo` exists. See [storage migrations](storage-migrations.md) for recovery/version rules and [identity evidence](youtube/account-identity-2026-10-26.md) for the YouTube contract and unverified scenarios.
+
+The options UI lists locally known profiles and binds its initial selection to the active YouTube tab, otherwise the stored session. An unreadable active YouTube tab does not fall back to another profile. Selection stays bound across later global session changes; settings writes include its explicit ID, and sync progress/controls apply only to the current cache owner. Existing per-document feed settings, including enablement, take effect on reload; switching document identity resets replay state and horizontal-row resources.
+
 ### 3.2 Volatile Session Storage (`chrome.storage.session`)
 
 ```typescript
 interface SyncProgress {
+  dataSyncId?: string; // owner; unscoped legacy progress is not displayed
   type: 'quick' | 'full';
   phase: 'fetching' | 'saving';
   fetched: number;

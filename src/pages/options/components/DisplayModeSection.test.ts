@@ -9,7 +9,12 @@ vi.mock('../stores/settings.svelte', async importOriginal => {
   const original = await importOriginal<typeof import('../stores/settings.svelte')>();
   return { ...original, getSettingsContext: () => store };
 });
-beforeEach(() => { store = createSettingsStore(); vi.spyOn(store, 'save').mockResolvedValue(); });
+beforeEach(() => {
+  store = createSettingsStore();
+  store.loaded = true;
+  store.selectedAccountId = 'profile||';
+  vi.spyOn(store, 'save').mockResolvedValue();
+});
 afterEach(() => { cleanup(); store.destroy(); vi.restoreAllMocks(); });
 
 describe('horizontal top-row setting', () => {

@@ -77,7 +77,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 
     // Publication without a bridge is deliberately native for this lifecycle.
     // Do not adopt its target later through an unrelated continuation.
-    if (!context.bridgeData) return { data, modified: false };
+    if (!context.bridgeData || !isCacheOwnerValid(context)) return { data, modified: false };
 
     // Never modify feeds when a topic filter chip (e.g. Music, Gaming) is active.
     if (context.feedSession.isNativeChipActive) {
@@ -92,10 +92,6 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     if (!isContinuation) updateActiveFeedTarget(data, context);
-
-    if (!isCacheOwnerValid(context)) {
-      return { data, modified: false };
-    }
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
       if (context.bridgeData?.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
@@ -426,30 +422,18 @@ function isFullFeedMode(mode: DisplayMode): boolean {
   return mode === 'full-feed';
 }
 
-function getCurrentSessionInfo(win: YtWindow): { sessionIndex?: number | null, delegatedSessionId?: string } {
-  return extractSessionInfoFromYtcfg(win.ytcfg) ?? { sessionIndex: null };
-}
-
 export function isCacheOwnerValid(context: ModifyContext): boolean {
-  if (!context.bridgeData) return false;
-  
-  // Guard for Node.js test environments (e.g. Vitest runs without DOM window simulation in isolated unit tests).
-  if (typeof window === 'undefined') return true;
-
-  const win = window as unknown as YtWindow;
-  const currentSession = getCurrentSessionInfo(win);
-
-  const { cacheOwnerSessionIndex, cacheOwnerDelegatedSessionId } = context.bridgeData;
-
-  const currentSessionIndex = currentSession.sessionIndex ?? null;
-  const ownerSessionIndex = cacheOwnerSessionIndex ?? null;
-  const currentDelegatedId = currentSession.delegatedSessionId ?? null;
-  const ownerDelegatedId = cacheOwnerDelegatedSessionId ?? null;
-
-  if (currentSessionIndex !== ownerSessionIndex || currentDelegatedId !== ownerDelegatedId) {
+  const bridge = context.bridgeData;
+  if (!bridge || typeof window === 'undefined') return false;
+  const currentSession = extractSessionInfoFromYtcfg((window as unknown as YtWindow).ytcfg);
+  // A matching authuser index alone cannot establish a persistent profile owner.
+  if (!currentSession?.dataSyncId || currentSession.sessionIndex == null
+    || bridge.settingsAccountId !== currentSession.dataSyncId
+    || bridge.cacheOwnerDataSyncId !== currentSession.dataSyncId) return false;
+  if (currentSession.sessionIndex !== bridge.cacheOwnerSessionIndex
+    || (currentSession.delegatedSessionId ?? null) !== (bridge.cacheOwnerDelegatedSessionId ?? null)) {
     traceFeed('Feed modification blocked: bridge cache belongs to a different YouTube account.');
     return false;
   }
-  
   return true;
 }

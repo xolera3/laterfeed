@@ -13,10 +13,10 @@ import { resolvePageType } from '../../shared/pageRouter';
 import type { BridgePayload, YtWindow, YtFeedItem } from '../../shared/types';
 import { toast, closeToast } from '../../adapters/youtube/notifier';
 import type { ToastOptions } from '../../adapters/youtube/notifier';
-import { initSessionTracking } from './dispatchSessionInfo';
+import { dispatchSessionInfo, initSessionTracking } from './dispatchSessionInfo';
 import { initYtEventDebugger } from './eventDebugger';
 import { initYtExperimentDebugger } from './experimentDebugger';
-import { modifyResponseData } from './feedModifier';
+import { isCacheOwnerValid, modifyResponseData } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
 import { acceptPageBridgeData } from './pageBridgeData';
@@ -37,7 +37,7 @@ let bridgeData: BridgePayload | null = null;
 let rawInitialData: unknown = null;
 let patchedInitialData: unknown = null;
 
-const sessionManager = new FeedSessionManager();
+let sessionManager = new FeedSessionManager();
 const getModifyContext = () => ({
   bridgeData,
   currentPage: resolvePageType(window.location.pathname),
@@ -104,6 +104,8 @@ if (__DEV__) {
 // ---------------------------------------------------------------------------
 
 function getOrPatchInitialData(): unknown {
+  // Bootstrap inline config precedes the initial payload; sample it before consumption.
+  dispatchSessionInfo();
   if (patchedInitialData) return patchedInitialData;
   if (!rawInitialData) return null;
 
@@ -152,6 +154,7 @@ function setupInitialDataInterception(): void {
         return getOrPatchInitialData();
       },
       set(newValue: unknown) {
+        dispatchSessionInfo();
         rawInitialData = newValue;
         initialDataConsumed = false;
         patchedInitialData = null;
@@ -177,10 +180,11 @@ installFeedInterception({
   updated: () => customRow.refresh(),
   chipChanged: topic => customRow.nativeChipChanged(topic),
   videoRemoved: videoId => {
-    if (bridgeData) bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
+    if (!bridgeData?.cacheOwnerDataSyncId || !isCacheOwnerValid(getModifyContext())) return;
+    bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
     sessionManager.removeVideo(videoId);
     customRow.refresh();
-    emit(REMOVE_CACHED_VIDEO_EVENT, { videoId });
+    emit(REMOVE_CACHED_VIDEO_EVENT, { videoId, dataSyncId: bridgeData.cacheOwnerDataSyncId, playlistId: bridgeData.settings.playlistId });
   },
   navigateStart: () => customRow.navigateStart(),
   navigateFinish: () => customRow.navigateFinish(),
@@ -206,6 +210,13 @@ function diagnosticState() {
 // ---------------------------------------------------------------------------
 
 listenForDataViaPostMessage((parsed) => {
+  if (bridgeData?.settingsAccountId !== parsed.settingsAccountId) {
+    // Feed replay snapshots and synthetic commands may never cross profiles.
+    sessionManager = new FeedSessionManager();
+    customRow.resetAccount();
+    // An unresolved bootstrap may have been inspected while still unconsumed.
+    if (!initialDataConsumed) patchedInitialData = null;
+  }
   bridgeData = acceptPageBridgeData(bridgeData, parsed);
 
   traceFeed(`Bridge data received: ${parsed.videos.length} videos, cacheStatus=${parsed.cacheStatus}`);

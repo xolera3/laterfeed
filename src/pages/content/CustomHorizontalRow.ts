@@ -22,6 +22,14 @@ export class CustomHorizontalRow {
 
   constructor(private readonly context: () => ModifyContext) {}
 
+  resetAccount(): void {
+    this.clear();
+    this.horizontalSelected = false;
+    this.options = {};
+    this.failed = false;
+    this.navigating = false;
+  }
+
   beginFeed(): void {
     this.failed = false;
     this.options = {};
@@ -82,6 +90,10 @@ export class CustomHorizontalRow {
       this.clear();
       return;
     }
+    if (!isCacheOwnerValid(context)) {
+      this.clear();
+      return;
+    }
     if (this.view && (!this.view.isAttached || !this.homeBrowse())) this.clear();
     if (!isActivePage(context.currentPage)) {
       this.stopWaiting();
@@ -100,7 +112,6 @@ export class CustomHorizontalRow {
       this.view.setActive(visible);
       return;
     }
-    if (!isCacheOwnerValid(context)) return;
     const videos = getInjectableVideos(bridge);
     if (videos.length === 0) {
       this.clear();

@@ -2,6 +2,7 @@
 
 import type {
   AppSettings,
+  AccountSettings,
   CachedVideo,
   SessionInfo,
   StorageSchema,
@@ -12,7 +13,7 @@ import type {
   RemoteConfigState,
 } from './types';
 import * as v from 'valibot';
-import { AppSettingsSchema, LogEntrySchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID } from './schemas';
+import { AccountSettingsSchema, AppSettingsSchema, DataSyncIdSchema, LogEntrySchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS } from './schemas';
 import { logger } from './logger';
 
 type StorageResult = Partial<StorageSchema>;
@@ -39,13 +40,59 @@ function setSession(data: Partial<SessionStorageSchema>): Promise<void> {
 // Settings
 // ---------------------------------------------------------------------------
 
-export async function loadSettings(): Promise<AppSettings> {
-  const result = await get(['settings']);
+export function accountSettingsKey(dataSyncId: string): string {
+  return `yt:${v.parse(DataSyncIdSchema, dataSyncId)}`;
+}
+
+/** Validate persisted profile settings at their loading/version boundary. */
+export async function loadAccountSettings(): Promise<AccountSettings> {
+  const result = await get(['accountSettings', 'settings']);
+  return readAccountSettings(result);
+}
+
+function readAccountSettings(result: StorageResult): AccountSettings {
+  if (result.accountSettings !== undefined) return v.parse(AccountSettingsSchema, result.accountSettings);
+  return {
+    version: 1,
+    profiles: {},
+    unclaimedSettings: v.parse(AppSettingsSchema, result.settings ?? {}),
+  };
+}
+
+/** No argument reads the active projection; null represents an unresolved profile. */
+export async function loadSettings(dataSyncId?: string | null): Promise<AppSettings> {
+  const result = dataSyncId === null ? {} : await get(dataSyncId === undefined ? ['settings'] : ['accountSettings', 'settings']);
+  return readSettings(result, dataSyncId);
+}
+
+function readSettings(result: StorageResult, dataSyncId?: string | null): AppSettings {
+  if (dataSyncId === null) return { ...DEFAULT_SETTINGS, enabled: false };
+  if (dataSyncId !== undefined) {
+    const state = readAccountSettings(result);
+    return state.profiles[accountSettingsKey(dataSyncId)]?.settings ?? { ...DEFAULT_SETTINGS };
+  }
   return v.parse(AppSettingsSchema, result.settings ?? {});
 }
 
-export async function saveSettings(settings: AppSettings): Promise<void> {
-  await set({ settings });
+/** Caller serializes profile writes with session transitions in the background. */
+export async function saveSettings(settings: AppSettings, dataSyncId?: string): Promise<void> {
+  const parsed = v.parse(AppSettingsSchema, settings);
+  const session = await loadSessionInfo();
+  const targetId = dataSyncId ?? session.dataSyncId;
+  if (targetId === undefined) {
+    await set({ settings: parsed });
+    return;
+  }
+  const state = await loadAccountSettings();
+  const key = accountSettingsKey(targetId);
+  const profile = state.profiles[key];
+  await set({
+    accountSettings: {
+      ...state,
+      profiles: { ...state.profiles, [key]: { ...profile, settings: parsed } },
+    },
+    ...(session.dataSyncId === targetId ? { settings: parsed } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -124,21 +171,41 @@ export async function clearAccountData(): Promise<void> {
  * Atomically clears video cache, resets sync metadata, and updates session identifiers.
  * Guarantees a consistent atomic state transition on account switch or logout.
  */
-export async function resetAccountSession(session: SessionInfo): Promise<void> {
+export async function resetAccountSession(
+  session: SessionInfo,
+  options: { preserveCache?: boolean } = {},
+): Promise<void> {
   const parsed = v.parse(SessionInfoSchema, session);
-  const toRemove: (keyof StorageSchema)[] = [];
-  if (parsed.sessionIndex === undefined) toRemove.push('sessionIndex');
-  if (parsed.delegatedSessionId === undefined) toRemove.push('delegatedSessionId');
-
-  if (toRemove.length > 0) {
-    await chrome.storage.local.remove(toRemove);
+  let state = await loadAccountSettings();
+  const current = options.preserveCache ? await loadSessionInfo() : undefined;
+  const preserveCache = options.preserveCache
+    && typeof parsed.sessionIndex === 'number'
+    && typeof current?.sessionIndex === 'number'
+    && parsed.dataSyncId !== undefined
+    && parsed.dataSyncId === current.dataSyncId;
+  let settings = { ...DEFAULT_SETTINGS, enabled: false };
+  if (typeof parsed.sessionIndex === 'number' && parsed.dataSyncId !== undefined) {
+    const key = accountSettingsKey(parsed.dataSyncId);
+    const profile = state.profiles[key];
+    settings = profile?.settings ?? state.unclaimedSettings ?? { ...DEFAULT_SETTINGS };
+    state = {
+      version: 1,
+      profiles: {
+        ...state.profiles,
+        [key]: {
+          settings,
+          ...(profile?.name !== undefined ? { name: profile.name } : {}),
+          ...(parsed.accountName !== undefined ? { name: parsed.accountName } : {}),
+        },
+      },
+    };
   }
 
   await set({
-    cachedVideos: [],
-    syncMeta: DEFAULT_SYNC_META,
-    ...(parsed.sessionIndex !== undefined ? { sessionIndex: parsed.sessionIndex } : {}),
-    ...(parsed.delegatedSessionId !== undefined ? { delegatedSessionId: parsed.delegatedSessionId } : {}),
+    sessionInfo: parsed,
+    accountSettings: state,
+    settings,
+    ...(!preserveCache ? { cachedVideos: [], syncMeta: DEFAULT_SYNC_META } : {}),
   });
 }
 
@@ -208,40 +275,30 @@ export async function clearSyncLogs(): Promise<void> {
  * Saves session identifiers to local storage.
  *
  * Storage lifecycle semantics:
- * - `undefined`: removes the key from storage (uninitialized state on install or full reset).
- * - `null`: explicitly persists `{ sessionIndex: null }` (evaluated anonymous / guest state).
- * - `number`: explicitly persists active account index.
+ * Missing fields inside the canonical record represent uninitialized identifiers;
+ * null represents anonymous and a number represents the current account selector.
  */
 export async function saveSessionInfo(
   sessionIndex?: number | string | null,
   delegatedSessionId?: string,
+  dataSyncId?: string,
+  accountName?: string,
 ): Promise<void> {
-  const parsed = v.parse(SessionInfoSchema, { sessionIndex, delegatedSessionId });
-
-  const toRemove: (keyof StorageSchema)[] = [];
-  if (parsed.sessionIndex === undefined) toRemove.push('sessionIndex');
-  if (parsed.delegatedSessionId === undefined) toRemove.push('delegatedSessionId');
-
-  if (toRemove.length > 0) {
-    await chrome.storage.local.remove(toRemove);
-  }
-
-  const toSet: Partial<StorageSchema> = {};
-  if (parsed.sessionIndex !== undefined) toSet.sessionIndex = parsed.sessionIndex;
-  if (parsed.delegatedSessionId !== undefined) toSet.delegatedSessionId = parsed.delegatedSessionId;
-
-  if (Object.keys(toSet).length > 0) {
-    await set(toSet);
-  }
+  const parsed = v.parse(SessionInfoSchema, { sessionIndex, delegatedSessionId, dataSyncId, accountName });
+  await set({ sessionInfo: parsed });
 }
 
 export async function loadSessionInfo(): Promise<SessionInfo> {
-  const result = await get(['sessionIndex', 'delegatedSessionId']);
-  
-  return {
+  const result = await get(['sessionInfo', 'sessionIndex', 'delegatedSessionId']);
+  return readSessionInfo(result);
+}
+
+function readSessionInfo(result: StorageResult): SessionInfo {
+  if (result.sessionInfo !== undefined) return v.parse(SessionInfoSchema, result.sessionInfo);
+  return v.parse(SessionInfoSchema, {
     sessionIndex: result.sessionIndex,
     delegatedSessionId: result.delegatedSessionId,
-  };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +306,30 @@ export async function loadSessionInfo(): Promise<SessionInfo> {
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_SYNC_META: SyncMeta = { cachedVideoCount: 0, syncedPlaylistId: DEFAULT_PLAYLIST_ID };
+
+/** Read cache, its owner and profile preferences without a torn account transition. */
+export async function loadAccountSnapshot(
+  dataSyncId?: string | null,
+  options: { includeVideos?: boolean } = {},
+): Promise<{
+  settings: AppSettings;
+  sessionInfo: SessionInfo;
+  syncMeta: SyncMeta;
+  videos: CachedVideo[];
+}> {
+  const keys: (keyof StorageSchema)[] = [
+    'settings', 'accountSettings', 'sessionInfo', 'sessionIndex', 'delegatedSessionId', 'syncMeta',
+  ];
+  // The options UI refreshes progress frequently and only needs ownership/metadata.
+  if (options.includeVideos !== false) keys.push('cachedVideos');
+  const result = await get(keys);
+  return {
+    settings: readSettings(result, dataSyncId),
+    sessionInfo: readSessionInfo(result),
+    syncMeta: { ...DEFAULT_SYNC_META, ...(result.syncMeta ?? {}) },
+    videos: result.cachedVideos ?? [],
+  };
+}
 
 export async function loadSyncMeta(): Promise<SyncMeta> {
   const result = await get(['syncMeta']);

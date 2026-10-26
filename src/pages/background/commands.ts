@@ -1,11 +1,14 @@
 /** Background command dispatcher for extension keyboard shortcuts. */
 
 import { resolvePageType } from '../../shared/pageRouter';
-import { loadSessionInfo, loadSettings, saveSettings } from '../../shared/storage';
+import { loadSessionInfo, loadSettings } from '../../shared/storage';
 import { isSessionAnonymous, isSessionUninitialized } from '../../shared/session';
-import type { DisplayMode } from '../../shared/types';
+import type { DisplayMode, SessionInfo } from '../../shared/types';
+import { SessionInfoSchema } from '../../shared/schemas';
+import * as v from 'valibot';
 import { bgLogger } from './backgroundLogger';
 import { runSingleSync } from './syncRunner';
+import { saveAccountSettings } from './sessionCoordinator';
 
 export const COMMAND_TOGGLE_MODE = 'toggle-mode';
 export const COMMAND_QUICK_SYNC = 'quick-sync';
@@ -20,9 +23,32 @@ const TOAST_DURATION_IN_PROGRESS_MS = 15_000;
 const TOAST_DURATION_RESULT_MS = 4_000;
 const TOAST_DURATION_ERROR_MS = 5_000;
 
+async function getCommandSession(tab: chrome.tabs.Tab | undefined): Promise<SessionInfo | null> {
+  if (!tab) return loadSessionInfo();
+  if (tab.id === undefined || tab.discarded || tab.frozen) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const response: unknown = await Promise.race([
+      chrome.tabs.sendMessage(tab.id, { type: 'GET_ACCOUNT_SESSION' }),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 500); }),
+    ]);
+    const parsed = v.safeParse(SessionInfoSchema, response);
+    return parsed.success ? parsed.output : null;
+  } catch (error) {
+    bgLogger.debug('Commands', 'Could not identify the active YouTube account', error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Toggles between 'full-feed' and the user's previously active display mode. */
 export async function handleToggleMode(): Promise<void> {
-  const settings = await loadSettings();
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true, url: DESKTOP_YOUTUBE_URL_PATTERNS });
+  const session = await getCommandSession(activeTab);
+  if (!session?.dataSyncId) return;
+  const settings = await loadSettings(session.dataSyncId);
+  if (!settings.enabled) return;
   let nextDisplayMode: DisplayMode;
   let nextPreviousMode = settings.previousDisplayMode;
 
@@ -33,7 +59,7 @@ export async function handleToggleMode(): Promise<void> {
     nextDisplayMode = 'full-feed';
   }
 
-  await saveSettings({
+  await saveAccountSettings(session.dataSyncId, {
     ...settings,
     displayMode: nextDisplayMode,
     previousDisplayMode: nextPreviousMode,
@@ -42,12 +68,6 @@ export async function handleToggleMode(): Promise<void> {
   bgLogger.info('Commands', `Mode toggled: ${settings.displayMode} -> ${nextDisplayMode}`);
 
   try {
-    const [activeTab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-      url: DESKTOP_YOUTUBE_URL_PATTERNS,
-    });
-
     if (activeTab?.id && activeTab.url) {
       const pathname = new URL(activeTab.url).pathname;
       if (resolvePageType(pathname) === 'home') {
@@ -81,7 +101,11 @@ export async function handleQuickSync(): Promise<void> {
   });
   const activeTabId = activeTab?.id;
 
-  const sessionInfo = await loadSessionInfo();
+  const sessionInfo = await getCommandSession(activeTab);
+  if (!sessionInfo || !sessionInfo.dataSyncId && !isSessionAnonymous(sessionInfo)) {
+    sendTabToast(activeTabId, 'LaterFeed: Sync skipped: Open or refresh YouTube to identify this account', TOAST_DURATION_RESULT_MS);
+    return;
+  }
   if (isSessionUninitialized(sessionInfo)) {
     sendTabToast(activeTabId, 'LaterFeed: Sync skipped: Open or refresh YouTube to get started', TOAST_DURATION_RESULT_MS);
     return;
@@ -91,10 +115,13 @@ export async function handleQuickSync(): Promise<void> {
     return;
   }
 
+  const settings = await loadSettings(sessionInfo.dataSyncId);
+  if (!settings.enabled) return;
+
   sendTabToast(activeTabId, 'LaterFeed: Syncing Watch Later…', TOAST_DURATION_IN_PROGRESS_MS);
 
   try {
-    const result = await runSingleSync('quick', 'manual');
+    const result = await runSingleSync('quick', 'manual', sessionInfo.dataSyncId);
 
     if (result.ok) {
       sendTabToast(activeTabId, 'LaterFeed: Watch Later synced.', TOAST_DURATION_RESULT_MS);

@@ -31,10 +31,37 @@ export type VideoOrder = AppSettings['videoOrder'];
 
 export const DEFAULT_SETTINGS: AppSettings = v.parse(AppSettingsSchema, {});
 
+/** Opaque YouTube storage namespace; the delimiter is not part of our contract. */
+export const DataSyncIdSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(256),
+  v.check((value) => value.trim().length > 0, 'Account identifier must not be blank'),
+);
+
+export const AccountSettingsSchema = v.object({
+  version: v.literal(1),
+  profiles: v.record(
+    v.pipe(
+      v.string(),
+      v.startsWith('yt:'),
+      v.minLength(4),
+      v.maxLength(259),
+      v.check((key) => key.slice(3).trim().length > 0, 'Account key must contain an identifier'),
+    ),
+    v.object({ settings: AppSettingsSchema, name: v.optional(v.pipe(v.string(), v.maxLength(100))) }),
+  ),
+  /** Legacy global preferences are claimed by the first identified profile only. */
+  unclaimedSettings: v.optional(AppSettingsSchema),
+});
+
+export type AccountSettings = v.InferOutput<typeof AccountSettingsSchema>;
+
 const NullishSessionIndexSchema = v.nullish(
   v.pipe(
     v.union([v.string(), v.number(), v.null()]),
-    v.transform((val) => (val === null || val === '' ? null : Number(val)))
+    v.transform((val) => (val === null || val === '' ? null : Number(val))),
+    v.check((index) => index === null || (Number.isSafeInteger(index) && index >= 0), 'Invalid account index'),
   )
 );
 
@@ -47,6 +74,8 @@ export const SessionInfoSchema = v.object({
    */
   sessionIndex: NullishSessionIndexSchema,
   delegatedSessionId: v.optional(v.string()),
+  dataSyncId: v.optional(DataSyncIdSchema),
+  accountName: v.optional(v.pipe(v.string(), v.maxLength(100))),
 });
 
 export type SessionInfo = v.InferOutput<typeof SessionInfoSchema>;
@@ -76,10 +105,17 @@ export const RemoteConfigSchema = v.looseObject({
 
 /** Internal message contract for chrome.runtime.sendMessage. */
 export const ExtensionMessageSchema = v.variant('type', [
-  v.object({ type: v.literal('MANUAL_SYNC') }),
-  v.object({ type: v.literal('FULL_SYNC') }),
-  v.object({ type: v.literal('OPPORTUNISTIC_SYNC') }),
+  v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema) }),
+  v.object({ type: v.literal('FULL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema) }),
+  v.object({ type: v.literal('OPPORTUNISTIC_SYNC'), dataSyncId: v.optional(DataSyncIdSchema) }),
   v.object({ type: v.literal('REPORT_SESSION'), payload: SessionInfoSchema }),
+  v.object({ type: v.literal('SAVE_ACCOUNT_SETTINGS'), dataSyncId: DataSyncIdSchema, settings: AppSettingsSchema }),
+  v.object({
+    type: v.literal('REMOVE_CACHED_VIDEO'),
+    videoId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+    dataSyncId: DataSyncIdSchema,
+    playlistId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+  }),
   v.object({ type: v.literal('APPEND_LOG'), payload: LogEntrySchema }),
 ]);
 

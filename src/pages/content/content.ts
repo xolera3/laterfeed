@@ -1,12 +1,6 @@
-import {
-  loadCachedVideos,
-  loadSessionInfo,
-  loadSettings,
-  loadSyncMeta,
-  removeCachedVideo,
-} from '../../shared/storage';
+import { loadAccountSnapshot } from '../../shared/storage';
 import * as v from 'valibot';
-import { SessionInfoSchema } from '../../shared/schemas';
+import { DataSyncIdSchema, SessionInfoSchema } from '../../shared/schemas';
 import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
@@ -18,7 +12,7 @@ import {
   emit,
   on,
 } from '../../shared/bridge';
-import type { BridgePayload, CacheStatus, SessionReportResult, SyncMeta } from '../../shared/types';
+import type { BridgePayload, CacheStatus, SessionInfo, SessionReportResult, SyncMeta } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
@@ -85,6 +79,8 @@ let lastKnownCacheStatus: CacheStatus | 'unknown' = 'unknown';
 let currentDispatchId = 0;
 let pendingBridgePayload: BridgePayload | null = null;
 let mainWorldReady = false;
+let pageSession: SessionInfo | null = null;
+let pageSettingsEnabled = false;
 
 document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
   logger.debug('[Bridge] MAIN_WORLD_READY_EVENT received in isolated world.');
@@ -99,32 +95,34 @@ document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
 async function dispatchBridgeData(): Promise<void> {
   const dispatchId = ++currentDispatchId;
   try {
-    const [videos, settings, sessionInfo, syncMeta] = await Promise.all([
-      loadCachedVideos(),
-      loadSettings(),
-      loadSessionInfo(),
-      loadSyncMeta(),
-    ]);
+    const { videos, settings, sessionInfo, syncMeta } = await loadAccountSnapshot(pageSession?.dataSyncId ?? null);
 
     if (dispatchId !== currentDispatchId) return;
 
-    const cacheStatus = deriveCacheStatus(sessionInfo.sessionIndex, syncMeta, videos.length);
+    const matchesOwner = !!pageSession?.dataSyncId && pageSession.dataSyncId === sessionInfo.dataSyncId;
+    const matchesSource = matchesOwner && settings.playlistId === syncMeta.syncedPlaylistId;
+    const ownVideos = matchesSource ? videos : [];
+    const cacheStatus = !pageSession?.dataSyncId ? 'awaiting-session'
+      : matchesSource ? deriveCacheStatus(pageSession.sessionIndex, syncMeta, ownVideos.length) : 'pending-sync';
+    pageSettingsEnabled = !!pageSession?.dataSyncId && settings.enabled;
     const payload: BridgePayload = {
-      videos,
+      videos: ownVideos,
       settings,
       cacheStatus,
+      settingsAccountId: pageSession?.dataSyncId,
+      cacheOwnerDataSyncId: sessionInfo.dataSyncId,
       cacheOwnerSessionIndex: sessionInfo.sessionIndex,
       cacheOwnerDelegatedSessionId: sessionInfo.delegatedSessionId,
     };
 
-    if (lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
+    if (pageSettingsEnabled && lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
       emitCloseToast('ytwl-sync');
       emitToast('LaterFeed: Watch Later synced. Refresh to view.', {
         duration: 6000,
         id: 'ytwl-sync-done',
         showOnce: true,
       });
-    } else if (lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'synced-empty') {
+    } else if (!pageSettingsEnabled || lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'synced-empty') {
       emitCloseToast('ytwl-sync');
     }
     lastKnownCacheStatus = cacheStatus;
@@ -141,7 +139,7 @@ async function dispatchBridgeData(): Promise<void> {
       pendingBridgePayload = payload;
     }
 
-    logger.log(`Bridge dispatched: ${videos.length} videos, cacheStatus=${cacheStatus}`);
+    logger.log(`Bridge dispatched: ${ownVideos.length} videos, cacheStatus=${cacheStatus}`);
   } catch (err) {
     if (dispatchId !== currentDispatchId) return;
     logger.error('Failed to load cache or dispatch bridge data:', err);
@@ -156,34 +154,43 @@ async function dispatchBridgeData(): Promise<void> {
 // Session info — passive sensor reporting to background coordinator
 // ---------------------------------------------------------------------------
 
+async function reportPageSession(): Promise<void> {
+  const session = pageSession;
+  if (!session || document.visibilityState !== 'visible') return;
+  const response = (await chrome.runtime.sendMessage({
+    type: 'REPORT_SESSION',
+    payload: session,
+  }).catch((err) => {
+    logger.warn('Failed to report session to background:', err);
+    return null;
+  })) as SessionReportResult | null;
+  if (pageSession !== session) return;
+  await dispatchBridgeData();
+  checkOpportunisticSync();
+  if (response?.status === 'transitioned' && pageSettingsEnabled) {
+    emitToast('LaterFeed: Syncing Watch Later…', { duration: 15000, id: 'ytwl-sync' });
+  }
+}
+
 function listenForSessionInfo(): void {
-  on(
-    SESSION_INFO_EVENT,
-    async (rawData) => {
-      if (typeof chrome !== 'undefined' && chrome.extension?.inIncognitoContext) {
-        return;
-      }
-
-      const sessionResult = v.safeParse(SessionInfoSchema, rawData);
-      if (!sessionResult.success) {
-        logger.warn('Received invalid session info from page:', sessionResult.issues);
-        return;
-      }
-
-      const response = (await chrome.runtime.sendMessage({
-        type: 'REPORT_SESSION',
-        payload: sessionResult.output,
-      }).catch((err) => {
-        logger.warn('Failed to report session to background:', err);
-        return null;
-      })) as SessionReportResult | null;
-
-      if (response?.status === 'transitioned') {
-        emitToast('LaterFeed: Syncing Watch Later…', { duration: 15000, id: 'ytwl-sync' });
-      }
-    },
-    { once: true },
-  );
+  on(SESSION_INFO_EVENT, async (rawData) => {
+    if (typeof chrome !== 'undefined' && chrome.extension?.inIncognitoContext) return;
+    const result = v.safeParse(SessionInfoSchema, rawData);
+    if (!result.success) {
+      logger.warn('Received invalid session info from page:', result.issues);
+      return;
+    }
+    pageSession = result.output;
+    pageSettingsEnabled = false;
+    // Invalidates pending reads before any report awaits a privileged transition.
+    currentDispatchId += 1;
+    pendingBridgePayload = null;
+    // Known profile preferences/cache can reach bootstrap before the worker replies.
+    // A first migration has no identified cache owner, so it still stays native.
+    const session = pageSession;
+    await dispatchBridgeData();
+    if (pageSession === session && document.visibilityState === 'visible') await reportPageSession();
+  });
 }
 
 function listenForLogs(): void {
@@ -201,16 +208,20 @@ function listenForLogs(): void {
   });
 }
 
+const CachedRemovalSchema = v.object({
+  videoId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+  dataSyncId: DataSyncIdSchema,
+  playlistId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+});
+
 function listenForVideoRemovals(): void {
-  on<{ videoId: string }>(REMOVE_CACHED_VIDEO_EVENT, async ({ videoId }) => {
-    if (!videoId || typeof videoId !== 'string') return;
+  on(REMOVE_CACHED_VIDEO_EVENT, async (rawData) => {
+    const result = v.safeParse(CachedRemovalSchema, rawData);
+    if (!result.success || result.output.dataSyncId !== pageSession?.dataSyncId) return;
     try {
-      const removed = await removeCachedVideo(videoId);
-      if (removed) {
-        logger.info(`[ContentScript] Removed video ${videoId} from persistent storage.`);
-      }
+      await chrome.runtime.sendMessage({ type: 'REMOVE_CACHED_VIDEO', ...result.output });
     } catch (err) {
-      logger.error(`[ContentScript] Failed to remove video ${videoId} from storage:`, err);
+      logger.error('Failed to remove video from profile cache:', err);
     }
   });
 }
@@ -218,23 +229,18 @@ function listenForVideoRemovals(): void {
 // Opportunistic Sync: Signals the background script when the user actually looks at the tab.
 // This compensates for missed background periodic syncs (e.g. if the tab was suspended).
 function checkOpportunisticSync(): void {
-  if (document.visibilityState === 'visible') {
-    chrome.runtime.sendMessage({ type: 'OPPORTUNISTIC_SYNC' }).catch((err) => {
+  if (document.visibilityState === 'visible' && pageSettingsEnabled && pageSession?.dataSyncId) {
+    chrome.runtime.sendMessage({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: pageSession.dataSyncId }).catch((err) => {
       logger.debug('Opportunistic sync message failed (likely background suspended or disconnected)', err);
     });
   }
-}
-
-function initOpportunisticSync(): void {
-  checkOpportunisticSync();
-  document.addEventListener('visibilitychange', checkOpportunisticSync);
 }
 
 function initStorageBridgeSync(): void {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
 
-    if (changes.settings || changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
+    if (changes.settings || changes.accountSettings || changes.sessionInfo || changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
       void dispatchBridgeData();
     }
   });
@@ -242,6 +248,11 @@ function initStorageBridgeSync(): void {
 
 function listenForTabMessages(): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === 'GET_ACCOUNT_SESSION') {
+      sendResponse(pageSession);
+      return false;
+    }
+
     if (message?.type === 'GET_TAB_DIAGNOSTICS') {
       void (async () => {
         try {
@@ -291,6 +302,5 @@ listenForSessionInfo();
 listenForLogs();
 listenForVideoRemovals();
 initStorageBridgeSync();
-initOpportunisticSync();
 listenForTabMessages();
 void dispatchBridgeData();

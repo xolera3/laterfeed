@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFeedInterception } from './feedInterception';
 import { FeedSessionManager } from './FeedSessionManager';
 import { modifyResponseData, type ModifyContext } from './feedModifier';
-import { DEFAULT_SETTINGS, type BridgePayload, type YtFeedItem } from '../../shared/types';
+import { DEFAULT_SETTINGS, type BridgePayload, type YtFeedItem, type YtWindow } from '../../shared/types';
 import * as v from 'valibot';
 import { YtActionSchema } from '../../shared/schemas';
 
@@ -36,9 +36,10 @@ function action(actionName: string, command?: unknown, target: Element = documen
   target.dispatchEvent(new CustomEvent('yt-action', { detail: { actionName, args: [command] }, bubbles: true }));
 }
 beforeEach(() => {
+  (window as unknown as YtWindow).ytcfg = { get: key => key === 'SESSION_INDEX' ? '0' : key === 'DATASYNC_ID' ? 'profile-a||' : undefined };
   bridge = { settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'full-feed', filterWatched: false },
     videos: Array.from({ length: 10 }, (_, i) => ({ id: `wl${i}`, title: `Saved ${i}`, thumbnailUrl: 'https://example.com/thumb.jpg' })),
-    cacheStatus: 'ready', cacheOwnerSessionIndex: null, cacheOwnerDelegatedSessionId: undefined };
+    cacheStatus: 'ready', cacheOwnerSessionIndex: 0, settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||', cacheOwnerDelegatedSessionId: undefined };
   onNewFeed = vi.fn<() => void>();
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager(), onNewFeed };
   callbacks = callbackOptions();

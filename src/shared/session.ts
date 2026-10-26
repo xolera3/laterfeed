@@ -36,7 +36,7 @@ export function isSameSession(
   const aDelegated = aData?.delegatedSessionId?.trim() || undefined;
   const bDelegated = bData?.delegatedSessionId?.trim() || undefined;
 
-  return aIndex === bIndex && aDelegated === bDelegated;
+  return aIndex === bIndex && aDelegated === bDelegated && aData?.dataSyncId === bData?.dataSyncId;
 }
 
 /** Returns true if the session contains an active, authenticated account index. */
@@ -70,6 +70,9 @@ export function getSessionSyncBlockReason(session: SessionInfo | null | undefine
   }
   if (isSessionAnonymous(session)) {
     return 'You are not logged into YouTube.';
+  }
+  if (!session?.dataSyncId) {
+    return 'Please open or refresh YouTube to identify this account.';
   }
   return null;
 }

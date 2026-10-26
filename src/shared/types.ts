@@ -1,10 +1,10 @@
 /** Canonical shared types used across all extension layers. */
 
 export { DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from './schemas';
-export type { AppSettings, DisplayMode, VideoOrder, SessionInfo, LogEntry } from './schemas';
+export type { AccountSettings, AppSettings, DisplayMode, VideoOrder, SessionInfo, LogEntry } from './schemas';
 
 import { DEFAULT_PLAYLIST_ID } from './schemas';
-import type { AppSettings, LogEntry, SessionInfo } from './schemas';
+import type { AccountSettings, AppSettings, LogEntry, SessionInfo } from './schemas';
 
 export const WATCH_LATER_PLAYLIST_ID = DEFAULT_PLAYLIST_ID;
 
@@ -65,6 +65,8 @@ export type SyncResult =
 
 /** Volatile sync progress — stored in chrome.storage.session for live UI updates. */
 export interface SyncProgress {
+  /** Owner of this volatile update; legacy unscoped progress is not displayed. */
+  dataSyncId?: string;
   type: SyncType;
   phase: 'fetching' | 'saving';
   fetched: number;
@@ -97,6 +99,8 @@ export interface RemoteConfigState {
 
 export interface StorageSchema {
   settings: AppSettings;
+  accountSettings?: AccountSettings;
+  sessionInfo?: SessionInfo;
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
@@ -114,6 +118,9 @@ export interface SessionStorageSchema {
 export interface BridgePayload {
   videos: CachedVideo[];
   settings: AppSettings;
+  /** Stable profile whose settings are included, independently of the cache owner. */
+  settingsAccountId?: string;
+  cacheOwnerDataSyncId?: string;
   /** Derived from storage on every page load — never stored directly. */
   cacheStatus: CacheStatus;
   /** The session index this cache belongs to. Used to prevent injecting wrong cache on account switch. */

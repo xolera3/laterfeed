@@ -7,13 +7,15 @@ import {
   setupAlarms,
   syncAlarmsOnSettingsChange,
 } from './alarms';
-import { runSingleSync } from './syncRunner';
+import { cancelActiveSync, runSingleSync } from './syncRunner';
 import { fetchRemoteConfig } from './remoteConfig';
 import {
   appendSyncLog,
   loadLastOpportunisticAttemptTime,
   loadSettings,
+  loadSessionInfo,
   loadSyncMeta,
+  removeCachedVideo,
   resetFullSyncFailureCount,
   saveLastOpportunisticAttemptTime,
 } from '../../shared/storage';
@@ -22,7 +24,8 @@ import * as v from 'valibot';
 import { ExtensionMessageSchema } from '../../shared/schemas';
 import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
-import { handleSessionReport, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
+import { handleSessionReport, saveAccountSettings, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
+import { runAccountOperation } from './accountOperations';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 
@@ -98,7 +101,11 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse) => {
+  const sendResponse = (value?: unknown): void => {
+    try { rawSendResponse(value); }
+    catch (error) { bgLogger.warn('Messages', 'Could not deliver extension message response', error); }
+  };
   const parsedMessage = v.safeParse(ExtensionMessageSchema, message);
   if (!parsedMessage.success) {
     if (!isAppendLogMessage(message)) {
@@ -107,6 +114,37 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     return false;
   }
   const validMessage = parsedMessage.output;
+
+  if (validMessage.type === 'SAVE_ACCOUNT_SETTINGS') {
+    // Settings are extension-owned controls, not a page-origin privileged action.
+    if (sender.tab && !sender.url?.startsWith(chrome.runtime.getURL(''))) {
+      sendResponse({ ok: false, error: 'Settings can only be changed from extension controls' });
+      return false;
+    }
+    saveAccountSettings(validMessage.dataSyncId, validMessage.settings)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error: unknown) => {
+        bgLogger.error('Settings', 'Failed to save account settings', error);
+        sendResponse({ ok: false, error: 'Could not save account settings' });
+      });
+    return true;
+  }
+
+  if (validMessage.type === 'REMOVE_CACHED_VIDEO') {
+    runAccountOperation(async () => {
+      const [session, settings, meta] = await Promise.all([loadSessionInfo(), loadSettings(), loadSyncMeta()]);
+      if (session.dataSyncId !== validMessage.dataSyncId || !settings.enabled
+        || settings.playlistId !== validMessage.playlistId || meta.syncedPlaylistId !== validMessage.playlistId) {
+        return { ok: false };
+      }
+      await cancelActiveSync();
+      return { ok: await removeCachedVideo(validMessage.videoId) };
+    }).then(sendResponse).catch((error: unknown) => {
+      bgLogger.error('Cache', 'Failed to remove cached video', error);
+      sendResponse({ ok: false });
+    });
+    return true;
+  }
 
   if (validMessage.type === 'REPORT_SESSION') {
     handleSessionReport(validMessage.payload)
@@ -120,7 +158,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 
   if (validMessage.type === 'MANUAL_SYNC' || validMessage.type === 'FULL_SYNC') {
     const syncType: SyncType = validMessage.type === 'FULL_SYNC' ? 'full' : 'quick';
-    runSingleSync(syncType, 'manual')
+    runSingleSync(syncType, 'manual', validMessage.dataSyncId)
       .then((result) => sendResponse(result))
       .catch((error) => {
         bgLogger.error('Sync', 'Manual sync failed unexpectedly', error);
@@ -135,12 +173,15 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   // to prevent spamming the API during frequent tab-switching (alt-tabbing) or consecutive failures.
   if (validMessage.type === 'OPPORTUNISTIC_SYNC') {
     (async () => {
+      const session = await loadSessionInfo();
+      if (!validMessage.dataSyncId || validMessage.dataSyncId !== session.dataSyncId) return;
       const lastAttempt = await loadLastOpportunisticAttemptTime();
       if (lastAttempt && Date.now() - lastAttempt < OPPORTUNISTIC_COOLDOWN_MS) {
         return;
       }
 
       const settings = await loadSettings();
+      if (!settings.enabled) return;
       const meta = await loadSyncMeta();
       const staleThresholdMs = parseInt(settings.syncInterval, 10) * 60_000;
       const lastSuccessfulSyncTime = Math.max(
@@ -152,7 +193,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       if (staleFor >= staleThresholdMs) {
         await saveLastOpportunisticAttemptTime(Date.now());
         bgLogger.info('Sync', `Opportunistic sync triggered (stale for ${Math.round(staleFor / 1000)}s >= ${staleThresholdMs / 1000}s)`);
-        runSingleSync('quick', 'tab-activation')
+        runSingleSync('quick', 'tab-activation', validMessage.dataSyncId)
           .then((result) => {
             if (!result.ok) {
               bgLogger.info('Sync', `Opportunistic sync skipped: ${result.error}`);
@@ -197,19 +238,22 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== 'local' || !changes.settings) {
+  // Account commits already schedule alarms under their serialized operation.
+  if (areaName !== 'local' || !changes.settings || changes.sessionInfo || changes.accountSettings) {
     return;
   }
 
   const oldSettings = changes.settings.oldValue as AppSettings | undefined;
   const newSettings = changes.settings.newValue as AppSettings | undefined;
 
-  (async () => {
+  runAccountOperation(async () => {
+    const currentSettings = await loadSettings();
+    if (JSON.stringify(currentSettings) !== JSON.stringify(newSettings)) return;
     if (oldSettings?.playlistId !== newSettings?.playlistId) {
       await resetFullSyncFailureCount();
     }
     await syncAlarmsOnSettingsChange(oldSettings, newSettings);
-  })().catch((error) => {
+  }).catch((error) => {
     bgLogger.error('Alarms', 'Failed to handle settings storage change', error);
   });
 });

@@ -28,3 +28,14 @@ describe('page settings snapshot', () => {
     expect(acceptPageBridgeData(null, incoming)).toBe(incoming);
   });
 });
+
+
+it('adopts another account settings even when the previous document selected a different playlist', () => {
+  const first = payload();
+  first.settingsAccountId = 'profile-a||';
+  first.settings.playlistId = 'PLpersonal';
+  const incoming = payload();
+  incoming.settingsAccountId = 'profile-b||';
+  incoming.settings.enabled = false;
+  expect(acceptPageBridgeData(first, incoming)).toBe(incoming);
+});
