@@ -5,12 +5,12 @@ import AccountContext from './AccountContext.svelte';
 import { SettingsStore } from '../stores/settings.svelte';
 
 describe('AccountContext', () => {
-  it('shows the bound account without an account-switching control', () => {
+  it('explains account-scoped settings without displaying account identity', () => {
     const store = new SettingsStore();
     store.selectedAccountId = 'personal||';
-    store.accountName = 'Personal';
     render(AccountContext, { store });
-    expect(screen.getByRole('region', { name: 'YouTube account' })).toHaveTextContent('Personal');
+    expect(screen.getByRole('region', { name: 'YouTube account' })).toHaveTextContent('Settings and the On / Off switch apply only to this account.');
+    expect(screen.queryByText('personal||')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 

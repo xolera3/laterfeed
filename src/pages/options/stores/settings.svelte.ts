@@ -45,7 +45,6 @@ async function resolveInitialSession(storedSession: SessionInfo): Promise<Sessio
 
 export class SettingsStore {
   settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
-  accountName = $state<string | null>(null);
   selectedAccountId = $state<string | null>(null);
   activeAccountId = $state<string | null>(null);
   loaded = $state(false);
@@ -95,7 +94,6 @@ export class SettingsStore {
 
       const profile = this.selectedAccountId
         ? accountSettings.profiles[accountSettingsKey(this.selectedAccountId)] : undefined;
-      this.accountName = profile?.name ?? initialSession?.accountName ?? this.accountName;
 
       // A storage event can arrive while the user is editing. Never replace a newer draft.
       if (editRevision === this.editRevision && (!this.selectedAccountId || !this.pendingSaves[accountSettingsKey(this.selectedAccountId)])) {

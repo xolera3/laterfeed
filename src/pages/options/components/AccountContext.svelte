@@ -6,8 +6,7 @@
 </script>
 
 {#if store.selectedAccountId}
-  <section class="settings-group account-group" aria-label="YouTube account">
-    <span class="account-name">{store.accountName || 'Current YouTube account'}</span>
+  <section class="settings-group" aria-label="YouTube account">
     <p class="description">
       Settings and the On / Off switch apply only to this account.
       Reload YouTube to apply feed changes.
@@ -16,17 +15,6 @@
 {/if}
 
 <style>
-  .account-group {
-    gap: 8px;
-  }
-
-  .account-name {
-    color: var(--text-main);
-    font-size: var(--text-md);
-    font-weight: 500;
-    overflow-wrap: anywhere;
-  }
-
   .description {
     color: var(--text-muted);
     font-size: var(--text-sm);

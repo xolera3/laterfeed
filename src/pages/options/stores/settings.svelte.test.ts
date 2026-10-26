@@ -90,7 +90,6 @@ describe('SettingsStore account ownership', () => {
     await store.loadAll();
     expect(store.selectedAccountId).toBe(ACCOUNT_A);
     expect(store.settings.maxVideos).toBe(200);
-    expect(store.accountName).toBe('Personal');
     expect(store.canEdit).toBe(true);
     expect(store.canSync).toBe(true);
     expect(store.syncMeta.cachedVideoCount).toBe(42);
@@ -270,7 +269,7 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     await store.loadAll();
     expect(store.settings).toEqual(DEFAULT_SETTINGS);
-    expect(store.accountName).toBe('New account');
+    expect(store.selectedAccountId).toBe('new-account||');
   });
 
   it('owns failed save errors and shows feedback for the selected account', async () => {
