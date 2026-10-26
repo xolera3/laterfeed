@@ -1,12 +1,13 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { initializeOptionsLayout } from './layout';
+import { logger } from '../../shared/logger';
 
-const target = document.getElementById('app');
-if (!target) throw new Error('[WL] Options mount target #app not found');
-
-// The action popup shares its document with the full-size options tab.
-if (chrome.extension.getViews({ type: 'popup' }).includes(window)) {
-  document.documentElement.classList.add('is-popup');
+async function start() {
+  const target = document.getElementById('app');
+  if (!target) throw new Error('[WL] Options mount target #app not found');
+  await initializeOptionsLayout();
+  mount(App, { target });
 }
 
-mount(App, { target });
+void start().catch(error => logger.error('Failed to initialize options UI', error));

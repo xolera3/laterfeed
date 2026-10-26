@@ -182,16 +182,14 @@
     margin-bottom: 12px;
 }
 
-@media (max-width: 600px) {
-    .advanced-summary h2 {
-        font-size: var(--text-lg);
-        letter-spacing: -0.1px;
-    }
+:global(:where(html.is-compact)) .advanced-summary h2 {
+    font-size: var(--text-lg);
+    letter-spacing: -0.1px;
+}
 
-    .advanced-settings[open] .advanced-summary {
-        padding-bottom: 8px;
-        margin-bottom: 10px;
-    }
+:global(:where(html.is-compact)) .advanced-settings[open] .advanced-summary {
+    padding-bottom: 8px;
+    margin-bottom: 10px;
 }
 
 .advanced-settings-content {

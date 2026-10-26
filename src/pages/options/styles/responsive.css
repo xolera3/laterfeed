@@ -1,117 +1,127 @@
 /* ==========================================================================
    Responsive Layout (<600px)
    ========================================================================== */
-@media (max-width: 600px) {
-    html {
-        width: 380px;
-        max-width: 380px;
-        overflow-x: hidden;
-    }
 
-    body {
-        width: 380px;
-        max-width: 380px;
-        min-height: unset;
-        overflow-x: hidden;
-        overflow-y: auto;
-        padding: 12px 14px;
-        margin: 0 auto;
-    }
-
-    #app {
-        width: 100%;
-        max-width: 100%;
-    }
-
-    .settings-container {
-        gap: 14px;
-    }
-
-    .settings-card {
-        gap: 0;
-    }
-
-    .settings-group {
-        border: none;
-        border-radius: 0;
-        padding: 14px 0;
-        background-color: transparent;
-        border-top: 1px solid var(--border-color);
-        gap: 10px;
-    }
-
-    .settings-group:first-child {
-        border-top: none;
-        padding-top: 4px;
-    }
-
-    .group-header {
-        padding-bottom: 2px;
-        border-bottom: none;
-    }
-
-    .group-header h2 {
-        font-size: var(--text-lg);
-        font-weight: 600;
-        color: var(--text-main);
-        letter-spacing: -0.1px;
-        line-height: 1.3;
-    }
-
-    .section-intro {
-        margin-top: -2px; /* Slight offset adjustment under compact mobile header */
-        margin-bottom: 2px;
-    }
-
-    .setting-item {
-        padding: 0;
-        border-bottom: none;
-        gap: 16px;
-    }
-
-    .setting-info .description {
-        font-size: var(--text-xs);
-    }
-
-    .setting-item.vertical-mobile {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 10px;
-    }
-
-    .vertical-mobile .setting-control {
-        width: 100%;
-    }
-
-    .custom-select {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .vertical-mobile .setting-actions {
-        display: flex;
-        width: 100%;
-        gap: 8px;
-    }
-
-    .vertical-mobile .setting-actions .btn {
-        flex: 1;
-        justify-content: center;
-        padding: 8px 12px;
-        font-size: var(--text-xs);
-    }
+html:where(.is-compact) {
+    width: 380px;
+    max-width: 380px;
+    overflow-x: hidden;
 }
 
-/* Prototype: reproduce the original popup at 90% page zoom as its new 100% size.
-   Keep the root at the rendered width so popup auto-sizing leaves no empty strip.
+:where(html.is-compact) body {
+    width: 380px;
+    max-width: 380px;
+    min-height: unset;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 12px 14px;
+    margin: 0 auto;
+}
+
+:where(html.is-compact) #app {
+    width: 100%;
+    max-width: 100%;
+}
+
+:where(html.is-compact) .settings-container {
+    gap: 14px;
+}
+
+:where(html.is-compact) .settings-card {
+    gap: 0;
+}
+
+:where(html.is-compact) .settings-group {
+    border: none;
+    border-radius: 0;
+    padding: 14px 0;
+    background-color: transparent;
+    border-top: 1px solid var(--border-color);
+    gap: 10px;
+}
+
+:where(html.is-compact) .settings-group:first-child {
+    border-top: none;
+    padding-top: 4px;
+}
+
+:where(html.is-compact) .group-header {
+    padding-bottom: 2px;
+    border-bottom: none;
+}
+
+:where(html.is-compact) .group-header h2 {
+    font-size: var(--text-lg);
+    font-weight: 600;
+    color: var(--text-main);
+    letter-spacing: -0.1px;
+    line-height: 1.3;
+}
+
+:where(html.is-compact) .section-intro {
+    margin-top: -2px;
+    /* Slight offset adjustment under compact mobile header */
+    margin-bottom: 2px;
+}
+
+:where(html.is-compact) .setting-item {
+    padding: 0;
+    border-bottom: none;
+    gap: 16px;
+}
+
+:where(html.is-compact) .setting-info .description {
+    font-size: var(--text-xs);
+}
+
+:where(html.is-compact) .setting-item.vertical-mobile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+:where(html.is-compact) .vertical-mobile .setting-control {
+    width: 100%;
+}
+
+:where(html.is-compact) .custom-select {
+    flex: 1;
+    min-width: 0;
+}
+
+:where(html.is-compact) .vertical-mobile .setting-actions {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+}
+
+:where(html.is-compact) .vertical-mobile .setting-actions .btn {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 12px;
+    font-size: var(--text-xs);
+}
+
+/* Preserve the approved 90% design scale, compensating only for browser zoom below 100%.
    Older browsers without CSS zoom retain the original compact layout. */
 @supports (zoom: 0.9) {
     html.is-popup {
-        width: 342px;
-        max-width: 342px;
+        --popup-compensation: 1;
+        --popup-scale: calc(0.9 * var(--popup-compensation));
+        --popup-height: calc(600px * var(--popup-compensation));
+        width: calc(342px * var(--popup-compensation));
+        max-width: calc(342px * var(--popup-compensation));
+        height: var(--popup-height);
+        min-height: 0;
+        overflow-y: hidden;
+        scrollbar-gutter: auto;
     }
 
     html.is-popup body {
-        zoom: 0.9;
+        zoom: var(--popup-scale);
+        /* Body dimensions are in unscaled pixels; keep the visible height at the cap. */
+        height: calc(min(var(--popup-height), 100vh) / var(--popup-scale));
+        min-height: 0;
+        overflow-y: auto;
     }
 }

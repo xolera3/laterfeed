@@ -380,24 +380,22 @@ a.ghost-icon-btn:hover :global(svg) {
     font-weight: 500;
 }
 
-@media (max-width: 600px) {
-    .playlist-card {
-        height: 40px;
-        padding: 0 6px 0 12px;
-    }
+:global(:where(html.is-compact)) .playlist-card {
+    height: 40px;
+    padding: 0 6px 0 12px;
+}
 
-    .playlist-separator {
-        margin: 0 8px;
-    }
+:global(:where(html.is-compact)) .playlist-separator {
+    margin: 0 8px;
+}
 
-    .sync-actions-row {
-        gap: 8px;
-    }
+:global(:where(html.is-compact)) .sync-actions-row {
+    gap: 8px;
+}
 
-    .sync-btn {
-        padding: 8px 10px;
-        font-size: var(--text-xs);
-    }
+:global(:where(html.is-compact)) .sync-btn {
+    padding: 8px 10px;
+    font-size: var(--text-xs);
 }
 </style>
 

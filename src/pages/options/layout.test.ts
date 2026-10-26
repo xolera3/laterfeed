@@ -1,0 +1,82 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../../shared/logger';
+import { initializeOptionsLayout } from './layout';
+
+const getViews = vi.fn<() => Window[]>();
+const getZoomSettings = vi.fn<() => Promise<chrome.tabs.ZoomSettings>>();
+let viewport: MediaQueryList;
+
+beforeEach(() => {
+  viewport = window.matchMedia('(max-width: 600px)');
+  Object.defineProperty(viewport, 'matches', { value: false, configurable: true });
+  vi.spyOn(window, 'matchMedia').mockReturnValue(viewport);
+  getViews.mockReturnValue([window]);
+  getZoomSettings.mockResolvedValue({ defaultZoomFactor: 1 });
+  vi.stubGlobal('chrome', { extension: { getViews }, tabs: { getZoomSettings } });
+  vi.spyOn(logger, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  document.documentElement.className = '';
+  document.documentElement.style.removeProperty('--popup-compensation');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('popup zoom compensation', () => {
+  it.each([
+    [0.9, 1 / 0.9],
+    [0.8, 1.25],
+    [0.5, 2],
+    [0.25, 4],
+  ])('preserves baseline size at default zoom %s', async (zoom, compensation) => {
+    getZoomSettings.mockResolvedValue({ defaultZoomFactor: zoom });
+    await initializeOptionsLayout();
+    expect(document.documentElement.classList.contains('is-popup')).toBe(true);
+    expect(document.documentElement.classList.contains('is-compact')).toBe(true);
+    expect(Number(document.documentElement.style.getPropertyValue('--popup-compensation'))).toBeCloseTo(compensation);
+  });
+
+  it.each([1, 1.1, 1.25, 2])('retains user enlargement at default zoom %s', async zoom => {
+    getZoomSettings.mockResolvedValue({ defaultZoomFactor: zoom });
+    await initializeOptionsLayout();
+    expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('1');
+  });
+
+  it('keeps a wide CSS viewport compact when browser zoom is small', async () => {
+    getZoomSettings.mockResolvedValue({ defaultZoomFactor: 0.25 });
+    await initializeOptionsLayout();
+    viewport.dispatchEvent(new Event('change'));
+    expect(document.documentElement.classList.contains('is-compact')).toBe(true);
+  });
+
+  it('opens with baseline sizing if zoom information is unavailable', async () => {
+    getZoomSettings.mockRejectedValue(new Error('No current tab'));
+    await expect(initializeOptionsLayout()).resolves.toBeUndefined();
+    expect(document.documentElement.classList.contains('is-popup')).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
+    expect(logger.warn).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, 0, -1, NaN, Infinity])('does not apply invalid or missing zoom %s', async zoom => {
+    getZoomSettings.mockResolvedValue({ defaultZoomFactor: zoom });
+    await initializeOptionsLayout();
+    expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
+  });
+});
+
+it('keeps options tabs responsive without querying their zoom', async () => {
+  getViews.mockReturnValue([]);
+  await initializeOptionsLayout();
+  expect(document.documentElement.classList.contains('is-popup')).toBe(false);
+  expect(document.documentElement.classList.contains('is-compact')).toBe(false);
+  Object.defineProperty(viewport, 'matches', { value: true, configurable: true });
+  viewport.dispatchEvent(new Event('change'));
+  expect(document.documentElement.classList.contains('is-compact')).toBe(true);
+  Object.defineProperty(viewport, 'matches', { value: false, configurable: true });
+  viewport.dispatchEvent(new Event('change'));
+  expect(document.documentElement.classList.contains('is-compact')).toBe(false);
+  expect(getZoomSettings).not.toHaveBeenCalled();
+  expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
+});

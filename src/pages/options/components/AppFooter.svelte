@@ -182,22 +182,21 @@
 }
 */
 
-@media (max-width: 600px) {
-  .app-footer {
-    padding: 10px 0 2px 0;
-    margin-top: -14px; /* Compensate for reduced vertical gap in mobile layout */
-    gap: 6px;
-  }
+:global(:where(html.is-compact)) .app-footer {
+  padding: 10px 0 2px 0;
+  margin-top: -14px;
+  /* Compensate for reduced vertical gap in mobile layout */
+  gap: 6px;
+}
 
-  .footer-links {
-    gap: 4px 10px;
-  }
+:global(:where(html.is-compact)) .footer-links {
+  gap: 4px 10px;
+}
 
-  .footer-link {
-    font-size: var(--text-xs);
-    min-height: 30px;
-    padding: 4px 8px;
-    gap: 6px;
-  }
+:global(:where(html.is-compact)) .footer-link {
+  font-size: var(--text-xs);
+  min-height: 30px;
+  padding: 4px 8px;
+  gap: 6px;
 }
 </style>

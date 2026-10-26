@@ -216,60 +216,58 @@
     margin-top: 6px;
 }
 
-@media (max-width: 600px) {
-    .display-mode-grid {
-        grid-template-columns: 1fr;
-        gap: 8px;
-    }
+:global(:where(html.is-compact)) .display-mode-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
 
-    .mode-card {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 90px 20px;
-        grid-template-rows: auto auto;
-        align-items: center;
-        column-gap: 12px;
-        row-gap: 3px;
-        padding: 12px 14px;
-        min-width: 0;
-    }
+:global(:where(html.is-compact)) .mode-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px 20px;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 3px;
+    padding: 12px 14px;
+    min-width: 0;
+}
 
-    .mode-card-header {
-        display: contents;
-    }
+:global(:where(html.is-compact)) .mode-card-header {
+    display: contents;
+}
 
-    .mode-card-header h3 {
-        grid-column: 1;
-        grid-row: 1;
-        font-size: 13.5px;
-        font-weight: 500;
-        margin: 0;
-    }
+:global(:where(html.is-compact)) .mode-card-header h3 {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 13.5px;
+    font-weight: 500;
+    margin: 0;
+}
 
-    .mode-card-desc {
-        grid-column: 1;
-        grid-row: 2;
-        font-size: var(--text-xs);
-        color: var(--text-muted);
-        line-height: 1.35;
-        margin: 0;
-    }
+:global(:where(html.is-compact)) .mode-card-desc {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.35;
+    margin: 0;
+}
 
-    .mode-preview-svg {
-        grid-column: 2;
-        grid-row: 1 / span 2;
-        width: 90px;
-        height: auto;
-        aspect-ratio: 136 / 76;
-        max-width: 90px;
-        margin: 0;
-        padding: 0;
-    }
+:global(:where(html.is-compact)) .mode-preview-svg {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: 90px;
+    height: auto;
+    aspect-ratio: 136 / 76;
+    max-width: 90px;
+    margin: 0;
+    padding: 0;
+}
 
-    .card-select-indicator {
-        grid-column: 3;
-        grid-row: 1 / span 2;
-        align-self: center;
-        justify-self: end;
-    }
+:global(:where(html.is-compact)) .card-select-indicator {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
 }
 </style>

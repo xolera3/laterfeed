@@ -34,10 +34,8 @@ html {
     overflow-x: hidden;
 }
 
-@media (min-width: 601px) {
-    html {
-        scrollbar-gutter: stable;
-    }
+html:where(:not(.is-compact)) {
+    scrollbar-gutter: stable;
 }
 
 body {

@@ -182,61 +182,57 @@ h1 {
     color: var(--text-main);
 }
 
-@media (min-width: 601px) {
-    .open-tab-inline-btn {
-        display: none;
-    }
+:global(:where(html:not(.is-compact))) .open-tab-inline-btn {
+    display: none;
 }
 
-@media (max-width: 600px) {
-    .app-header {
-        padding: 4px 0 12px 0;
-        border-bottom: 1px solid var(--border-color);
-        gap: 10px;
-    }
+:global(:where(html.is-compact)) .app-header {
+    padding: 4px 0 12px 0;
+    border-bottom: 1px solid var(--border-color);
+    gap: 10px;
+}
 
-    .brand {
-        gap: 12px;
-        min-width: 0;
-    }
+:global(:where(html.is-compact)) .brand {
+    gap: 12px;
+    min-width: 0;
+}
 
-    .logo-icon {
-        width: 40px;
-        height: 40px;
-    }
+:global(:where(html.is-compact)) .logo-icon {
+    width: 40px;
+    height: 40px;
+}
 
-    .brand-text {
-        min-width: 0;
-    }
+:global(:where(html.is-compact)) .brand-text {
+    min-width: 0;
+}
 
-    .title-row {
-        gap: 5px;
-    }
+:global(:where(html.is-compact)) .title-row {
+    gap: 5px;
+}
 
-    h1 {
-        font-size: 20px;
-        letter-spacing: 0.3px;
-        white-space: nowrap;
-    }
+:global(:where(html.is-compact)) h1 {
+    font-size: 20px;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
 
-    .open-tab-inline-btn {
-        top: -1px;
-    }
+:global(:where(html.is-compact)) .open-tab-inline-btn {
+    top: -1px;
+}
 
-    .subtitle {
-        font-size: 12px;
-        white-space: nowrap;
-    }
+:global(:where(html.is-compact)) .subtitle {
+    font-size: 12px;
+    white-space: nowrap;
+}
 
-    .header-switch-badge {
-        padding: 3px 5px 3px 10px;
-        gap: 6px;
-        flex-shrink: 0;
-    }
+:global(:where(html.is-compact)) .header-switch-badge {
+    padding: 3px 5px 3px 10px;
+    gap: 6px;
+    flex-shrink: 0;
+}
 
-    .master-switch-label {
-        font-size: 11.5px;
-        font-weight: 600;
-    }
+:global(:where(html.is-compact)) .master-switch-label {
+    font-size: 11.5px;
+    font-weight: 600;
 }
 </style>

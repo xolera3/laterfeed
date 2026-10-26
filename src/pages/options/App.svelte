@@ -16,6 +16,12 @@
 
   let currentView = $state<'settings' | 'about'>('settings');
 
+  function scrollToTop() {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    // Fixed-height popups scroll inside body; options tabs scroll the document.
+    document.body.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }
+
   function navigateTo(view: 'settings' | 'about') {
     if (view === 'about') {
       if (window.location.hash !== '#help') {
@@ -31,7 +37,7 @@
         }, 50);
       } else {
         currentView = 'settings';
-        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        scrollToTop();
       }
     }
   }
@@ -46,7 +52,7 @@
       if (currentView !== targetView) {
         currentView = targetView;
       }
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      scrollToTop();
     }
 
     if (window.location.hash) {
@@ -186,15 +192,13 @@
   transform: translateX(2px);
 }
 
-@media (max-width: 600px) {
-  .nav-group .nav-row-btn {
-    padding: 14px 0;
-    border-radius: 0;
-  }
+:global(:where(html.is-compact)) .nav-group .nav-row-btn {
+  padding: 14px 0;
+  border-radius: 0;
+}
 
-  .nav-tile-title {
-    font-size: var(--text-lg);
-    letter-spacing: -0.1px;
-  }
+:global(:where(html.is-compact)) .nav-tile-title {
+  font-size: var(--text-lg);
+  letter-spacing: -0.1px;
 }
 </style>

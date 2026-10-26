@@ -282,36 +282,34 @@
   opacity: 0.7;
 }
 
-@media (max-width: 600px) {
-  .subview-title {
-    font-size: var(--text-lg);
-    letter-spacing: -0.1px;
-  }
+:global(:where(html.is-compact)) .subview-title {
+  font-size: var(--text-lg);
+  letter-spacing: -0.1px;
+}
 
-  .subview-subtitle {
-    font-size: var(--text-xs);
-  }
+:global(:where(html.is-compact)) .subview-subtitle {
+  font-size: var(--text-xs);
+}
 
-  .faq-group-header {
-    display: none;
-  }
+:global(:where(html.is-compact)) .faq-group-header {
+  display: none;
+}
 
-  .faq-list {
-    gap: 14px;
-  }
+:global(:where(html.is-compact)) .faq-list {
+  gap: 14px;
+}
 
-  .faq-question {
-    font-size: 13.5px;
-  }
+:global(:where(html.is-compact)) .faq-question {
+  font-size: 13.5px;
+}
 
-  .faq-thread {
-    padding-left: 10px;
-    margin-left: 1px;
-  }
+:global(:where(html.is-compact)) .faq-thread {
+  padding-left: 10px;
+  margin-left: 1px;
+}
 
-  .faq-answer {
-    font-size: var(--text-xs);
-    line-height: 1.45;
-  }
+:global(:where(html.is-compact)) .faq-answer {
+  font-size: var(--text-xs);
+  line-height: 1.45;
 }
 </style>
