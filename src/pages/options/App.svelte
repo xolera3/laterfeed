@@ -10,7 +10,7 @@
   import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
   import StatusBanner from './components/StatusBanner.svelte';
-  import AccountSelector from './components/AccountSelector.svelte';
+  import AccountContext from './components/AccountContext.svelte';
 
   const store = new SettingsStore();
   setSettingsContext(store);
@@ -76,7 +76,7 @@
     {#if currentView === 'about'}
       <AboutPage onBack={() => navigateTo('settings')} />
     {:else}
-      <AccountSelector />
+      <AccountContext />
 
       <!-- Session Onboarding / Logged Out Warnings -->
       {#if store.needsYouTubeVisit}

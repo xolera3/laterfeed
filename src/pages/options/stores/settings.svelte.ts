@@ -16,11 +16,6 @@ const SYNC_ERROR_RESET_DELAY_MS = 5000;
 const TOAST_DISPLAY_DURATION_MS = 2200;
 const ACCOUNT_TAB_TIMEOUT_MS = 500;
 
-interface AccountOption {
-  dataSyncId: string;
-  label: string;
-}
-
 /** A YouTube tab with no readable identity must never fall back to another tab's account. */
 async function resolveInitialSession(storedSession: SessionInfo): Promise<SessionInfo> {
   if (typeof chrome === 'undefined' || !chrome.tabs?.query) return storedSession;
@@ -50,12 +45,11 @@ async function resolveInitialSession(storedSession: SessionInfo): Promise<Sessio
 
 export class SettingsStore {
   settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
-  accounts = $state<AccountOption[]>([]);
+  accountName = $state<string | null>(null);
   selectedAccountId = $state<string | null>(null);
   activeAccountId = $state<string | null>(null);
   loaded = $state(false);
-  loadingProfile = $state(false);
-  canEdit = $derived(this.loaded && !this.loadingProfile && this.selectedAccountId !== null);
+  canEdit = $derived(this.loaded && this.selectedAccountId !== null);
   selectedAccountIsActive = $derived(this.selectedAccountId !== null && this.selectedAccountId === this.activeAccountId);
   canSync = $derived(this.canEdit && this.selectedAccountIsActive && this.settings.enabled);
   syncMeta = $state<SyncMeta>({ ...DEFAULT_SYNC_META });
@@ -99,45 +93,22 @@ export class SettingsStore {
         this.isLoggedOut = isSessionAnonymous(initialSession);
       }
 
-      this.accounts = Object.entries(accountSettings.profiles).map(([key, profile], index) => ({
-        dataSyncId: key.slice('yt:'.length),
-        label: profile.name || `YouTube account ${index + 1}`,
-      }));
-      if (this.selectedAccountId && !this.accounts.some(account => account.dataSyncId === this.selectedAccountId)) {
-        this.accounts.push({
-          dataSyncId: this.selectedAccountId,
-          label: initialSession?.accountName || `YouTube account ${this.accounts.length + 1}`,
-        });
-      }
+      const profile = this.selectedAccountId
+        ? accountSettings.profiles[accountSettingsKey(this.selectedAccountId)] : undefined;
+      this.accountName = profile?.name ?? initialSession?.accountName ?? this.accountName;
 
       // A storage event can arrive while the user is editing. Never replace a newer draft.
       if (editRevision === this.editRevision && (!this.selectedAccountId || !this.pendingSaves[accountSettingsKey(this.selectedAccountId)])) {
-        const profile = this.selectedAccountId
-          ? accountSettings.profiles[accountSettingsKey(this.selectedAccountId)] : undefined;
         this.settings = { ...(profile?.settings ?? DEFAULT_SETTINGS) };
       }
       this.syncMeta = this.selectedAccountIsActive ? syncMeta : { ...DEFAULT_SYNC_META };
       this.applyProgress(this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null);
       this.loaded = true;
-      this.loadingProfile = false;
     } catch (error) {
       if (revision !== this.loadRevision || this.destroyed) return;
-      this.loadingProfile = false;
       logger.error('Failed to load account settings:', error);
       this.showToast('Could not load account settings', true);
     }
-  }
-
-  async selectAccount(dataSyncId: string): Promise<void> {
-    if (!this.accounts.some(account => account.dataSyncId === dataSyncId)) return;
-    this.boundAccount = true;
-    this.selectedAccountId = dataSyncId;
-    this.loadingProfile = true;
-    this.editRevision += 1;
-    this.clearSyncStatus();
-    this.syncMeta = { ...DEFAULT_SYNC_META };
-    this.applyProgress(null);
-    await this.loadAll();
   }
 
   private applyProgress(progress: SyncProgress | null): void {

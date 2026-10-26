@@ -90,7 +90,7 @@ describe('SettingsStore account ownership', () => {
     await store.loadAll();
     expect(store.selectedAccountId).toBe(ACCOUNT_A);
     expect(store.settings.maxVideos).toBe(200);
-    expect(store.accounts.map(account => account.label)).toEqual(['Personal', 'Work']);
+    expect(store.accountName).toBe('Personal');
     expect(store.canEdit).toBe(true);
     expect(store.canSync).toBe(true);
     expect(store.syncMeta.cachedVideoCount).toBe(42);
@@ -110,13 +110,20 @@ describe('SettingsStore account ownership', () => {
       settings: { ...DEFAULT_SETTINGS, maxVideos: 200, enabled: false },
     });
     expect(store.canSync).toBe(false);
-    await store.selectAccount(ACCOUNT_B);
-    expect(store.settings.enabled).toBe(true);
-    expect(store.settings.maxVideos).toBe(500);
-    expect(store.syncMeta.cachedVideoCount).toBe(0);
-    await store.selectAccount(ACCOUNT_A);
-    expect(store.settings.enabled).toBe(false);
-    expect(store.settings.maxVideos).toBe(200);
+    store.destroy();
+    stubChrome(tabApi('https://www.youtube.com/'));
+    const workStore = new SettingsStore();
+    await workStore.loadAll();
+    expect(workStore.settings.enabled).toBe(true);
+    expect(workStore.settings.maxVideos).toBe(500);
+    expect(workStore.syncMeta.cachedVideoCount).toBe(0);
+    workStore.destroy();
+    stubChrome(tabApi('https://www.youtube.com/', { sessionIndex: 0, dataSyncId: ACCOUNT_A }));
+    const reopenedStore = new SettingsStore();
+    await reopenedStore.loadAll();
+    expect(reopenedStore.settings.enabled).toBe(false);
+    expect(reopenedStore.settings.maxVideos).toBe(200);
+    reopenedStore.destroy();
   });
 
   it('binds initial selection to the active YouTube tab rather than the last reported account', async () => {
@@ -215,33 +222,33 @@ describe('SettingsStore account ownership', () => {
     await saving;
   });
 
-  it('keeps an in-flight save bound to its original profile after selection changes', async () => {
+  it('keeps an in-flight save bound when another tab reports a different account', async () => {
     const store = new SettingsStore();
     await store.loadAll();
     const saved = deferred<{ ok: boolean }>();
     sendMessage.mockReturnValueOnce(saved.promise);
     store.updateSetting('enabled', false);
     const saving = store.save();
-    await store.selectAccount(ACCOUNT_B);
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: ACCOUNT_B });
+    await store.loadAll();
     saved.resolve({ ok: true });
     await saving;
     expect(sendMessage.mock.calls[0][0].dataSyncId).toBe(ACCOUNT_A);
-    expect(store.selectedAccountId).toBe(ACCOUNT_B);
-    expect(store.settings.enabled).toBe(true);
-    expect(store.toastMessage).toBeNull();
+    expect(store.selectedAccountId).toBe(ACCOUNT_A);
+    expect(store.settings.enabled).toBe(false);
   });
 
-  it('does not let an older reload restore settings from the previous selection', async () => {
+  it('does not apply a delayed settings reload after the popup is destroyed', async () => {
     const store = new SettingsStore();
     await store.loadAll();
     const read = deferred<AccountSettings>();
     vi.mocked(storage.loadAccountSettings).mockReturnValueOnce(read.promise);
     const loading = store.loadAll();
-    await store.selectAccount(ACCOUNT_B);
-    read.resolve(accountSettings);
+    store.destroy();
+    read.resolve({ version: 1, profiles: {} });
     await loading;
-    expect(store.selectedAccountId).toBe(ACCOUNT_B);
-    expect(store.settings.maxVideos).toBe(500);
+    expect(store.selectedAccountId).toBe(ACCOUNT_A);
+    expect(store.settings.maxVideos).toBe(200);
   });
 
   it.each([
@@ -263,7 +270,7 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     await store.loadAll();
     expect(store.settings).toEqual(DEFAULT_SETTINGS);
-    expect(store.accounts.at(-1)?.label).toBe('New account');
+    expect(store.accountName).toBe('New account');
   });
 
   it('owns failed save errors and shows feedback for the selected account', async () => {
@@ -334,16 +341,21 @@ describe('SettingsStore scoped sync results', () => {
     store.destroy();
   });
 
-  it('ignores late sync feedback after another account is selected', async () => {
+  it('ignores late sync feedback after reopening the popup on another account', async () => {
     let callback!: (response: SyncResult) => void;
     sendMessage.mockImplementation((_message: unknown, respond: typeof callback) => { callback = respond; });
     const store = new SettingsStore();
     await store.loadAll();
     store.triggerSync('MANUAL_SYNC');
-    await store.selectAccount(ACCOUNT_B);
+    store.destroy();
+    stubChrome(tabApi('https://www.youtube.com/'));
+    const reopenedStore = new SettingsStore();
+    await reopenedStore.loadAll();
     callback({ ok: false, syncType: 'quick', error: 'Old failure' });
-    expect(store.syncStatus).toBe('idle');
-    expect(store.syncStatusPrimary).toBe('');
-    expect(store.canSync).toBe(false);
+    expect(reopenedStore.selectedAccountId).toBe(ACCOUNT_B);
+    expect(reopenedStore.syncStatus).toBe('idle');
+    expect(reopenedStore.syncStatusPrimary).toBe('');
+    expect(reopenedStore.canSync).toBe(false);
+    reopenedStore.destroy();
   });
 });

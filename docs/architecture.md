@@ -230,7 +230,7 @@ interface RemoteConfigState {
 
 Profile settings have no TTL and survive logout/cache resets. New profiles receive standard enabled defaults. Existing global preferences are claimed once by the first identified profile, including when an anonymous report precedes discovery; they are not copied to later profiles. Legacy top-level session fields are read only until canonical `sessionInfo` exists. See [storage migrations](storage-migrations.md) for recovery/version rules and [identity evidence](youtube/account-identity-2026-10-26.md) for the YouTube contract and unverified scenarios.
 
-The options UI lists locally known profiles and binds its initial selection to the active YouTube tab, otherwise the stored session. An unreadable active YouTube tab does not fall back to another profile. Selection stays bound across later global session changes; settings writes include its explicit ID, and sync progress/controls apply only to the current cache owner. Existing per-document feed settings, including enablement, take effect on reload; switching document identity resets replay state and horizontal-row resources.
+The options UI automatically binds to the active YouTube tab, otherwise the stored session, and displays the bound profile name without an account selector. An unreadable active YouTube tab does not fall back to another profile. The opened UI stays bound across later global session changes; settings writes include its explicit ID, and sync progress/controls apply only to the current cache owner. Existing per-document feed settings, including enablement, take effect on reload; switching document identity resets replay state and horizontal-row resources.
 
 ### 3.2 Volatile Session Storage (`chrome.storage.session`)
 
