@@ -17,7 +17,7 @@ describe('horizontal top-row setting', () => {
     render(DisplayModeSection);
     expect(screen.getByText(/Reload YouTube/)).toBeInTheDocument();
     const toggle = screen.getByRole('checkbox', { name: 'Scrollable Top Row' });
-    expect(screen.getByText('Browse more saved videos without leaving the top row.')).toBeInTheDocument();
+    expect(screen.getByText('Scroll horizontally through more saved videos in the top row.')).toBeInTheDocument();
     expect(toggle).not.toBeChecked();
     await fireEvent.click(toggle);
     expect(store.settings.horizontalTopRow).toBe(true);

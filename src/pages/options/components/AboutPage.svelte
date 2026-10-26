@@ -63,7 +63,7 @@
       <span class="faq-question">How does watched video filtering work?</span>
       <div class="faq-thread">
         <p class="faq-answer">
-          Under <em>Feed Filters</em> in Settings, you can choose to dim or hide videos that have watch progress recorded in your YouTube account.
+          In Settings under <em>Content Filters</em>, choose the watch percentage at which videos are hidden.
         </p>
       </div>
     </div>

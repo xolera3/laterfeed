@@ -30,7 +30,7 @@
   <div class="group-header">
     <h2>Homepage Display Mode</h2>
   </div>
-  <p class="section-intro">Choose how saved videos blend into your feed. Reload YouTube to apply homepage changes.</p>
+  <p class="section-intro">Choose how saved videos blend into your feed. Reload YouTube to apply.</p>
 
   <div class="display-mode-grid display-mode-grid-4" role="radiogroup" aria-label="Display Mode Selection">
     {#each DISPLAY_MODE_CARDS as card (card.mode)}
@@ -66,7 +66,7 @@
     <div class="setting-item shuffle-option-row">
       <div class="setting-info">
         <label for="horizontal-top-row">Scrollable Top Row</label>
-        <span class="description">Browse more saved videos without leaving the top row.</span>
+        <span class="description">Scroll horizontally through more saved videos in the top row.</span>
       </div>
       <div class="setting-control">
         <label class="switch">

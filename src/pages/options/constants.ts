@@ -45,10 +45,10 @@ export interface DisplayModeCard {
 }
 
 export const DISPLAY_MODE_CARDS: readonly DisplayModeCard[] = [
-  { mode: 'first-row', label: 'Top Row', desc: 'Replace 1st row with your videos' },
-  { mode: 'mixed', label: 'Mixed Feed', desc: 'Insert videos periodically as you scroll' },
-  { mode: 'first-row-and-mixed', label: 'Top Row & Mixed', desc: 'Replace 1st row and insert as you scroll' },
-  { mode: 'full-feed', label: 'Full Feed', desc: 'Replace the entire feed with your videos' },
+  { mode: 'first-row', label: 'Top Row', desc: 'Show saved videos at the top of your feed' },
+  { mode: 'mixed', label: 'Mixed Feed', desc: 'Add saved videos as you scroll' },
+  { mode: 'first-row-and-mixed', label: 'Top Row & Mixed', desc: 'Saved videos first, then more as you scroll' },
+  { mode: 'full-feed', label: 'Full Feed', desc: 'Replace the feed with your saved videos' },
 ] as const;
 
 export const GITHUB_REPO_URL = 'https://github.com/xolera3/yt-watchlater';
