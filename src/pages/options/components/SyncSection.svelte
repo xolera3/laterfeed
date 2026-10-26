@@ -48,6 +48,7 @@
   }
 
   function startEditing() {
+    if (!store.canEdit) return;
     draftPlaylistId = localPlaylistId;
     isEditing = true;
     queueMicrotask(() => {
@@ -144,7 +145,8 @@
   <div
     class="playlist-card {isEditing ? 'editing' : ''}"
     role="button"
-    tabindex={isEditing ? -1 : 0}
+    tabindex={store.canEdit && !isEditing ? 0 : -1}
+    aria-disabled={!store.canEdit}
     onclick={handleCardClick}
     onkeydown={handleCardKeyDown}
     title={isEditing ? '' : 'Click to change playlist ID or URL'}

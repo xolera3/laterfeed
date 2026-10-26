@@ -44,6 +44,7 @@ describe('SyncSection', () => {
       syncStatusPrimary: '',
       syncStatusSecondary: '',
       isSyncing: false,
+      canEdit: true,
       canSync: true,
       selectedAccountIsActive: true,
       syncingType: null,

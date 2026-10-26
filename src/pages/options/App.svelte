@@ -97,14 +97,14 @@
         />
       {/if}
 
-      {#if store.canEdit}
+      <fieldset class="account-settings" disabled={!store.canEdit} aria-label="Account settings">
         {#key store.selectedAccountId}
           <DisplayModeSection />
           <FiltersSection />
           <SyncSection />
           <AdvancedSection />
         {/key}
-      {/if}
+      </fieldset>
 
       <!-- Help & FAQ -->
       <section class="settings-group nav-group">
@@ -142,6 +142,21 @@
 </div>
 
 <style>
+.account-settings {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:global(:where(html.is-compact)) .account-settings:not(:first-child) > :global(.settings-group:first-child) {
+  border-top: 1px solid var(--border-color);
+  padding-top: 14px;
+}
+
 .nav-group {
   padding: 0;
   transition: border-color var(--transition-fast);
