@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as storage from '../../shared/storage';
 import * as syncRunner from './syncRunner';
+import * as storageAccess from '../../shared/storageAccess';
 import { saveAccountSettings } from './sessionCoordinator';
 import { COMMAND_QUICK_SYNC, COMMAND_TOGGLE_MODE, handleQuickSync, handleToggleMode, initCommands } from './commands';
 import { DEFAULT_SETTINGS } from '../../shared/schemas';
@@ -10,6 +11,7 @@ vi.mock('../../shared/storage', () => ({ loadSettings: vi.fn(), loadSessionInfo:
 vi.mock('./syncRunner', () => ({ runSingleSync: vi.fn() }));
 vi.mock('./sessionCoordinator', () => ({ saveAccountSettings: vi.fn(() => Promise.resolve()) }));
 vi.mock('./backgroundLogger', () => ({ bgLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+vi.mock('../../shared/storageAccess', () => ({ ensureStorageAccess: vi.fn(() => Promise.resolve()) }));
 
 const session: SessionInfo = { sessionIndex: 0, dataSyncId: 'account-a||' };
 let tabSession: SessionInfo | null;
@@ -37,6 +39,14 @@ function toasts() {
 }
 
 describe('account keyboard commands', () => {
+  it('waits for storage readiness before reading or changing profile settings', async () => {
+    const ready = new Error('migration pending');
+    vi.mocked(storageAccess.ensureStorageAccess).mockRejectedValueOnce(ready);
+    await expect(handleToggleMode()).rejects.toBe(ready);
+    expect(storage.loadSettings).not.toHaveBeenCalled();
+    expect(saveAccountSettings).not.toHaveBeenCalled();
+  });
+
   it('toggles the active tab profile rather than the last stored account', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: 'account-b||' });
     await handleToggleMode();

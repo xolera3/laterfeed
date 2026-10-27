@@ -1,5 +1,6 @@
 import type { Types } from 'youtubei.js/web';
 import { logger } from '../../shared/logger';
+import { readLocalStorage, writeLocalStorage, removeLocalStorage, requireBackgroundStorageAccess } from '../../shared/storageAccess';
 
 const INNERTUBE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const INNERTUBE_CONTEXT_CACHE_KEY = 'innertube_context_cache';
@@ -45,20 +46,20 @@ function isCachedContextRecords(value: unknown): value is CachedContextRecords {
 }
 
 async function loadCachedContextRecords(): Promise<CachedContextRecords> {
-  const result = await chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY);
+  const result = await readLocalStorage([INNERTUBE_CONTEXT_CACHE_KEY]);
   const value = result[INNERTUBE_CONTEXT_CACHE_KEY];
   if (value === undefined) return {};
 
   if (isCachedContextRecords(value)) return value;
 
   logger.warn('Corrupt or legacy Innertube context cache structure, removing record.');
-  await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
+  await removeLocalStorage(INNERTUBE_CONTEXT_CACHE_KEY);
   return {};
 }
 
 /** Read-only summary: diagnostics must not expire or repair the live cache. */
 export async function getInnertubeCacheSummary() {
-  const result = await chrome.storage.local.get(INNERTUBE_CONTEXT_CACHE_KEY);
+  const result = await readLocalStorage([INNERTUBE_CONTEXT_CACHE_KEY]);
   const value: unknown = result[INNERTUBE_CONTEXT_CACHE_KEY];
   if (value === undefined) return { entryCount: 0 };
   if (!isCachedContextRecords(value)) throw new Error('Invalid Innertube cache format');
@@ -77,16 +78,17 @@ export async function getInnertubeCacheSummary() {
 
 async function saveCachedContextRecords(records: CachedContextRecords): Promise<void> {
   if (Object.keys(records).length === 0) {
-    await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
+    await removeLocalStorage(INNERTUBE_CONTEXT_CACHE_KEY);
     return;
   }
-  await chrome.storage.local.set({ [INNERTUBE_CONTEXT_CACHE_KEY]: records });
+  await writeLocalStorage({ [INNERTUBE_CONTEXT_CACHE_KEY]: records });
 }
 
 export class InnertubeStorageCache implements Types.ICache {
   cache_dir = '';
 
   async get(key: string): Promise<ArrayBuffer | undefined> {
+    await requireBackgroundStorageAccess();
     try {
       const records = await loadCachedContextRecords();
       const record = records[key];
@@ -109,6 +111,7 @@ export class InnertubeStorageCache implements Types.ICache {
   }
 
   async set(key: string, value: ArrayBuffer): Promise<void> {
+    await requireBackgroundStorageAccess();
     try {
       const records = await loadCachedContextRecords();
       records[key] = {
@@ -122,9 +125,10 @@ export class InnertubeStorageCache implements Types.ICache {
   }
 
   async remove(key?: string): Promise<void> {
+    await requireBackgroundStorageAccess();
     try {
       if (!key) {
-        await chrome.storage.local.remove(INNERTUBE_CONTEXT_CACHE_KEY);
+        await removeLocalStorage(INNERTUBE_CONTEXT_CACHE_KEY);
         return;
       }
 

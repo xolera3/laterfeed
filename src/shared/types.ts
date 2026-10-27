@@ -98,14 +98,13 @@ export interface RemoteConfigState {
 }
 
 export interface StorageSchema {
+  storageSchemaVersion?: number;
   settings: AppSettings;
   accountSettings?: AccountSettings;
   sessionInfo?: SessionInfo;
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
-  sessionIndex?: number | null;
-  delegatedSessionId?: string;
   remoteConfig?: RemoteConfigState;
 }
 

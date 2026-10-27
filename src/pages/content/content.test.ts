@@ -110,7 +110,7 @@ describe('profile-bound isolated content bridge', () => {
     await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-b||', playlistId: 'WL' });
     expect(boundary.messages).not.toHaveBeenCalled();
     await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
-    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
+    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 1, videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
   });
 
   it('ignores a delayed report completion after the tab has selected another profile', async () => {
@@ -118,7 +118,7 @@ describe('profile-bound isolated content bridge', () => {
     boundary.messages.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     const first = report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     await vi.waitFor(() => expect(boundary.messages).toHaveBeenCalledWith({
-      type: 'REPORT_SESSION', payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+      type: 'REPORT_SESSION', storageSchemaVersion: 1, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     }));
     // Existing preferences/cache reach MAIN while the worker's transition is pending.
     expect(latestBridge().settingsAccountId).toBe('profile-a||');

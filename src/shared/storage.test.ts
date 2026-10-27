@@ -30,12 +30,15 @@ import {
 import * as v from 'valibot';
 import { DEFAULT_SETTINGS } from './types';
 import { AppSettingsSchema } from './schemas';
+import { configureStorageAccess } from './storageAccess';
+import { logger } from './logger';
 import type { AppSettings, CachedVideo, LogEntry, SyncMeta, SyncProgress } from './types';
 
 let store: Record<string, unknown>;
 let sessionStore: Record<string, unknown>;
 
 beforeEach(() => {
+  configureStorageAccess(() => Promise.resolve());
   store = {};
   sessionStore = {};
 
@@ -83,6 +86,17 @@ beforeEach(() => {
 });
 
 describe('loadSettings / saveSettings', () => {
+  it('does not seed a missing account document from the active settings projection', async () => {
+    store.settings = { ...DEFAULT_SETTINGS, playlistId: 'PL_dev_only', enabled: false };
+    expect(await loadAccountSettings()).toEqual({ version: 1, profiles: {} });
+    expect(await loadSettings('first-profile')).toEqual(DEFAULT_SETTINGS);
+    await resetAccountSession({ sessionIndex: 0, dataSyncId: 'first-profile' });
+    expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(await loadAccountSettings()).toEqual({
+      version: 1,
+      profiles: { 'yt:first-profile': { settings: DEFAULT_SETTINGS } },
+    });
+  });
   it('returns defaults when storage is empty', async () => {
     const settings = await loadSettings();
     expect(settings).toEqual(DEFAULT_SETTINGS);
@@ -152,15 +166,15 @@ describe('per-account settings', () => {
     expect(profiles[accountSettingsKey(accountB.dataSyncId)].name).toBe('Work');
   });
 
-  it('preserves legacy preferences through anonymous and unresolved reports until the first profile', async () => {
-    store.settings = { ...DEFAULT_SETTINGS, playlistId: 'PL_LEGACY', enabled: false };
+  it('does not copy the active projection to newly identified profiles', async () => {
+    store.settings = { ...DEFAULT_SETTINGS, playlistId: 'PL_dev_only', enabled: false };
     await resetAccountSession({ sessionIndex: null });
     expect((await loadSettings()).enabled).toBe(false);
     await resetAccountSession({ sessionIndex: 0 });
-    expect((await loadAccountSettings()).profiles).toEqual({});
+    expect(await loadSettings()).toMatchObject({ ...DEFAULT_SETTINGS, enabled: false });
     await resetAccountSession(accountA);
-    expect((await loadSettings()).playlistId).toBe('PL_LEGACY');
-    expect((await loadAccountSettings()).unclaimedSettings).toBeUndefined();
+    expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect((await loadAccountSettings()).profiles[accountSettingsKey(accountA.dataSyncId)].settings).toEqual(DEFAULT_SETTINGS);
     await resetAccountSession(accountB);
     expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
@@ -195,10 +209,12 @@ describe('per-account settings', () => {
     expect(chrome.storage.local.remove).not.toHaveBeenCalled();
   });
 
-  it('reads old session fields only until a canonical session record exists', async () => {
+  it('does not reinterpret old top-level session fields as canonical state', async () => {
     store.sessionIndex = 2;
     store.delegatedSessionId = 'old-brand';
-    expect(await loadSessionInfo()).toEqual({ sessionIndex: 2, delegatedSessionId: 'old-brand' });
+    expect(await loadSessionInfo()).toEqual({});
+    store.sessionInfo = null;
+    await expect(loadSessionInfo()).rejects.toThrow();
     await resetAccountSession({ sessionIndex: null });
     expect((await loadSessionInfo()).sessionIndex).toBeNull();
     expect((await loadSessionInfo()).delegatedSessionId).toBeUndefined();
@@ -246,7 +262,7 @@ describe('per-account settings', () => {
     const videosA = [{ id: 'a', title: 'Video A', thumbnailUrl: 'https://img/a' }];
     await saveSyncResult(videosA, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 });
     const captured = await chrome.storage.local.get([
-      'settings', 'accountSettings', 'sessionInfo', 'sessionIndex', 'delegatedSessionId', 'syncMeta', 'cachedVideos',
+      'settings', 'accountSettings', 'sessionInfo', 'syncMeta', 'cachedVideos',
     ]);
     await resetAccountSession(accountB);
     await saveSyncResult([{ id: 'b', title: 'Video B', thumbnailUrl: 'https://img/b' }], {
@@ -292,6 +308,18 @@ describe('loadCachedVideos / saveCachedVideos', () => {
 });
 
 describe('saveSyncResult', () => {
+  it.each(['videos', 'sync-result'])('preserves quota diagnostics through the I/O error wrapper: %s', async target => {
+    const failure = new Error('QUOTA_BYTES quota exceeded');
+    vi.mocked(chrome.storage.local.set).mockRejectedValueOnce(failure);
+    const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      const pending = target === 'videos' ? saveCachedVideos([])
+        : saveSyncResult([], { cachedVideoCount: 0, syncedPlaylistId: 'WL' });
+      await expect(pending).rejects.toMatchObject({ code: 'storage-io-failed', cause: failure });
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Storage quota exceeded'));
+    } finally { log.mockRestore(); }
+  });
+
   it('atomically persists videos and syncMeta in a single operation', async () => {
     const videos: CachedVideo[] = [
       {

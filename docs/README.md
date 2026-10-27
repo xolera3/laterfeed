@@ -11,7 +11,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | Document | Description |
 | --- | --- |
 | [`architecture.md`](./architecture.md) | Technical architecture, synchronous Kevlar capture, background sync engine, storage schemas, and sequence diagrams. |
-| [`storage-migrations.md`](./storage-migrations.md) | Versioned account preferences, one-time legacy migration and atomic ownership transitions. |
+| [`storage-migrations.md`](./storage-migrations.md) | Version-1 initialization, global storage readiness, the empty production migration registry, journal recovery, and the developer workflow for persisted-data changes. |
 | [`youtube/horizontal-top-row.md`](./youtube/horizontal-top-row.md) | Optional horizontal top row: ownership, verified YouTube contracts, performance/recovery criteria, acceptance checks and limits. |
 
 ---
@@ -20,7 +20,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 
 | Document | Description |
 | --- | --- |
-| [`decisions.md`](./decisions.md) | Architecture Decision Records (ADRs) tracking foundational technical choices (e.g. grid calculation strategy). |
+| [`decisions.md`](./decisions.md) | Architecture Decision Records (ADRs), including the background-owned versioned storage migration framework. |
 | [`tech-debt.md`](./tech-debt.md) | Registry of deferred refactoring tasks, optimizations, and technical debt items. |
 | [`backlog-notes.md`](./backlog-notes.md) | Rationale for scope boundaries, consciously omitted features, and protocol discovery notes. |
 

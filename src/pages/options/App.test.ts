@@ -5,9 +5,73 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { SettingsStore } from './stores/settings.svelte';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); history.replaceState(null, '', window.location.pathname); vi.restoreAllMocks(); });
 
 describe('settings before account discovery', () => {
+  it('shows a persistent storage error and a retry action while controls stay disabled', async () => {
+    let currentStore: SettingsStore | undefined;
+    const retry = vi.spyOn(SettingsStore.prototype, 'recoverStorage').mockResolvedValue();
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      currentStore = this;
+      this.storageError = 'storage-io-failed';
+      this.loaded = false;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    expect(screen.getByRole('alert')).toHaveTextContent('Settings are unavailable');
+    expect(screen.getByRole('alert')).toHaveTextContent('The extension could not access saved settings. Retry storage access.');
+    expect(screen.getByRole('group', { name: 'Account settings' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(currentStore?.canEdit).toBe(false);
+  });
+
+  it.each([
+    ['readiness-timeout', 'Check again', 'Storage is taking longer than expected to respond. Check again.'],
+    ['client-version-mismatch', 'Reload page', 'This options page is out of date. Reload it to continue.'],
+    ['invalid-storage', 'Open help & diagnostics', 'Saved settings could not be read. Open help to view diagnostics.'],
+    ['migration-failed', 'Open help & diagnostics', 'The extension could not safely prepare saved settings. Open help to view diagnostics.'],
+    ['unsupported-version', 'Open help & diagnostics', 'These settings need a compatible extension update. Open help to view diagnostics.'],
+  ] as const)('shows recovery guidance for %s', async (code, action, message) => {
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      this.storageError = code;
+      this.loaded = false;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: action })).toBeEnabled();
+    expect(screen.getByRole('group', { name: 'Account settings' })).toBeDisabled();
+  });
+
+  it('checks readiness without retrying a failed initialization', async () => {
+    const recovery = vi.spyOn(SettingsStore.prototype, 'recoverStorage').mockResolvedValue();
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      this.storageError = 'readiness-timeout';
+      this.loaded = false;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    await fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(recovery).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens help and diagnostics for stable storage errors', async () => {
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      this.storageError = 'invalid-storage';
+      this.loaded = false;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    await fireEvent.click(screen.getByRole('button', { name: 'Open help & diagnostics' }));
+    expect(await screen.findByText('Diagnostics & Export')).toBeVisible();
+  });
+
   it.each(['uninitialized', 'anonymous'])('keeps settings visible but disabled for an %s session', async state => {
     vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
       this.loaded = true;

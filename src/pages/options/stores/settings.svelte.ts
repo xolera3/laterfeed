@@ -10,11 +10,18 @@ import {
   loadSyncProgress, DEFAULT_SYNC_META,
 } from '../../../shared/storage';
 import { logger } from '../../../shared/logger';
+import { StorageAccessError, requestStorageReady, withStorageVersion } from '../../../shared/storageAccess';
+import type { StorageErrorCode } from '../../../shared/storageAccess';
 
 const SYNC_SUCCESS_RESET_DELAY_MS = 3500;
 const SYNC_ERROR_RESET_DELAY_MS = 5000;
 const TOAST_DISPLAY_DURATION_MS = 2200;
 const ACCOUNT_TAB_TIMEOUT_MS = 500;
+
+function storageFailureCode(error: unknown): StorageErrorCode {
+  if (error instanceof StorageAccessError) return error.code;
+  return v.isValiError(error) ? 'invalid-storage' : 'migration-failed';
+}
 
 /** A YouTube tab with no readable identity must never fall back to another tab's account. */
 async function resolveInitialSession(storedSession: SessionInfo): Promise<SessionInfo> {
@@ -48,6 +55,8 @@ export class SettingsStore {
   selectedAccountId = $state<string | null>(null);
   activeAccountId = $state<string | null>(null);
   loaded = $state(false);
+  storageError = $state<StorageErrorCode | null>(null);
+  isRetryingStorage = $state(false);
   canEdit = $derived(this.loaded && this.selectedAccountId !== null);
   selectedAccountIsActive = $derived(this.selectedAccountId !== null && this.selectedAccountId === this.activeAccountId);
   canSync = $derived(this.canEdit && this.selectedAccountIsActive && this.settings.enabled);
@@ -102,10 +111,30 @@ export class SettingsStore {
       this.syncMeta = this.selectedAccountIsActive ? syncMeta : { ...DEFAULT_SYNC_META };
       this.applyProgress(this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null);
       this.loaded = true;
+      this.storageError = null;
     } catch (error) {
       if (revision !== this.loadRevision || this.destroyed) return;
       logger.error('Failed to load account settings:', error);
-      this.showToast('Could not load account settings', true);
+      this.loaded = false;
+      this.storageError = storageFailureCode(error);
+    }
+  }
+
+  async recoverStorage(): Promise<void> {
+    if (this.isRetryingStorage || this.destroyed) return;
+    const code = this.storageError;
+    if (code !== 'storage-io-failed' && code !== 'readiness-timeout') return;
+    this.isRetryingStorage = true;
+    try {
+      await requestStorageReady(code === 'storage-io-failed');
+      await this.loadAll();
+    } catch (error) {
+      if (this.destroyed) return;
+      logger.error('Could not retry settings storage:', error);
+      this.loaded = false;
+      this.storageError = storageFailureCode(error);
+    } finally {
+      if (!this.destroyed) this.isRetryingStorage = false;
     }
   }
 
@@ -141,7 +170,7 @@ export class SettingsStore {
     this.pendingSaves[key] = (this.pendingSaves[key] ?? 0) + 1;
     try {
       const settings = v.parse(AppSettingsSchema, $state.snapshot(this.settings));
-      const result: unknown = await chrome.runtime.sendMessage({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId, settings });
+      const result: unknown = await chrome.runtime.sendMessage(withStorageVersion({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId, settings }));
       if (typeof result !== 'object' || result === null || !('ok' in result) || result.ok !== true) {
         throw new Error('Account settings were not saved');
       }
@@ -172,11 +201,11 @@ export class SettingsStore {
     this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
     this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
 
-    chrome.runtime.sendMessage({ type, dataSyncId }, (rawResult: unknown) => {
+    chrome.runtime.sendMessage(withStorageVersion({ type, dataSyncId }), (rawResult: unknown) => {
       const lastError = chrome.runtime.lastError;
       if (this.selectedAccountId !== dataSyncId || this.destroyed) return;
       const result = rawResult as SyncResult | undefined;
-      const failed = lastError || !result || result.ok === false;
+      const failed = lastError || result?.ok !== true;
 
       if (failed) {
         this.syncStatus = 'error';
@@ -209,7 +238,10 @@ export class SettingsStore {
       }
     };
     const onLocalChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
-      if (changes.accountSettings || changes.sessionInfo || changes.sessionIndex || changes.syncMeta) void this.loadAll();
+      if (changes.storageSchemaVersion || changes.storageMigration) {
+        this.loaded = false;
+        void this.loadAll();
+      } else if (changes.accountSettings || changes.sessionInfo || changes.syncMeta) void this.loadAll();
     };
 
     chrome.storage?.session?.onChanged?.addListener(onSessionChange);

@@ -86,11 +86,15 @@ export async function setupQuickSyncAlarm(
   }
 }
 
-export async function setupFullSyncAlarm(settings?: AppSettings, preloadedMeta?: SyncMeta): Promise<void> {
+export async function setupFullSyncAlarm(
+  settings?: AppSettings,
+  preloadedMeta?: SyncMeta,
+  options: { preserveRetry?: boolean } = {},
+): Promise<void> {
   try {
     const resolvedSettings = settings ?? (await loadSettings());
     await chrome.alarms.clear(FULL_ALARM_NAME);
-    await clearFullSyncRetryAlarm();
+    if (!options.preserveRetry) await clearFullSyncRetryAlarm();
 
     if (!resolvedSettings.enabled) return;
 
@@ -109,7 +113,7 @@ export async function setupFullSyncAlarm(settings?: AppSettings, preloadedMeta?:
   }
 }
 
-export async function setupAlarms(options: { immediateQuick?: boolean } = {}): Promise<void> {
+export async function setupAlarms(options: { immediateQuick?: boolean; preserveExisting?: boolean } = {}): Promise<void> {
   try {
     const settings = await loadSettings();
 
@@ -131,10 +135,18 @@ export async function setupAlarms(options: { immediateQuick?: boolean } = {}): P
       bgLogger.info('Alarms', 'Skipped immediate quick sync — full sync is overdue and will fire shortly.');
     }
 
-    await Promise.all([
-      setupQuickSyncAlarm({ immediate: shouldImmediateQuick }, settings),
-      setupFullSyncAlarm(settings, meta),
-    ]);
+    // Worker reactivation must not postpone existing deadlines or cancel recovery retries.
+    const [quickAlarm, fullAlarm] = options.preserveExisting
+      ? await Promise.all([chrome.alarms.get(QUICK_ALARM_NAME), chrome.alarms.get(FULL_ALARM_NAME)])
+      : [undefined, undefined];
+    const work: Promise<void>[] = [];
+    if (options.immediateQuick || quickAlarm?.periodInMinutes !== parseInt(settings.syncInterval, 10)) {
+      work.push(setupQuickSyncAlarm({ immediate: shouldImmediateQuick }, settings));
+    }
+    if (fullAlarm?.periodInMinutes !== basePeriod) {
+      work.push(setupFullSyncAlarm(settings, meta, { preserveRetry: options.preserveExisting }));
+    }
+    await Promise.all(work);
   } catch (error) {
     bgLogger.error('Alarms', 'setupAlarms failed', error);
   }

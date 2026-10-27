@@ -15,25 +15,28 @@ import type {
 import * as v from 'valibot';
 import { AccountSettingsSchema, AppSettingsSchema, DataSyncIdSchema, LogEntrySchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS } from './schemas';
 import { logger } from './logger';
+import { StorageAccessError, ensureStorageAccess, readLocalStorage, writeLocalStorage, requireBackgroundStorageAccess, runStorageIO } from './storageAccess';
 
 type StorageResult = Partial<StorageSchema>;
 
-function get(keys: (keyof StorageSchema)[]): Promise<StorageResult> {
-  return chrome.storage.local.get(keys) as Promise<StorageResult>;
+async function get(keys: (keyof StorageSchema)[]): Promise<StorageResult> {
+  return await readLocalStorage(keys) as StorageResult;
 }
 
 function set(data: Partial<StorageSchema>): Promise<void> {
-  return chrome.storage.local.set(data);
+  return writeLocalStorage(data);
 }
 
 type SessionStorageResult = Partial<SessionStorageSchema>;
 
-function getSession(keys: (keyof SessionStorageSchema)[]): Promise<SessionStorageResult> {
-  return chrome.storage.session.get(keys) as Promise<SessionStorageResult>;
+async function getSession(keys: (keyof SessionStorageSchema)[]): Promise<SessionStorageResult> {
+  await ensureStorageAccess();
+  return runStorageIO(() => chrome.storage.session.get(keys)) as Promise<SessionStorageResult>;
 }
 
-function setSession(data: Partial<SessionStorageSchema>): Promise<void> {
-  return chrome.storage.session.set(data);
+async function setSession(data: Partial<SessionStorageSchema>): Promise<void> {
+  await requireBackgroundStorageAccess();
+  await runStorageIO(() => chrome.storage.session.set(data));
 }
 
 // ---------------------------------------------------------------------------
@@ -46,17 +49,13 @@ export function accountSettingsKey(dataSyncId: string): string {
 
 /** Validate persisted profile settings at their loading/version boundary. */
 export async function loadAccountSettings(): Promise<AccountSettings> {
-  const result = await get(['accountSettings', 'settings']);
+  const result = await get(['accountSettings']);
   return readAccountSettings(result);
 }
 
 function readAccountSettings(result: StorageResult): AccountSettings {
   if (result.accountSettings !== undefined) return v.parse(AccountSettingsSchema, result.accountSettings);
-  return {
-    version: 1,
-    profiles: {},
-    unclaimedSettings: v.parse(AppSettingsSchema, result.settings ?? {}),
-  };
+  return { version: 1, profiles: {} };
 }
 
 /** No argument reads the active projection; null represents an unresolved profile. */
@@ -88,7 +87,7 @@ export async function saveSettings(settings: AppSettings, dataSyncId?: string): 
   const profile = state.profiles[key];
   await set({
     accountSettings: {
-      ...state,
+      version: 1,
       profiles: { ...state.profiles, [key]: { ...profile, settings: parsed } },
     },
     ...(session.dataSyncId === targetId ? { settings: parsed } : {}),
@@ -108,9 +107,9 @@ export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
   try {
     await set({ cachedVideos: videos });
   } catch (err) {
-    // WHY explicit quota handling: chrome.storage.local has a 10 MB default limit.
-    // but we guard against edge cases (large titles, long URLs) and other data in storage.
-    const message = err instanceof Error ? err.message : String(err);
+    // unlimitedStorage removes the normal local quota, but disk/browser writes can still fail.
+    const cause = err instanceof StorageAccessError && err.code === 'storage-io-failed' ? err.cause : err;
+    const message = cause instanceof Error ? cause.message : String(cause);
     if (message.includes('QUOTA_BYTES') || message.includes('quota')) {
       logger.error(`Storage quota exceeded while saving ${videos.length} videos. Consider reducing "Videos to cache" in settings.`);
     }
@@ -130,7 +129,8 @@ export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Pro
   try {
     await set({ cachedVideos: videos, syncMeta: meta });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const cause = err instanceof StorageAccessError && err.code === 'storage-io-failed' ? err.cause : err;
+    const message = cause instanceof Error ? cause.message : String(cause);
     if (message.includes('QUOTA_BYTES') || message.includes('quota')) {
       logger.error(`Storage quota exceeded while saving ${videos.length} videos. Consider reducing "Videos to cache" in settings.`);
     }
@@ -187,7 +187,7 @@ export async function resetAccountSession(
   if (typeof parsed.sessionIndex === 'number' && parsed.dataSyncId !== undefined) {
     const key = accountSettingsKey(parsed.dataSyncId);
     const profile = state.profiles[key];
-    settings = profile?.settings ?? state.unclaimedSettings ?? { ...DEFAULT_SETTINGS };
+    settings = profile?.settings ?? { ...DEFAULT_SETTINGS };
     state = {
       version: 1,
       profiles: {
@@ -289,16 +289,12 @@ export async function saveSessionInfo(
 }
 
 export async function loadSessionInfo(): Promise<SessionInfo> {
-  const result = await get(['sessionInfo', 'sessionIndex', 'delegatedSessionId']);
+  const result = await get(['sessionInfo']);
   return readSessionInfo(result);
 }
 
 function readSessionInfo(result: StorageResult): SessionInfo {
-  if (result.sessionInfo !== undefined) return v.parse(SessionInfoSchema, result.sessionInfo);
-  return v.parse(SessionInfoSchema, {
-    sessionIndex: result.sessionIndex,
-    delegatedSessionId: result.delegatedSessionId,
-  });
+  return v.parse(SessionInfoSchema, result.sessionInfo === undefined ? {} : result.sessionInfo);
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +314,7 @@ export async function loadAccountSnapshot(
   videos: CachedVideo[];
 }> {
   const keys: (keyof StorageSchema)[] = [
-    'settings', 'accountSettings', 'sessionInfo', 'sessionIndex', 'delegatedSessionId', 'syncMeta',
+    'settings', 'accountSettings', 'sessionInfo', 'syncMeta',
   ];
   // The options UI refreshes progress frequently and only needs ownership/metadata.
   if (options.includeVideos !== false) keys.push('cachedVideos');
@@ -359,7 +355,8 @@ export async function saveSyncProgress(progress: SyncProgress): Promise<void> {
 }
 
 export async function clearSyncProgress(): Promise<void> {
-  await chrome.storage.session.remove('syncProgress');
+  await requireBackgroundStorageAccess();
+  await runStorageIO(() => chrome.storage.session.remove('syncProgress'));
 }
 
 export async function loadSyncProgress(): Promise<SyncProgress | null> {

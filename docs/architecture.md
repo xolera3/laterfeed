@@ -39,7 +39,8 @@ sequenceDiagram
 Handles authenticated background fetching, playlist pagination, cache reconciliation, session transitions, and alarm scheduling:
 
 - **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `OPPORTUNISTIC_SYNC` with 5-minute session storage cooldown, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile; stale requests cannot synchronize a different profile. Removal checks profile and playlist ownership. Settings writes come from extension controls.
-- **`alarms.ts`**: Schedules periodic alarms (`quick-sync`, `full-sync`) and bounded transient retry alarms (`full-sync-retry`). Preserves constant base periodic cadence (never inflates 24h schedule), schedules one-shot retries (5m -> 15m -> 30m, max 3) on transient failures, and cleans up failure state on settings changes.
+- **`storageMigrations.ts`**: Background-owned readiness gate and schema coordinator. Every background storage consumer waits for initialization; options/content clients use versioned IPC and readiness-gated reads. Version 1 initializes directly by filling only absent current-schema keys, validating the resulting contract, and committing the marker last. The production migration registry is empty; the journal engine is covered by test-only fixtures. Future production steps journal a validated destination, verify readback, and commit the marker last. Explicit retry resumes recoverable I/O failures; malformed/future contracts remain blocked. Normal extension updates do not run a storage migration or clear account settings or the video cache. The separate `onInstalled` handler clears the opaque InnerTube cache, resets the full-sync failure counter, and refreshes remote configuration. See [storage migrations](storage-migrations.md) and [ADR 0007](decisions.md#0007-background-owned-versioned-storage-migrations).
+- **`alarms.ts`**: Schedules periodic alarms (`quick-sync`, `full-sync`) and bounded transient retry alarms (`full-sync-retry`). Ordinary worker activation preserves matching periodic deadlines and pending retries, repairing only missing or mismatched periodic alarms. Browser startup retains the immediate-quick policy. Preserves constant base periodic cadence (never inflates 24h schedule), schedules one-shot retries (5m -> 15m -> 30m, max 3) on transient failures, and cleans up failure state on settings changes.
 - **`syncErrorClassifier.ts`**: Implements YouTube Web Client's 3-tier error model (`kG`/`vSk`), classifying failures into Type 1 (Network drops in Chrome & Firefox, timeouts), Type 2 (Transient HTTP 429, 503, 504), and Type 3 (Fatal HTTP 400/401/403/404/500/502, alert errors, missing auth, schema drift).
 - **`sessionCoordinator.ts`**: Coordinates login, switch, logout and profile preference writes through `accountOperations.ts`. Cancels and awaits running syncs before changing account/cache ownership. Atomically commits canonical `sessionInfo`, profile preferences and the active settings projection. A different profile or logout clears the single video cache; reindexing the same authenticated `DATASYNC_ID` preserves it. Disabled/unidentified profiles have no initial sync or transition toast. Enabling an active profile starts quick sync and schedules full sync. Sync startup shares the operation queue, while network work runs outside it so transitions can cancel it; old progress cleanup finishes before cancellation resolves.
 - **`syncRunner.ts`**: Enforces single-execution mutex (`syncInFlight`) with full-over-quick sync preemption. Verifies guard checks (`canRunSync` skips periodic quick sync if no YouTube tab was active/audible in the last hour). Manages `AbortController` per run.
@@ -130,6 +131,7 @@ Built with **Svelte 5** runes (`$state`, `$derived`, `$effect`) using a multi-vi
   - `Help & FAQ` (`#help`, `#about`, `#faq`): User documentation (sorting rules, hover limitations, filter behavior), GitHub resources, and embedded diagnostics.
 - **Living Playlist Card (`SyncSection.svelte`)**: Auto-parses pasted URLs (`?list=...`), displays canonical names and remote titles (`syncedPlaylistTitle`), and provides direct YouTube navigation.
 - **Onboarding & Auth Banners (`StatusBanner.svelte`)**: Proactive alerts for required YouTube tab activation or missing authentication.
+- **Storage recovery diagnostics**: A metadata-only source reports supported/stored storage versions and pending transition versions even when domain reads are blocked. It omits the migration journal and profile identities; the diagnostics export format's `schemaVersion` remains independent.
 - **Diagnostics (`diagnostics.ts`)**: On-demand JSON snapshot (`schemaVersion: 1`, `collectedAt`) with independently collected sources and explicit `ok` / `error` / `timeout` / `unavailable` statuses. Each source has a 1,500ms deadline. Tab selection uses an active available YouTube tab or the first available tab; frozen/discarded tabs are not messaged, and the 500ms transport deadline includes tab discovery. Tab/MAIN relay statuses are reported separately. Explicit projections include behavior settings, cache counts, sync metadata/progress, alarms, session state, effective InnerTube client version and bounded recent logs. Settings expose source kind and cache/source agreement instead of playlist IDs/titles; tab replies omit pathname and raw target IDs. The InnerTube cache summary reads keyed records without expiration or repair and reports entry count plus oldest/newest age. Experiment flags appear only in the nested page snapshot. Free-form warning/error messages can still contain contextual information: review the report before sharing. Detailed lifecycle tracing remains DEV-only.
 
 ---
@@ -192,25 +194,31 @@ interface LogEntry {
 interface SessionInfo {
   sessionIndex?: number | null;
   delegatedSessionId?: string;
-  dataSyncId?: string; // full opaque DATASYNC_ID; optional only for legacy/unresolved states
+  dataSyncId?: string; // full opaque DATASYNC_ID; absent while unresolved or anonymous
   accountName?: string; // display label only
+}
+
+interface StorageMigrationJournal {
+  journalFormatVersion: 1;
+  fromVersion: number;
+  toVersion: number;
+  data: Record<string, unknown>; // test-only fixtures currently exercise this generic journal format
 }
 
 interface AccountSettings {
   version: 1;
   profiles: Record<string, { settings: AppSettings; name?: string }>; // key: yt:<full DATASYNC_ID>
-  unclaimedSettings?: AppSettings; // legacy preferences awaiting the first identified profile
 }
 
 interface StorageSchema {
+  storageSchemaVersion: number; // global contract version; independent of accountSettings.version
+  storageMigration?: StorageMigrationJournal; // present only while a future production step is pending
   settings: AppSettings; // active projection for background scheduling/sync consumers
-  accountSettings?: AccountSettings;
-  sessionInfo?: SessionInfo; // canonical session, committed with its projection/cache transition
+  accountSettings: AccountSettings;
+  sessionInfo: SessionInfo; // canonical routing and profile identity, committed with its projection/cache transition
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
   syncMeta: SyncMeta;
-  sessionIndex?: number | null;
-  delegatedSessionId?: string;
   remoteConfig?: RemoteConfigState;
 }
 
@@ -228,7 +236,9 @@ interface RemoteConfigState {
 
 > **Note on InnerTube Context Cache:** `innertube_context_cache` is stored in `chrome.storage.local` under `INNERTUBE_CONTEXT_CACHE_KEY` separately with a 24h TTL, outside the core `StorageSchema` interface. When `clientVersion` changes via remote config, this cache is automatically cleared to ensure clean session generation.
 
-Profile settings have no TTL and survive logout/cache resets. New profiles receive standard enabled defaults. Existing global preferences are claimed once by the first identified profile, including when an anonymous report precedes discovery; they are not copied to later profiles. Legacy top-level session fields are read only until canonical `sessionInfo` exists. See [storage migrations](storage-migrations.md) for recovery/version rules and [identity evidence](youtube/account-identity-2026-10-26.md) for the YouTube contract and unverified scenarios.
+Profile settings have no TTL and survive logout/cache resets. New profiles receive standard enabled defaults; settings are never copied from another profile. `sessionInfo` is the sole persisted session record and contains both YouTube routing fields and the stable profile identity; there are no legacy top-level session-key fallbacks in the global storage contract or readers. Version 1 initialization fills absent current-schema keys and never replaces an existing domain value. The global `storageSchemaVersion` is independent of the `accountSettings.version` document version. See [storage migrations](storage-migrations.md) for readiness, recovery/version rules and the developer workflow, and [identity evidence](youtube/account-identity-2026-10-26.md) for the YouTube contract and unverified scenarios.
+
+The options UI keeps settings controls disabled until storage is ready. The coordinator automatically retries browser storage I/O failures twice (after 1s and 3s); callers share the whole attempt and each retry re-reads version/journal metadata. Final initialization failure sets an action badge (`!`), cleared after recovery, independently of storage. Options actions follow failure codes: Retry for exhausted I/O, Check again for a client deadline, Reload page for an outdated client, and help/diagnostics for invalid data, unsupported versions or migration-code failures. Storage change events cannot restart exhausted initialization. Failed client handshakes are not cached, so subsequent reads can observe completed initialization or recovery initiated in another options context. Content reads that fail readiness do not publish a bridge payload, so YouTube keeps its native feed.
 
 The options UI automatically binds to the active YouTube tab, otherwise the stored session, and shows its settings without an account selector or username. An unreadable active YouTube tab does not fall back to another profile. Settings sections remain visible before discovery and while signed out; a disabled fieldset blocks native form controls and the playlist card rejects editing until identity is available. Onboarding actions and Help remain usable. The opened UI stays bound across later global session changes; settings writes include its explicit ID, and sync progress/controls apply only to the current cache owner. Existing per-document feed settings, including enablement, take effect on reload; switching document identity resets replay state and horizontal-row resources.
 
@@ -259,21 +269,32 @@ type CacheStatus = 'awaiting-session' | 'pending-sync' | 'synced-empty' | 'ready
 interface BridgePayload {
   videos: CachedVideo[];
   settings: AppSettings;
+  settingsAccountId?: string;
+  cacheOwnerDataSyncId?: string;
   cacheStatus: CacheStatus;
   cacheOwnerSessionIndex: number | null | undefined;
   cacheOwnerDelegatedSessionId: string | undefined;
 }
 
-type ExtensionMessage =
-  | { type: 'MANUAL_SYNC' }
-  | { type: 'FULL_SYNC' }
-  | { type: 'OPPORTUNISTIC_SYNC' }
+type ExtensionMessage = { storageSchemaVersion: number } & (
+  | { type: 'GET_STORAGE_STATUS' }
+  | { type: 'RETRY_STORAGE_INITIALIZATION' }
+  | { type: 'MANUAL_SYNC'; dataSyncId?: string }
+  | { type: 'FULL_SYNC'; dataSyncId?: string }
+  | { type: 'OPPORTUNISTIC_SYNC'; dataSyncId?: string }
   | { type: 'REPORT_SESSION'; payload: SessionInfo }
-  | { type: 'APPEND_LOG'; payload: LogEntry };
+  | { type: 'SAVE_ACCOUNT_SETTINGS'; dataSyncId: string; settings: AppSettings }
+  | { type: 'REMOVE_CACHED_VIDEO'; dataSyncId: string; playlistId: string; videoId: string }
+  | { type: 'APPEND_LOG'; payload: LogEntry }
+);
+
+type StorageStatus =
+  | { status: 'ready'; version: 1 }
+  | { status: 'error'; code: 'invalid-storage' | 'unsupported-version' | 'migration-failed' | 'client-version-mismatch' | 'storage-io-failed' | 'readiness-timeout'; message: string };
 
 type SyncResult =
   | { ok: true; syncType: 'quick'; freshCount: number; totalCached: number }
-  | { ok: true; syncType: 'full'; videoCount: number }
+  | { ok: true; syncType: 'full'; videoCount: number; isTruncated?: boolean }
   | { ok: false; syncType: 'quick' | 'full'; error: string };
 ```
 

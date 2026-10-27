@@ -5,6 +5,7 @@ import { DEFAULT_CLIENT_VERSION } from '../background/remoteConfig';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import type { LogEntry } from '../../shared/types';
 import { copyDiagnostics, exportDiagnostics, generateDiagnosticsPayload } from './diagnostics';
+import { configureStorageAccess } from '../../shared/storageAccess';
 
 vi.mock('../../shared/storage', () => ({
   loadSettings: vi.fn(),
@@ -62,12 +63,13 @@ function createChrome() {
     storage: {
       local: {
         getBytesInUse: vi.fn(async () => 1024),
-        get: vi.fn(async (key: string) => ({
-          [key]: {
+        get: vi.fn(async (keys: string | string[]) => {
+          const data: Record<string, unknown> = { storageSchemaVersion: 1, [INNERTUBE_CONTEXT_CACHE_KEY]: {
             [PRIVATE_CONTEXT_KEY]: { data: 'private-cache-payload', cachedAt: NOW - 1_000 },
             olderEntry: { data: 'older-cache-payload', cachedAt: NOW - 5_000 },
-          },
-        })),
+          } };
+          return Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in data).map(key => [key, data[key]]));
+        }),
       },
       session: {},
     },
@@ -111,6 +113,7 @@ function setTabResponse(response: unknown): void {
 }
 
 beforeEach(() => {
+  configureStorageAccess(() => Promise.resolve());
   vi.useRealTimers();
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
@@ -138,6 +141,17 @@ afterEach(() => {
 });
 
 describe('diagnostics report', () => {
+  it('exposes only migration metadata while preferences and journal data stay private', async () => {
+    vi.mocked(storage.loadSettings).mockRejectedValue(new Error('Storage blocked'));
+    fakeChrome.storage.local.get.mockResolvedValue({
+      storageSchemaVersion: 1,
+      storageMigration: { fromVersion: 1, toVersion: 2, data: { privatePreference: PRIVATE_ACCOUNT_ID } },
+    });
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.storage.schema).toEqual({ supportedVersion: 1, storedVersion: 1, pendingMigration: true, fromVersion: 1, toVersion: 2 });
+    expect(JSON.stringify(payload.storage)).not.toContain(PRIVATE_ACCOUNT_ID);
+    expect(JSON.stringify(payload.storage)).not.toContain('privatePreference');
+  });
   it('projects trusted sources and a schema-validated live tab snapshot without private identifiers or content', async () => {
     setTabResponse({
       ...pageReply,

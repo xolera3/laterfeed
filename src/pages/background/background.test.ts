@@ -6,6 +6,8 @@ import * as storage from '../../shared/storage';
 import * as sessionCoordinator from './sessionCoordinator';
 import * as innertubeCache from './innertubeCache';
 import * as commands from './commands';
+import * as storageAccess from '../../shared/storageAccess';
+import * as storageMigrations from './storageMigrations';
 import { bgLogger } from './backgroundLogger';
 import type { AppSettings, LogEntry, SyncMeta, SyncResult } from '../../shared/types';
 
@@ -89,6 +91,21 @@ vi.mock('./commands', () => ({
   initCommands: vi.fn(),
 }));
 
+vi.mock('../../shared/storageAccess', async importOriginal => ({
+  ...await importOriginal<typeof import('../../shared/storageAccess')>(),
+  CURRENT_STORAGE_VERSION: 1,
+  configureStorageAccess: vi.fn(),
+  ensureStorageAccess: vi.fn(() => Promise.resolve()),
+  withStorageVersion: (message: { type: string }) => ({ ...message, storageSchemaVersion: 1 }),
+}));
+
+vi.mock('./storageMigrations', () => ({
+  ensureStorageReady: vi.fn(() => Promise.resolve()),
+  retryStorageInitialization: vi.fn(() => Promise.resolve()),
+  isStorageReady: vi.fn(() => true),
+  getStorageStatus: vi.fn(() => Promise.resolve({ status: 'ready', version: 1 })),
+}));
+
 describe('background service worker', () => {
   let messageListener: (
     message: unknown,
@@ -102,12 +119,14 @@ describe('background service worker', () => {
   ) => void;
   let installedListener: (details: chrome.runtime.InstalledDetails) => void;
   let startupListener: () => void;
+  let rawMessageListener: typeof messageListener;
 
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.resetModules();
 
     globalThis.chrome = {
+      action: { setBadgeText: vi.fn(async () => {}) },
       alarms: {
         onAlarm: {
           addListener: vi.fn((listener) => {
@@ -118,7 +137,7 @@ describe('background service worker', () => {
       runtime: {
         onMessage: {
           addListener: vi.fn((listener) => {
-            messageListener = listener;
+            rawMessageListener = listener;
           }),
         },
         onInstalled: {
@@ -142,6 +161,14 @@ describe('background service worker', () => {
     } as unknown as typeof chrome;
 
     await import('./background');
+    messageListener = (message, sender, response) => {
+      const tagged = typeof message === 'object' && message !== null
+        ? { ...message, storageSchemaVersion: 1 }
+        : message;
+      return rawMessageListener(tagged, sender, response);
+    };
+    vi.mocked(storageMigrations.ensureStorageReady).mockResolvedValue(undefined);
+    vi.mocked(storageAccess.ensureStorageAccess).mockResolvedValue(undefined);
   });
 
   describe('module initialization', () => {
@@ -152,10 +179,65 @@ describe('background service worker', () => {
       expect(chrome.storage.onChanged.addListener).toHaveBeenCalledTimes(1);
       expect(chrome.runtime.onInstalled.addListener).toHaveBeenCalledTimes(1);
       expect(chrome.runtime.onStartup.addListener).toHaveBeenCalledTimes(1);
+      expect(storageAccess.configureStorageAccess).toHaveBeenCalledWith(storageMigrations.ensureStorageReady);
+    });
+
+    it('starts migration only after registering listeners', async () => {
+      const listenerOrder = vi.mocked(chrome.runtime.onMessage.addListener).mock.invocationCallOrder[0];
+      const initializationOrder = vi.mocked(storageMigrations.ensureStorageReady).mock.invocationCallOrder[0];
+      expect(listenerOrder).toBeLessThan(initializationOrder);
+      await vi.waitFor(() => expect(alarms.setupAlarms).toHaveBeenCalled());
     });
   });
 
   describe('chrome.runtime.onMessage', () => {
+    it('serves the readiness status without waiting on domain storage access', async () => {
+      const status = { status: 'error', code: 'migration-failed', message: 'pending' } as const;
+      vi.mocked(storageMigrations.getStorageStatus).mockResolvedValueOnce(status);
+      const accessCallsBeforeRequest = vi.mocked(storageAccess.ensureStorageAccess).mock.calls.length;
+      const sendResponse = vi.fn();
+      const handled = messageListener({ type: 'GET_STORAGE_STATUS' }, {}, sendResponse);
+      expect(handled).toBe(true);
+      expect(storageAccess.ensureStorageAccess).toHaveBeenCalledTimes(accessCallsBeforeRequest);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(status));
+    });
+
+    it('awaits explicit initialization retry and returns its final status', async () => {
+      const status = { status: 'ready', version: 1 } as const;
+      vi.mocked(storageMigrations.retryStorageInitialization).mockResolvedValueOnce(undefined);
+      vi.mocked(storageMigrations.getStorageStatus).mockResolvedValueOnce(status);
+      const sendResponse = vi.fn();
+      const handled = messageListener({ type: 'RETRY_STORAGE_INITIALIZATION' }, {}, sendResponse);
+      expect(handled).toBe(true);
+      await vi.waitFor(() => expect(storageMigrations.retryStorageInitialization).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(status));
+    });
+
+    it('rejects a mismatched raw storage version before parsing or running a domain handler', () => {
+      const accessCallsBeforeRequest = vi.mocked(storageAccess.ensureStorageAccess).mock.calls.length;
+      const sendResponse = vi.fn();
+      const handled = rawMessageListener({ type: 'MANUAL_SYNC', storageSchemaVersion: 0 }, {}, sendResponse);
+      expect(handled).toBe(false);
+      expect(sendResponse).toHaveBeenCalledWith({
+        ok: false, error: 'Reload the extension page to use the current storage format.',
+        status: 'error', code: 'client-version-mismatch',
+        message: 'Reload the extension page to use the current storage format.',
+      });
+      expect(storageAccess.ensureStorageAccess).toHaveBeenCalledTimes(accessCallsBeforeRequest);
+      expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+    });
+
+    it('does not dispatch domain work until storage readiness resolves', async () => {
+      let release: (() => void) | undefined;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      vi.mocked(storageAccess.ensureStorageAccess).mockReturnValueOnce(pending);
+      const sendResponse = vi.fn();
+      messageListener({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'account-b||', settings: {} }, {}, sendResponse);
+      expect(sessionCoordinator.saveAccountSettings).not.toHaveBeenCalled();
+      release?.();
+      await vi.waitFor(() => expect(sessionCoordinator.saveAccountSettings).toHaveBeenCalled());
+    });
+
     it('saves explicit account preferences through the coordinator', async () => {
       const settings = await storage.loadSettings();
       const sendResponse = vi.fn();
@@ -164,10 +246,10 @@ describe('background service worker', () => {
       expect(sessionCoordinator.saveAccountSettings).toHaveBeenCalledWith('account-b||', settings);
     });
 
-    it('rejects a page-origin settings write', () => {
+    it('rejects a page-origin settings write', async () => {
       const sendResponse = vi.fn();
       messageListener({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'account-a||', settings: {} }, { tab: { id: 4 } }, sendResponse);
-      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: false })));
       expect(sessionCoordinator.saveAccountSettings).not.toHaveBeenCalled();
     });
 
@@ -200,17 +282,13 @@ describe('background service worker', () => {
       expect(storage.loadLastOpportunisticAttemptTime).not.toHaveBeenCalled();
       expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
     });
-    it('returns false and logs error for invalid message schema', () => {
+    it('returns false for invalid message schema without persisting a diagnostic', () => {
       const sendResponse = vi.fn();
-      const handled = messageListener({ invalid: 'unknown' }, {}, sendResponse);
+      const handled = rawMessageListener({ invalid: 'unknown', storageSchemaVersion: 1 }, {}, sendResponse);
 
       expect(handled).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
-      expect(bgLogger.error).toHaveBeenCalledWith(
-        'Alarms',
-        'Invalid extension message',
-        expect.anything()
-      );
+      expect(bgLogger.error).not.toHaveBeenCalled();
     });
 
     describe('REPORT_SESSION', () => {
@@ -229,9 +307,8 @@ describe('background service worker', () => {
         );
 
         expect(handled).toBe(true);
-        expect(sessionCoordinator.handleSessionReport).toHaveBeenCalledWith(sessionPayload);
-
         await vi.waitFor(() => {
+          expect(sessionCoordinator.handleSessionReport).toHaveBeenCalledWith(sessionPayload);
           expect(sendResponse).toHaveBeenCalledWith({
             status: 'transitioned',
             session: sessionPayload,
@@ -272,9 +349,8 @@ describe('background service worker', () => {
         const handled = messageListener({ type: 'MANUAL_SYNC' }, {}, sendResponse);
 
         expect(handled).toBe(true);
-        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', undefined);
-
         await vi.waitFor(() => {
+          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', undefined);
           expect(sendResponse).toHaveBeenCalledWith(syncResult);
         });
       });
@@ -287,9 +363,8 @@ describe('background service worker', () => {
         const handled = messageListener({ type: 'FULL_SYNC' }, {}, sendResponse);
 
         expect(handled).toBe(true);
-        expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual', undefined);
-
         await vi.waitFor(() => {
+          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual', undefined);
           expect(sendResponse).toHaveBeenCalledWith(syncResult);
         });
       });
@@ -341,12 +416,12 @@ describe('background service worker', () => {
     });
 
     describe('OPPORTUNISTIC_SYNC', () => {
-      it('responds immediately with ok: true and returns false', () => {
+      it('responds with ok: true after readiness', async () => {
         const sendResponse = vi.fn();
         const handled = messageListener({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: 'account-a||' }, {}, sendResponse);
 
-        expect(handled).toBe(false);
-        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+        expect(handled).toBe(true);
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
       it('does not trigger sync if within opportunistic cooldown period', async () => {
@@ -526,6 +601,8 @@ describe('background service worker', () => {
 
     describe('APPEND_LOG', () => {
       it('awaits persistence before acknowledging warn level', async () => {
+        let release: (() => void) | undefined;
+        vi.mocked(storage.appendSyncLog).mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve; }));
         const sendResponse = vi.fn();
         const warnEntry: LogEntry = {
           timestamp: '2026-10-01T12:00:00Z',
@@ -541,8 +618,9 @@ describe('background service worker', () => {
         );
 
         expect(handled).toBe(true);
-        expect(storage.appendSyncLog).toHaveBeenCalledWith(warnEntry);
+        await vi.waitFor(() => expect(storage.appendSyncLog).toHaveBeenCalledWith(warnEntry));
         expect(sendResponse).not.toHaveBeenCalled();
+        release?.();
         await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
@@ -593,11 +671,11 @@ describe('background service worker', () => {
         );
 
         expect(handled).toBe(true);
-        expect(storage.appendSyncLog).toHaveBeenCalledWith(errorEntry);
+        await vi.waitFor(() => expect(storage.appendSyncLog).toHaveBeenCalledWith(errorEntry));
         await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
-      it('does not append log entry for info level', () => {
+      it('does not append log entry for info level', async () => {
         const sendResponse = vi.fn();
         const infoEntry: LogEntry = {
           timestamp: '2026-10-01T12:00:00Z',
@@ -612,12 +690,12 @@ describe('background service worker', () => {
           sendResponse
         );
 
-        expect(handled).toBe(false);
+        expect(handled).toBe(true);
         expect(storage.appendSyncLog).not.toHaveBeenCalled();
-        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
-      it('does not append log entry for debug level', () => {
+      it('does not append log entry for debug level', async () => {
         const sendResponse = vi.fn();
         const debugEntry: LogEntry = {
           timestamp: '2026-10-01T12:00:00Z',
@@ -632,16 +710,17 @@ describe('background service worker', () => {
           sendResponse
         );
 
-        expect(handled).toBe(false);
+        expect(handled).toBe(true);
         expect(storage.appendSyncLog).not.toHaveBeenCalled();
-        expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
       });
 
       it('silently rejects oversized page logs without persistent invalid-message logging', () => {
         const sendResponse = vi.fn();
-        const handled = messageListener({
+        const handled = rawMessageListener({
           type: 'APPEND_LOG',
           payload: { timestamp: '2026-10-01T12:00:00Z', level: 'error', context: 'Page', message: 'x'.repeat(2_001) },
+          storageSchemaVersion: 1,
         }, {}, sendResponse);
 
         expect(handled).toBe(false);
@@ -650,7 +729,7 @@ describe('background service worker', () => {
         expect(sendResponse).not.toHaveBeenCalled();
       });
 
-      it('rate limits APPEND_LOG messages by sender tab', () => {
+      it('rate limits APPEND_LOG messages by sender tab', async () => {
         const sendResponse = vi.fn();
         const entry: LogEntry = {
           timestamp: '2026-10-01T12:00:00Z', level: 'warn', context: 'Page', message: 'Warning',
@@ -660,17 +739,28 @@ describe('background service worker', () => {
           messageListener({ type: 'APPEND_LOG', payload: entry }, { tab: { id: 42 } }, sendResponse);
         }
 
-        expect(sendResponse).toHaveBeenLastCalledWith({ ok: false, reason: 'rate_limited' });
-        expect(storage.appendSyncLog).toHaveBeenCalledTimes(20);
+        await vi.waitFor(() => {
+          expect(sendResponse).toHaveBeenCalledWith({ ok: false, reason: 'rate_limited' });
+          expect(storage.appendSyncLog).toHaveBeenCalledTimes(20);
+        });
       });
     });
   });
 
   describe('chrome.alarms.onAlarm', () => {
-    it('triggers quick sync on QUICK_ALARM_NAME', () => {
+    it('waits for storage readiness before handling an alarm', async () => {
+      let release: (() => void) | undefined;
+      vi.mocked(storageAccess.ensureStorageAccess).mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve; }));
+      alarmListener({ name: alarms.QUICK_ALARM_NAME, scheduledTime: 123 });
+      expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+      release?.();
+      await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick'));
+    });
+
+    it('triggers quick sync on QUICK_ALARM_NAME', async () => {
       alarmListener({ name: alarms.QUICK_ALARM_NAME, scheduledTime: 123 });
 
-      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick');
+      await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick'));
     });
 
     it('logs error if quick alarm sync rejects', async () => {
@@ -688,25 +778,25 @@ describe('background service worker', () => {
       });
     });
 
-    it('triggers full sync on FULL_ALARM_NAME with alarm-full trigger', () => {
+    it('triggers full sync on FULL_ALARM_NAME with alarm-full trigger', async () => {
       alarmListener({ name: alarms.FULL_ALARM_NAME, scheduledTime: 123 });
 
-      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'alarm-full');
+      await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'alarm-full'));
     });
 
-    it('triggers full sync on FULL_SYNC_RETRY_ALARM_NAME with retry trigger', () => {
+    it('triggers full sync on FULL_SYNC_RETRY_ALARM_NAME with retry trigger', async () => {
       alarmListener({ name: alarms.FULL_SYNC_RETRY_ALARM_NAME, scheduledTime: 123 });
 
-      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'retry');
+      await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'retry'));
     });
 
-    it('triggers full sync on SESSION_CHANGE_FULL_SYNC_ALARM_NAME with session-change trigger', () => {
+    it('triggers full sync on SESSION_CHANGE_FULL_SYNC_ALARM_NAME with session-change trigger', async () => {
       alarmListener({
         name: sessionCoordinator.SESSION_CHANGE_FULL_SYNC_ALARM_NAME,
         scheduledTime: 123,
       });
 
-      expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'session-change');
+      await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'session-change'));
     });
 
     it('logs error if full alarm sync rejects', async () => {
@@ -732,6 +822,15 @@ describe('background service worker', () => {
   });
 
   describe('chrome.runtime.onInstalled', () => {
+    it('waits for storage readiness before installation work', async () => {
+      let release: (() => void) | undefined;
+      vi.mocked(storageAccess.ensureStorageAccess).mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve; }));
+      installedListener({ reason: 'install' });
+      expect(storage.resetFullSyncFailureCount).not.toHaveBeenCalled();
+      release?.();
+      await vi.waitFor(() => expect(storage.resetFullSyncFailureCount).toHaveBeenCalled());
+    });
+
     it('clears InnerTube cache, resets failures, sets up alarms, and refreshes remote config on update', async () => {
       installedListener({ reason: 'update' });
 
@@ -770,8 +869,8 @@ describe('background service worker', () => {
     });
 
     it('catches and logs install handler top-level failure', async () => {
-      const err = new Error('Setup alarms failed');
-      vi.mocked(alarms.setupAlarms).mockRejectedValueOnce(err);
+      const err = new Error('Failure counter reset failed');
+      vi.mocked(storage.resetFullSyncFailureCount).mockRejectedValueOnce(err);
 
       await installedListener({ reason: 'install' });
 
@@ -782,6 +881,30 @@ describe('background service worker', () => {
   });
 
   describe('chrome.runtime.onStartup', () => {
+    it('serializes startup-immediate setup after a failing normal reconciliation', async () => {
+      await vi.waitFor(() => expect(alarms.setupAlarms).toHaveBeenCalled());
+      vi.mocked(alarms.setupAlarms).mockClear();
+      vi.mocked(storage.resetFullSyncFailureCount).mockClear();
+
+      let rejectNormalSetup: ((error: Error) => void) | undefined;
+      vi.mocked(alarms.setupAlarms).mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
+        rejectNormalSetup = reject;
+      }));
+
+      const retryResponse = vi.fn();
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION' }, {}, retryResponse);
+      await vi.waitFor(() => expect(alarms.setupAlarms).toHaveBeenCalledOnce());
+      expect(alarms.setupAlarms).toHaveBeenLastCalledWith({ preserveExisting: true });
+
+      startupListener();
+      await vi.waitFor(() => expect(storage.resetFullSyncFailureCount).toHaveBeenCalledOnce());
+      expect(alarms.setupAlarms).toHaveBeenCalledOnce();
+
+      rejectNormalSetup?.(new Error('normal reconciliation failed'));
+      await vi.waitFor(() => expect(alarms.setupAlarms).toHaveBeenLastCalledWith({ immediateQuick: true }));
+      await vi.waitFor(() => expect(retryResponse).toHaveBeenCalledWith({ status: 'ready', version: 1 }));
+    });
+
     it('resets full sync failure count and configures alarms with immediate quick sync', async () => {
       await startupListener();
 

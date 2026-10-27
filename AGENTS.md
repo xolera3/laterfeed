@@ -9,11 +9,12 @@
 - `src/adapters/youtube/`: explicit payload extraction, card/menu construction and native notifications.
 - `src/pages/options/`: Svelte components and `stores/settings.svelte.ts`.
 - `src/shared/types.ts`, `schemas.ts`, `storage.ts`, `bridge.ts`: canonical contracts, validation and communication helpers.
-- [Documentation index](docs/README.md), [architecture](docs/architecture.md), [ADRs](docs/decisions.md), [deferred work](docs/tech-debt.md).
+- [Documentation index](docs/README.md), [architecture](docs/architecture.md), [ADRs](docs/decisions.md), [storage migration contract and developer workflow](docs/storage-migrations.md), [deferred work](docs/tech-debt.md).
 
 ## Scope and decisions
 
 - Establish the expected behavior and inspect relevant code/tests before editing. Search all consumers before changing a shared contract, and update every affected consumer.
+- Before changing persisted data, classify compatibility and define preservation, conversion or invalidation behavior using [the storage migration developer workflow](docs/storage-migrations.md#developer-workflow-for-persisted-data-changes). Version 1 is initialized directly and the production migration registry is empty; do not add development-format compatibility promises. Keep the global `storageSchemaVersion` distinct from domain document versions, and preserve each production migration step after release.
 - Fix all manifestations of the same root cause within the task. Record unrelated findings separately; do not expand a fix into general cleanup.
 - Execute routine, reversible implementation choices autonomously. Present alternatives before consequential architectural decisions with meaningful trade-offs; touching several files alone does not require a proposal.
 - Prefer the smallest coherent change. Extract an abstraction when it clarifies a shared responsibility, not merely because two snippets look alike. File/function length and nesting are review signals, not quotas.

@@ -28,6 +28,8 @@ import { handleSessionReport, saveAccountSettings, SESSION_CHANGE_FULL_SYNC_ALAR
 import { runAccountOperation } from './accountOperations';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
+import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
+import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
 
 /**
  * Cooldown period between opportunistic sync attempts triggered by tab visibility changes.
@@ -38,6 +40,46 @@ const APPEND_LOG_WINDOW_MS = 10_000;
 const APPEND_LOG_MAX_PER_TAB = 20;
 const APPEND_LOG_MAX_TRACKED_TABS = 64;
 const appendLogRateLimits = new Map<number, { windowStart: number; count: number }>();
+let alarmReconciliationQueue: Promise<void> = Promise.resolve();
+let startupAlarmReconciliationRequested = false;
+let startupAlarmReconciled = false;
+
+configureStorageAccess(ensureStorageReady);
+
+async function updateStorageBadge(failed: boolean): Promise<void> {
+  try { await chrome.action.setBadgeText({ text: failed ? '!' : '' }); }
+  catch (error) { logger.error('Could not update the storage status badge:', error); }
+}
+
+async function initializeStorageWithBadge(retry = false): Promise<void> {
+  try {
+    if (retry) await retryStorageInitialization();
+    else await ensureStorageReady();
+  } catch (error) {
+    await updateStorageBadge(true);
+    throw error;
+  }
+  await updateStorageBadge(false);
+}
+
+function reconcileAlarms(options: { immediateQuick?: boolean } = {}): Promise<void> {
+  if (options.immediateQuick) startupAlarmReconciliationRequested = true;
+  const next = alarmReconciliationQueue.then(async () => {
+    await ensureStorageAccess();
+    // If startup requested an immediate quick alarm while an earlier normal
+    // reconciliation was queued, let that one establish the final schedule.
+    if (startupAlarmReconciled && !startupAlarmReconciliationRequested && !options.immediateQuick) return;
+    const immediateQuick = options.immediateQuick || startupAlarmReconciliationRequested;
+    await setupAlarms(immediateQuick ? { immediateQuick: true } : { preserveExisting: true });
+    if (immediateQuick) {
+      startupAlarmReconciliationRequested = false;
+      startupAlarmReconciled = true;
+    }
+  });
+  // A failed reconciliation must not poison later startup or explicit retry work.
+  alarmReconciliationQueue = next.catch(() => {});
+  return next;
+}
 
 function isAppendLogMessage(message: unknown): boolean {
   return typeof message === 'object' && message !== null && 'type' in message && message.type === 'APPEND_LOG';
@@ -70,13 +112,13 @@ async function handleInstalled(details: chrome.runtime.InstalledDetails): Promis
     await clearInnertubeContextCache();
   }
   await resetFullSyncFailureCount();
-  await setupAlarms();
   fetchRemoteConfig().catch((err) => {
     bgLogger.error('Install', 'Remote config refresh on install failed', err);
   });
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  ensureStorageAccess().then(() => {
   if (alarm.name === QUICK_ALARM_NAME) {
     runSingleSync('quick', 'alarm-quick').catch((err) => {
       bgLogger.error('Alarms', 'Quick alarm sync failed unexpectedly', err);
@@ -99,27 +141,78 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       bgLogger.error('Alarms', 'Full alarm sync failed unexpectedly', err);
     });
   }
+  }).catch((error: unknown) => {
+    logger.error('Alarm readiness handler failed:', error);
+  });
 });
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse) => {
   const sendResponse = (value?: unknown): void => {
     try { rawSendResponse(value); }
-    catch (error) { bgLogger.warn('Messages', 'Could not deliver extension message response', error); }
+    catch (error) {
+      if (isStorageReady()) bgLogger.warn('Messages', 'Could not deliver extension message response', error);
+      else logger.warn('Could not deliver extension message response:', error);
+    }
   };
+  const rawVersion = typeof message === 'object' && message !== null && 'storageSchemaVersion' in message
+    ? message.storageSchemaVersion
+    : undefined;
+  if (rawVersion !== CURRENT_STORAGE_VERSION) {
+    sendResponse({ ok: false, error: 'Reload the extension page to use the current storage format.', status: 'error', code: 'client-version-mismatch', message: 'Reload the extension page to use the current storage format.' });
+    return false;
+  }
   const parsedMessage = v.safeParse(ExtensionMessageSchema, message);
   if (!parsedMessage.success) {
     if (!isAppendLogMessage(message)) {
-      bgLogger.error('Alarms', 'Invalid extension message', v.flatten(parsedMessage.issues));
+      logger.error('Invalid extension message:', v.flatten(parsedMessage.issues));
     }
     return false;
   }
   const validMessage = parsedMessage.output;
 
+  if (validMessage.type === 'GET_STORAGE_STATUS') {
+    getStorageStatus().then(sendResponse).catch((error: unknown) => {
+      logger.error('Could not read storage status:', error);
+      sendResponse({ status: 'error', code: 'migration-failed', message: 'Storage initialization failed.' });
+    });
+    return true;
+  }
+
+  if (validMessage.type === 'RETRY_STORAGE_INITIALIZATION') {
+    void (async () => {
+      try {
+        await initializeStorageWithBadge(true);
+        await reconcileAlarms();
+      } catch (error) { logger.error('Storage retry failed:', error); }
+      sendResponse(await getStorageStatus());
+    })().catch((error: unknown) => { logger.error('Could not report storage retry outcome:', error); });
+    return true;
+  }
+
+  // Register listeners synchronously above; defer every domain handler until
+  // the storage migration has reached its verified commit point.
+  ensureStorageAccess().then(() => {
+    dispatchDomainMessage(validMessage, sender, sendResponse);
+  }).catch((error: unknown) => {
+    logger.error('Storage unavailable; rejecting extension request:', error);
+    const code = error instanceof StorageAccessError ? error.code : 'migration-failed';
+    const message = error instanceof StorageAccessError ? error.message : 'Storage initialization failed.';
+    sendResponse({ ok: false, error: message, status: 'error', code, message });
+  });
+  return true;
+});
+
+function dispatchDomainMessage(
+  validMessage: v.InferOutput<typeof ExtensionMessageSchema>,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (value?: unknown) => void,
+): void {
+
   if (validMessage.type === 'SAVE_ACCOUNT_SETTINGS') {
     // Settings are extension-owned controls, not a page-origin privileged action.
     if (sender.tab && !sender.url?.startsWith(chrome.runtime.getURL(''))) {
       sendResponse({ ok: false, error: 'Settings can only be changed from extension controls' });
-      return false;
+      return;
     }
     saveAccountSettings(validMessage.dataSyncId, validMessage.settings)
       .then(() => sendResponse({ ok: true }))
@@ -127,7 +220,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
         bgLogger.error('Settings', 'Failed to save account settings', error);
         sendResponse({ ok: false, error: 'Could not save account settings' });
       });
-    return true;
+    return;
   }
 
   if (validMessage.type === 'REMOVE_CACHED_VIDEO') {
@@ -143,7 +236,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
       bgLogger.error('Cache', 'Failed to remove cached video', error);
       sendResponse({ ok: false });
     });
-    return true;
+    return;
   }
 
   if (validMessage.type === 'REPORT_SESSION') {
@@ -153,7 +246,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
         bgLogger.error('Session', 'Failed to handle session report', error);
         sendResponse({ status: 'unchanged' });
       });
-    return true;
+    return;
   }
 
   if (validMessage.type === 'MANUAL_SYNC' || validMessage.type === 'FULL_SYNC') {
@@ -165,7 +258,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
         const errorMessage = error instanceof Error ? error.message : String(error);
         sendResponse({ ok: false, syncType, error: errorMessage } satisfies SyncResult);
       });
-    return true;
+    return;
   }
 
   // Opportunistic Sync: Triggered by content script when a tab becomes visible.
@@ -207,14 +300,14 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
       bgLogger.error('Sync', 'Opportunistic sync check failed', err);
     });
     sendResponse({ ok: true });
-    return false;
+    return;
   }
 
   if (validMessage.type === 'APPEND_LOG') {
     const tabId = sender.tab?.id ?? -1;
     if (isAppendLogRateLimited(tabId)) {
       sendResponse({ ok: false, reason: 'rate_limited' });
-      return false;
+      return;
     }
 
     const entry: LogEntry = validMessage.payload;
@@ -228,18 +321,19 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
         .catch((error: unknown) => {
           logger.error('Failed to acknowledge page log entry', error);
         });
-      return true;
+      return;
     }
     sendResponse({ ok: true });
-    return false;
+    return;
   }
 
-  return false;
-});
+}
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local' || !isStorageReady()) return;
+  if (changes.storageSchemaVersion || changes.storageMigration) return;
   // Account commits already schedule alarms under their serialized operation.
-  if (areaName !== 'local' || !changes.settings || changes.sessionInfo || changes.accountSettings) {
+  if (!changes.settings || changes.sessionInfo || changes.accountSettings) {
     return;
   }
 
@@ -259,18 +353,27 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
-  handleInstalled(details).catch((error) => {
-    bgLogger.error('Install', 'Install handler failed', error);
+  ensureStorageAccess().then(() => handleInstalled(details)).catch((error) => {
+    if (isStorageReady()) bgLogger.error('Install', 'Install handler failed', error);
+    else logger.error('Install handler blocked by storage initialization:', error);
   });
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  (async () => {
+  ensureStorageAccess().then(async () => {
     await resetFullSyncFailureCount();
-    await setupAlarms({ immediateQuick: true });
-  })().catch((error) => {
-    bgLogger.error('Alarms', 'Startup alarm setup failed', error);
+    await reconcileAlarms({ immediateQuick: true });
+  }).catch((error) => {
+    if (isStorageReady()) bgLogger.error('Alarms', 'Startup alarm setup failed', error);
+    else logger.error('Startup work blocked by storage initialization:', error);
   });
 });
 
 initCommands();
+
+// Listener registration is complete before asynchronous initialization starts.
+// Reconcile persisted alarms from the final migrated settings snapshot once.
+void initializeStorageWithBadge().then(() => reconcileAlarms()).catch((error: unknown) => {
+  // Do not use bgLogger here: it persists through the storage path that failed.
+  logger.error('Storage initialization failed:', error);
+});

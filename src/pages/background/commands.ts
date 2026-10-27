@@ -9,6 +9,8 @@ import * as v from 'valibot';
 import { bgLogger } from './backgroundLogger';
 import { runSingleSync } from './syncRunner';
 import { saveAccountSettings } from './sessionCoordinator';
+import { ensureStorageAccess, StorageAccessError } from '../../shared/storageAccess';
+import { logger } from '../../shared/logger';
 
 export const COMMAND_TOGGLE_MODE = 'toggle-mode';
 export const COMMAND_QUICK_SYNC = 'quick-sync';
@@ -44,6 +46,7 @@ async function getCommandSession(tab: chrome.tabs.Tab | undefined): Promise<Sess
 
 /** Toggles between 'full-feed' and the user's previously active display mode. */
 export async function handleToggleMode(): Promise<void> {
+  await ensureStorageAccess();
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true, url: DESKTOP_YOUTUBE_URL_PATTERNS });
   const session = await getCommandSession(activeTab);
   if (!session?.dataSyncId) return;
@@ -92,6 +95,7 @@ function sendTabToast(tabId: number | undefined, text: string, duration: number)
 
 /** Triggers a quick sync and relays toast feedback to the active YouTube tab, if one exists. */
 export async function handleQuickSync(): Promise<void> {
+  await ensureStorageAccess();
   bgLogger.info('Commands', 'Quick sync command triggered');
 
   const [activeTab] = await chrome.tabs.query({
@@ -143,14 +147,16 @@ export function initCommands(): void {
   chrome.commands.onCommand.addListener((command) => {
     if (command === COMMAND_TOGGLE_MODE) {
       handleToggleMode().catch((err) => {
-        bgLogger.error('Commands', 'Toggle mode command execution failed', err);
+        if (err instanceof StorageAccessError) logger.error('Toggle mode blocked by storage initialization:', err);
+        else bgLogger.error('Commands', 'Toggle mode command execution failed', err);
       });
       return;
     }
 
     if (command === COMMAND_QUICK_SYNC) {
       handleQuickSync().catch((err) => {
-        bgLogger.error('Commands', 'Quick sync command execution failed', err);
+        if (err instanceof StorageAccessError) logger.error('Quick sync blocked by storage initialization:', err);
+        else bgLogger.error('Commands', 'Quick sync command execution failed', err);
       });
     }
   });

@@ -10,6 +10,7 @@ import { TabDiagnosticsReplySchema, type TabDiagnosticsReply } from '../../share
 import { logger } from '../../shared/logger';
 import { getInnertubeCacheSummary } from '../background/innertubeCache';
 import { DEFAULT_CLIENT_VERSION } from '../background/remoteConfig';
+import { readStorageMetadata } from '../../shared/storageAccess';
 
 const SOURCE_TIMEOUT_MS = 1500;
 const TAB_TIMEOUT_MS = 500;
@@ -83,7 +84,7 @@ async function collect<T>(
 
 export async function generateDiagnosticsPayload(): Promise<string> {
   const collection: Record<string, CollectionStatus> = {};
-  const [settings, meta, logs, videos, session, tab, bytes, alarms, authCookie, progress, context, remote] = await Promise.all([
+  const [settings, meta, logs, videos, session, tab, bytes, alarms, authCookie, progress, context, remote, storageSchema] = await Promise.all([
     collect('settings', loadSettings, collection),
     collect('syncMeta', loadSyncMeta, collection),
     collect('logs', loadSyncLogs, collection),
@@ -106,6 +107,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
       const override = state?.config.innertube?.clientVersion?.trim();
       return { version: override || DEFAULT_CLIENT_VERSION, source: override ? 'remote' : 'default' };
     }, collection),
+    collect('storageSchema', readStorageMetadata, collection),
   ]);
   // Projection is deliberate: internal storage objects can gain private fields later.
   const safeSettings = settings ? {
@@ -139,7 +141,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     },
     collection,
     youtubeTab: tab,
-    storage: { bytesInUse: bytes },
+    storage: { bytesInUse: bytes, schema: storageSchema },
     auth: {
       sessionState: session ? session.sessionIndex === undefined ? 'uninitialized'
         : session.sessionIndex === null ? 'anonymous' : 'authenticated' : 'unavailable',

@@ -14,6 +14,7 @@ import {
 } from '../../shared/bridge';
 import type { BridgePayload, CacheStatus, SessionInfo, SessionReportResult, SyncMeta } from '../../shared/types';
 import { logger } from '../../shared/logger';
+import { StorageAccessError, withStorageVersion } from '../../shared/storageAccess';
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
 import type { TabDiagnosticsReply } from '../../shared/tabDiagnostics';
@@ -143,10 +144,11 @@ async function dispatchBridgeData(): Promise<void> {
   } catch (err) {
     if (dispatchId !== currentDispatchId) return;
     logger.error('Failed to load cache or dispatch bridge data:', err);
-    chrome.runtime.sendMessage({
+    if (err instanceof StorageAccessError) return;
+    chrome.runtime.sendMessage(withStorageVersion({
       type: 'APPEND_LOG',
       payload: createLogEntry('ContentScript', 'error', 'Bridge dispatch failed:', err),
-    }).catch(() => { });
+    })).catch(() => { /* The bridge failure is already reported locally. */ });
   }
 }
 
@@ -157,10 +159,10 @@ async function dispatchBridgeData(): Promise<void> {
 async function reportPageSession(): Promise<void> {
   const session = pageSession;
   if (!session || document.visibilityState !== 'visible') return;
-  const response = (await chrome.runtime.sendMessage({
+  const response = (await chrome.runtime.sendMessage(withStorageVersion({
     type: 'REPORT_SESSION',
     payload: session,
-  }).catch((err) => {
+  })).catch((err) => {
     logger.warn('Failed to report session to background:', err);
     return null;
   })) as SessionReportResult | null;
@@ -202,7 +204,7 @@ function listenForLogs(): void {
       return;
     }
 
-    chrome.runtime.sendMessage({ type: 'APPEND_LOG', payload }).catch((err) => {
+    chrome.runtime.sendMessage(withStorageVersion({ type: 'APPEND_LOG', payload })).catch((err) => {
       logger.debug('Failed to forward log event to background', err);
     });
   });
@@ -219,7 +221,7 @@ function listenForVideoRemovals(): void {
     const result = v.safeParse(CachedRemovalSchema, rawData);
     if (!result.success || result.output.dataSyncId !== pageSession?.dataSyncId) return;
     try {
-      await chrome.runtime.sendMessage({ type: 'REMOVE_CACHED_VIDEO', ...result.output });
+      await chrome.runtime.sendMessage(withStorageVersion({ type: 'REMOVE_CACHED_VIDEO', ...result.output }));
     } catch (err) {
       logger.error('Failed to remove video from profile cache:', err);
     }
@@ -230,7 +232,7 @@ function listenForVideoRemovals(): void {
 // This compensates for missed background periodic syncs (e.g. if the tab was suspended).
 function checkOpportunisticSync(): void {
   if (document.visibilityState === 'visible' && pageSettingsEnabled && pageSession?.dataSyncId) {
-    chrome.runtime.sendMessage({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: pageSession.dataSyncId }).catch((err) => {
+    chrome.runtime.sendMessage(withStorageVersion({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: pageSession.dataSyncId })).catch((err) => {
       logger.debug('Opportunistic sync message failed (likely background suspended or disconnected)', err);
     });
   }
@@ -240,7 +242,7 @@ function initStorageBridgeSync(): void {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
 
-    if (changes.settings || changes.accountSettings || changes.sessionInfo || changes.cachedVideos || changes.sessionIndex || changes.delegatedSessionId || changes.syncMeta) {
+    if (changes.storageSchemaVersion || changes.storageMigration || changes.settings || changes.accountSettings || changes.sessionInfo || changes.cachedVideos || changes.syncMeta) {
       void dispatchBridgeData();
     }
   });

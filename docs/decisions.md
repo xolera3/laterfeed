@@ -124,8 +124,37 @@ Cold-load injection is best-effort if the bridge is late. Synthetic command refe
 
 Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. YouTube's captured client uses the full datasync value to partition persistent local data; the same ordinary profile retains its value across captures 48 days apart. See [identity evidence and limits](youtube/account-identity-2026-10-26.md).
 
-Migrate old global preferences to the first identified profile only; new profiles use standard enabled defaults. Keep one video cache and one active scheduling projection in this iteration. Switching profiles clears that cache, while reindexing the same authenticated profile preserves it. This gives independent enablement/configuration without adding multi-cache retention or background sync for inactive profiles.
+Store each profile's preferences independently by full identity; new profiles use standard enabled defaults. Keep one video cache and one active scheduling projection in this iteration. Switching profiles clears that cache, while reindexing the same authenticated profile preserves it. This gives independent enablement/configuration without adding multi-cache retention or background sync for inactive profiles.
 
 Serialize transitions, preference writes, removals and sync startup in background. Network work remains cancellable outside that queue. Bind popup/shortcut actions to explicit document identity; unresolved identity preserves native rendering, and stale operations cannot target a different profile. Preserve the existing reload boundary for feed-setting changes.
 
 The full delegated value includes both delegated profile and authorizing user. Sharing settings for the same brand channel through different managers is outside this scope; locally captured brand and logout/reindex scenarios remain browser acceptance work. Storage/version behavior is documented in [storage migrations](storage-migrations.md).
+
+---
+
+## [0007] Background-Owned Versioned Storage Migrations
+
+**Date:** 2026-10-26
+**Status:** Implemented; production migration registry is empty; real browser update validation outstanding
+
+### Context
+
+Persistent extension data outlives an individual package instance. A versionless read/modify/write on an options, content, or background context can overlap an upgrade migration and admit a partially converted document. Per-account settings also add a domain document version that must not be confused with the global storage contract.
+
+### Decision
+
+- Give the global persistent contract its own `storageSchemaVersion`; keep `accountSettings.version` independent.
+- Make the background service worker the sole migration coordinator and owner of local-storage mutations. Register event listeners synchronously, but gate domain work until initialization completes.
+- Represent each migration as an immutable ordered step with a frozen versioned schema. Prepare and validate the complete destination, persist a journal, apply it, verify readback/removals, write the version marker last, and then remove the journal. Restart replays the journaled destination.
+- Require versioned runtime IPC. Client reads handshake with the background and include version/journal metadata in their storage snapshot, rejecting stale or in-progress data. Shared writes/removals require background ownership.
+- Automatically retry browser storage I/O failures twice (after 1s and 3s), sharing the full attempt across callers. After exhaustion, expose explicit Retry in options; do not restart initialization from storage events. Subsequent client reads may recheck status to observe recovery. Keep migration-code, invalid-contract and unsupported-version errors blocked without retry. Preserve native YouTube rendering when content storage access is unavailable.
+- Show a toolbar error badge after a final initialization failure, clearing it on readiness. Options recovery actions follow the failure code: Retry for I/O, Check again for a client deadline, Reload page for an outdated client, and help/diagnostics for stable errors. Badge failures cannot affect storage readiness.
+- Use `unlimitedStorage` in the shared browser manifest. It removes the standard local quota constraint; storage I/O can still fail.
+
+Version 1 is initialized directly because the extension has not been released and the prior development build will be uninstalled. Initialization fills absent current-schema keys, validates preferences and session state, and commits `storageSchemaVersion` last; it does not convert older development formats or overwrite existing domain values. There are no production migration steps yet. The generic ordered-step and journal engine is exercised with test-only fixtures, not a registered initial conversion. A future production step begins at `1 → 2` only when a released data change requires it. See the [implementation contract and developer workflow](storage-migrations.md).
+
+### Consequences
+
+The storage gate prevents current extension contexts from reading or mutating data before initialization or migration verification. Journals allow recovery after an interrupted future migration. Invalid preference data or a future version blocks access instead of silently defaulting; bounded automatic and explicit retries handle browser storage I/O failures and cannot repair incompatible data. Known extension writer defects require explicit forward repair steps before final validation; arbitrary manual storage corruption has no automatic repair contract. Content pages degrade to native rendering, while options remain open with editing disabled. Normal extension updates do not imply a storage migration or cache reset; InnerTube invalidation on `onInstalled` remains its separate library-cache lifecycle policy.
+
+Tests cover initialization, readiness and the generic journal engine with test-only fixtures; they do not establish browser update correctness. Stable-ID package update, open-client, offline/restart, Chrome and Firefox validation remains release work. After the first production migration ships, its step and frozen schema must remain immutable; fixes to released migration output require a new repair step.

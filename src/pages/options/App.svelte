@@ -10,11 +10,33 @@
   import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
   import StatusBanner from './components/StatusBanner.svelte';
+  import type { StorageErrorCode } from '../../shared/storageAccess';
 
   const store = new SettingsStore();
   setSettingsContext(store);
 
   let currentView = $state<'settings' | 'about'>('settings');
+
+  const storageErrorMessages: Record<StorageErrorCode, string> = {
+    'storage-io-failed': 'The extension could not access saved settings. Retry storage access.',
+    'readiness-timeout': 'Storage is taking longer than expected to respond. Check again.',
+    'invalid-storage': 'Saved settings could not be read. Open help to view diagnostics.',
+    'unsupported-version': 'These settings need a compatible extension update. Open help to view diagnostics.',
+    'migration-failed': 'The extension could not safely prepare saved settings. Open help to view diagnostics.',
+    'client-version-mismatch': 'This options page is out of date. Reload it to continue.',
+  };
+
+  function recoverStorage() {
+    switch (store.storageError) {
+      case 'storage-io-failed':
+      case 'readiness-timeout':
+        void store.recoverStorage();
+        break;
+      case 'client-version-mismatch':
+        window.location.reload();
+        break;
+    }
+  }
 
   function scrollToTop() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -75,6 +97,24 @@
     {#if currentView === 'about'}
       <AboutPage onBack={() => navigateTo('settings')} />
     {:else}
+      {#if store.storageError}
+        <section class="storage-error" role="alert" aria-live="assertive">
+          <div>
+            <strong>Settings are unavailable</strong>
+            <p>{store.storageError ? storageErrorMessages[store.storageError] : ''}</p>
+          </div>
+          {#if store.storageError === 'storage-io-failed' || store.storageError === 'readiness-timeout' || store.storageError === 'client-version-mismatch'}
+            <button type="button" class="retry-storage-btn" onclick={recoverStorage} disabled={store.isRetryingStorage}>
+              {store.isRetryingStorage
+                ? (store.storageError === 'readiness-timeout' ? 'Checking…' : 'Retrying…')
+                : (store.storageError === 'storage-io-failed' ? 'Retry' : store.storageError === 'readiness-timeout' ? 'Check again' : 'Reload page')}
+            </button>
+          {:else}
+            <button type="button" class="retry-storage-btn" onclick={() => navigateTo('about')}>Open help & diagnostics</button>
+          {/if}
+        </section>
+      {/if}
+
       <!-- Session Onboarding / Logged Out Warnings -->
       {#if store.needsYouTubeVisit}
         <StatusBanner
@@ -147,6 +187,45 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.storage-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+  border: 1px solid var(--color-error, #c83b3b);
+  border-radius: var(--radius-lg);
+  color: var(--text-main);
+}
+
+.storage-error > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.storage-error p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.retry-storage-btn {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised, var(--surface-color));
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.retry-storage-btn:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 :global(:where(html.is-compact)) .account-settings:not(:first-child) > :global(.settings-group:first-child) {

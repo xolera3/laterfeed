@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { configureStorageAccess } from '../../shared/storageAccess';
 import {
   InnertubeStorageCache,
   clearInnertubeContextCache,
@@ -10,6 +11,7 @@ describe('InnertubeStorageCache', () => {
   let storageState: Record<string, unknown>;
 
   beforeEach(() => {
+    configureStorageAccess(() => Promise.resolve());
     storageState = {};
 
     globalThis.chrome = {
@@ -60,7 +62,7 @@ describe('InnertubeStorageCache', () => {
         oldestAgeMs: 9_000,
         newestAgeMs: 1_000,
       });
-      expect(chrome.storage.local.get).toHaveBeenCalledWith(INNERTUBE_CONTEXT_CACHE_KEY);
+      expect(chrome.storage.local.get).toHaveBeenCalledWith([INNERTUBE_CONTEXT_CACHE_KEY]);
       expect(chrome.storage.local.set).not.toHaveBeenCalled();
       expect(chrome.storage.local.remove).not.toHaveBeenCalled();
     });

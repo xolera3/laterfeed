@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { parse } from 'valibot';
 import {
   SettingsStore, createSettingsStore, getSettingsContext, setSettingsContext,
 } from './settings.svelte';
 import * as storage from '../../../shared/storage';
-import { DEFAULT_SETTINGS, type AccountSettings } from '../../../shared/schemas';
+import { AccountSettingsSchema, DEFAULT_SETTINGS, type AccountSettings } from '../../../shared/schemas';
+import { requestStorageReady, StorageAccessError } from '../../../shared/storageAccess';
 import type { SyncResult } from '../../../shared/types';
 
 vi.mock('../../../shared/storage', async () => {
@@ -14,6 +16,11 @@ vi.mock('../../../shared/storage', async () => {
     loadSessionInfo: vi.fn(), loadSyncProgress: vi.fn(),
   };
 });
+vi.mock('../../../shared/storageAccess', async () => ({
+  ...await vi.importActual<typeof import('../../../shared/storageAccess')>('../../../shared/storageAccess'),
+  requestStorageReady: vi.fn().mockResolvedValue(undefined),
+  withStorageVersion: <T extends { type: string }>(message: T) => ({ ...message, storageSchemaVersion: 1 }),
+}));
 
 const ACCOUNT_A = 'account-a||';
 const ACCOUNT_B = 'account-b||';
@@ -107,6 +114,7 @@ describe('SettingsStore account ownership', () => {
     expect(sendMessage).toHaveBeenCalledWith({
       type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: ACCOUNT_A,
       settings: { ...DEFAULT_SETTINGS, maxVideos: 200, enabled: false },
+      storageSchemaVersion: 1,
     });
     expect(store.canSync).toBe(false);
     store.destroy();
@@ -270,6 +278,79 @@ describe('SettingsStore account ownership', () => {
     await store.loadAll();
     expect(store.settings).toEqual(DEFAULT_SETTINGS);
     expect(store.selectedAccountId).toBe('new-account||');
+    store.updateSetting('maxVideos', 300);
+    await store.save();
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'new-account||',
+      settings: { ...DEFAULT_SETTINGS, maxVideos: 300 },
+    }));
+    store.destroy();
+  });
+
+  it('maps unexpected load failures to a stable migration error without retry', async () => {
+    vi.mocked(storage.loadAccountSettings).mockRejectedValueOnce(new Error('private migration detail'));
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.loaded).toBe(false);
+    expect(store.canEdit).toBe(false);
+    expect(store.storageError).toBe('migration-failed');
+
+    await store.recoverStorage();
+    expect(requestStorageReady).not.toHaveBeenCalled();
+    expect(store.storageError).toBe('migration-failed');
+    store.destroy();
+  });
+
+  it('classifies invalid persisted preferences separately from a migration code failure', async () => {
+    vi.mocked(storage.loadAccountSettings).mockImplementationOnce(async () => {
+      return parse(AccountSettingsSchema, { version: 1, profiles: { 'yt:broken': { settings: { enabled: 'invalid' } } } });
+    });
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.storageError).toBe('invalid-storage');
+    expect(store.canEdit).toBe(false);
+    await store.recoverStorage();
+    expect(requestStorageReady).not.toHaveBeenCalled();
+    store.destroy();
+  });
+
+  it.each([
+    ['storage-io-failed', true],
+    ['readiness-timeout', false],
+  ] as const)('uses the correct readiness request for %s', async (code, retry) => {
+    vi.mocked(storage.loadAccountSettings).mockRejectedValueOnce(new StorageAccessError(code, 'private raw detail'));
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.storageError).toBe(code);
+    await store.recoverStorage();
+    expect(requestStorageReady).toHaveBeenCalledWith(retry);
+    expect(store.loaded).toBe(true);
+    expect(store.storageError).toBeNull();
+    store.destroy();
+  });
+
+  it('does not change recovery state after the store is destroyed', async () => {
+    const readiness = deferred<void>();
+    vi.mocked(requestStorageReady).mockReturnValueOnce(readiness.promise);
+    const store = new SettingsStore();
+    store.storageError = 'storage-io-failed';
+    const recovery = store.recoverStorage();
+    store.destroy();
+    readiness.resolve();
+    await recovery;
+    expect(store.loaded).toBe(false);
+    expect(store.storageError).toBe('storage-io-failed');
+  });
+
+  it('clears storage errors after a successful readiness recovery', async () => {
+    vi.mocked(storage.loadAccountSettings).mockRejectedValueOnce(new StorageAccessError('storage-io-failed', 'raw message'));
+    const store = new SettingsStore();
+    await store.loadAll();
+    await store.recoverStorage();
+    expect(requestStorageReady).toHaveBeenCalledWith(true);
+    expect(store.loaded).toBe(true);
+    expect(store.storageError).toBeNull();
+    store.destroy();
   });
 
   it('owns failed save errors and shows feedback for the selected account', async () => {
