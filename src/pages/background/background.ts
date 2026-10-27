@@ -41,8 +41,6 @@ const APPEND_LOG_MAX_PER_TAB = 20;
 const APPEND_LOG_MAX_TRACKED_TABS = 64;
 const appendLogRateLimits = new Map<number, { windowStart: number; count: number }>();
 let alarmReconciliationQueue: Promise<void> = Promise.resolve();
-let startupAlarmReconciliationRequested = false;
-let startupAlarmReconciled = false;
 
 configureStorageAccess(ensureStorageReady);
 
@@ -63,18 +61,9 @@ async function initializeStorageWithBadge(retry = false): Promise<void> {
 }
 
 function reconcileAlarms(options: { immediateQuick?: boolean } = {}): Promise<void> {
-  if (options.immediateQuick) startupAlarmReconciliationRequested = true;
   const next = alarmReconciliationQueue.then(async () => {
     await ensureStorageAccess();
-    // If startup requested an immediate quick alarm while an earlier normal
-    // reconciliation was queued, let that one establish the final schedule.
-    if (startupAlarmReconciled && !startupAlarmReconciliationRequested && !options.immediateQuick) return;
-    const immediateQuick = options.immediateQuick || startupAlarmReconciliationRequested;
-    await setupAlarms(immediateQuick ? { immediateQuick: true } : { preserveExisting: true });
-    if (immediateQuick) {
-      startupAlarmReconciliationRequested = false;
-      startupAlarmReconciled = true;
-    }
+    await setupAlarms(options.immediateQuick ? { immediateQuick: true } : { preserveExisting: true });
   });
   // A failed reconciliation must not poison later startup or explicit retry work.
   alarmReconciliationQueue = next.catch(() => {});
@@ -374,6 +363,7 @@ initCommands();
 // Listener registration is complete before asynchronous initialization starts.
 // Reconcile persisted alarms from the final migrated settings snapshot once.
 void initializeStorageWithBadge().then(() => reconcileAlarms()).catch((error: unknown) => {
-  // Do not use bgLogger here: it persists through the storage path that failed.
-  logger.error('Storage initialization failed:', error);
+  if (isStorageReady()) bgLogger.error('Alarms', 'Initial alarm reconciliation failed', error);
+  // Storage failures stay console-only: bgLogger persists through the path that failed.
+  else logger.error('Storage initialization failed:', error);
 });

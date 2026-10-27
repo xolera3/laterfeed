@@ -31,6 +31,14 @@ describe('background storage and alarm lifecycle integration', () => {
   let messageListener: (message: unknown, sender: chrome.runtime.MessageSender, respond: (value?: unknown) => void) => boolean | void;
   const initialTime = 1_800_000_000_000;
 
+  async function createAlarm(name: string, info: chrome.alarms.AlarmCreateInfo): Promise<void> {
+    alarms.set(name, {
+      name,
+      scheduledTime: Date.now() + (info.delayInMinutes ?? info.periodInMinutes ?? 0) * 60_000,
+      ...(info.periodInMinutes === undefined ? {} : { periodInMinutes: info.periodInMinutes }),
+    });
+  }
+
   function chromeStub(): object {
     return {
       action: { setBadgeText: vi.fn(async () => {}) },
@@ -48,13 +56,7 @@ describe('background storage and alarm lifecycle integration', () => {
         onChanged: { addListener: vi.fn() },
       },
       alarms: {
-        create: vi.fn(async (name: string, info: { delayInMinutes?: number; periodInMinutes?: number }) => {
-          alarms.set(name, {
-            name,
-            scheduledTime: Date.now() + (info.delayInMinutes ?? info.periodInMinutes ?? 0) * 60_000,
-            ...(info.periodInMinutes === undefined ? {} : { periodInMinutes: info.periodInMinutes }),
-          });
-        }),
+        create: vi.fn(createAlarm),
         clear: vi.fn(async (name: string) => alarms.delete(name)),
         clearAll: vi.fn(async () => { alarms.clear(); }),
         get: vi.fn(async (name: string) => alarms.get(name)),
@@ -98,6 +100,7 @@ describe('background storage and alarm lifecycle integration', () => {
   }
 
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.resetModules();
     vi.spyOn(Date, 'now').mockReturnValue(initialTime);
     stored = {
@@ -273,5 +276,47 @@ describe('background storage and alarm lifecycle integration', () => {
     for (const listener of startupListeners) listener();
     await awaitNextSetup(setupAlarmsSpy, previousSetupCalls);
     expect(alarms.get('yt-wl-quick-sync')?.scheduledTime).toBe(beforeStartup + 6_000);
+  });
+
+  it.each(['yt-wl-quick-sync', 'yt-wl-full-sync'])('repairs %s after startup creation fails without moving the surviving deadline', async failedAlarm => {
+    await activateWorker();
+    const create = vi.mocked(chrome.alarms.create);
+    const failure = new Error('Chrome alarm creation failed');
+    let failOnce = true;
+    create.mockImplementation(async (name, info) => {
+      if (name === undefined) throw new Error('Expected a named sync alarm');
+      if (name === failedAlarm && failOnce) {
+        failOnce = false;
+        throw failure;
+      }
+      await createAlarm(name, info);
+    });
+    const { bgLogger } = await import('./backgroundLogger');
+    for (const listener of startupListeners) listener();
+    await vi.waitFor(() => expect(bgLogger.error).toHaveBeenCalledWith('Alarms', 'Startup alarm setup failed', failure));
+    expect(alarms.has(failedAlarm)).toBe(false);
+    const survivingAlarm = failedAlarm === 'yt-wl-quick-sync' ? 'yt-wl-full-sync' : 'yt-wl-quick-sync';
+    const survivingDeadline = alarms.get(survivingAlarm)?.scheduledTime;
+
+    const reply = await new Promise<unknown>(resolve => {
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
+    });
+    expect(reply).toEqual({ status: 'ready', version: 1 });
+    expect(alarms.has(failedAlarm)).toBe(true);
+    expect(alarms.get(survivingAlarm)?.scheduledTime).toBe(survivingDeadline);
+  });
+
+  it('preserves startup immediate scheduling during a later normal reconciliation', async () => {
+    const setup = await activateWorker();
+    const previousCalls = setup.mock.calls.length;
+    for (const listener of startupListeners) listener();
+    await awaitNextSetup(setup, previousCalls);
+    const immediateDeadline = alarms.get('yt-wl-quick-sync')?.scheduledTime;
+    expect(immediateDeadline).toBe(initialTime + 6_000);
+    vi.mocked(Date.now).mockReturnValue(initialTime + 1_000);
+    await new Promise<unknown>(resolve => {
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
+    });
+    expect(alarms.get('yt-wl-quick-sync')?.scheduledTime).toBe(immediateDeadline);
   });
 });

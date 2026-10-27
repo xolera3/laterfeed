@@ -157,8 +157,16 @@ async function performFullSync(trigger: string, signal: AbortSignal, reportProgr
     if (signal.aborted) {
       return { ok: false, syncType: 'full', error: 'Sync superseded' };
     }
-    await setupFullSyncAlarm();
-    await setupQuickSyncAlarm({ immediate: false });
+    try {
+      await setupFullSyncAlarm();
+    } catch (error) {
+      bgLogger.error('Alarms', 'Could not schedule the next full sync after a successful full sync', error);
+    }
+    try {
+      await setupQuickSyncAlarm({ immediate: false });
+    } catch (error) {
+      bgLogger.error('Alarms', 'Could not schedule the next quick sync after a successful full sync', error);
+    }
     logSyncOutcome(trigger, 'full', outcome.videoCount);
     return { ok: true, syncType: 'full', videoCount: outcome.videoCount, isTruncated: outcome.isTruncated };
   } catch (error) {

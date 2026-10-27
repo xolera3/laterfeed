@@ -256,6 +256,31 @@ describe('per-account settings', () => {
     expect((await loadSessionInfo()).dataSyncId).toBe(accountA.dataSyncId);
   });
 
+  it('does not fetch profile settings for the options projection', async () => {
+    store.accountSettings = { version: 1, profiles: {} };
+
+    const snapshot = await loadAccountSnapshot(undefined, { includeVideos: false });
+
+    expect(chrome.storage.local.get).toHaveBeenCalledWith(['sessionInfo', 'syncMeta', 'settings']);
+    expect(snapshot.videos).toEqual([]);
+  });
+
+  it('fetches profile settings together with an explicit account snapshot', async () => {
+    await loadAccountSnapshot('account-a||');
+
+    expect(chrome.storage.local.get).toHaveBeenCalledWith([
+      'sessionInfo', 'syncMeta', 'accountSettings', 'settings', 'cachedVideos',
+    ]);
+  });
+
+  it('uses disabled native defaults for an unresolved profile without reading settings', async () => {
+    const snapshot = await loadAccountSnapshot(null, { includeVideos: false });
+
+    expect(chrome.storage.local.get).toHaveBeenCalledWith(['sessionInfo', 'syncMeta']);
+    expect(snapshot.settings).toEqual({ ...DEFAULT_SETTINGS, enabled: false });
+    expect(snapshot.videos).toEqual([]);
+  });
+
   it('keeps the cache and its owner together when storage changes before a read settles', async () => {
     await resetAccountSession(accountA);
     await saveSettings({ ...DEFAULT_SETTINGS, videoOrder: 'shuffle' }, accountA.dataSyncId);

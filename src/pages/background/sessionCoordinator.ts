@@ -45,27 +45,35 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
 
   // 3. Branch: Logout vs Login/Switch
   if (isSessionAnonymous(newSession)) {
-    await clearAllAlarms();
-    bgLogger.info('Session', 'User logged out. Alarms cleared, cache wiped.');
+    try { await clearAllAlarms(); }
+    catch (error) { bgLogger.error('Alarms', 'Could not clear alarms after logout', error); }
+    bgLogger.info('Session', 'User logged out. Cache wiped.');
     return { status: 'logged_out' };
   }
 
   const settings = await loadSettings();
   if (getSessionSyncBlockReason(newSession) || !settings.enabled) {
-    await clearAllAlarms();
+    try { await clearAllAlarms(); }
+    catch (error) { bgLogger.error('Alarms', 'Could not clear alarms for an inactive session', error); }
     return { status: 'unchanged' };
   }
 
   if (sameAccount) {
-    await setupAlarms();
+    try { await setupAlarms(); }
+    catch (error) { bgLogger.error('Alarms', 'Could not reconcile alarms after an account session update', error); }
     return { status: 'unchanged' };
   }
 
   // 4. Setup periodic alarms and schedule a full sync for 30s later
-  await setupAlarms();
-  await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
-    delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
-  });
+  try { await setupAlarms(); }
+  catch (error) { bgLogger.error('Alarms', 'Could not reconcile alarms after an account transition', error); }
+  try {
+    await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
+      delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
+    });
+  } catch (error) {
+    bgLogger.error('Alarms', 'Could not schedule the post-transition full sync', error);
+  }
 
   // 5. Fire immediate quick sync for the new account
   runSingleSync('quick', 'session-switch', newSession.dataSyncId).catch((err) => {
@@ -87,11 +95,16 @@ export function saveAccountSettings(dataSyncId: string, settings: AppSettings): 
     await saveSettings(settings, dataSyncId);
     if (previous) {
       if (previous.playlistId !== settings.playlistId) await resetFullSyncFailureCount();
-      await syncAlarmsOnSettingsChange(previous, settings);
+      try { await syncAlarmsOnSettingsChange(previous, settings); }
+      catch (error) { bgLogger.error('Alarms', 'Could not update alarms after saving account settings', error); }
       if (!previous.enabled && settings.enabled) {
-        await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
-          delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
-        });
+        try {
+          await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
+            delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
+          });
+        } catch (error) {
+          bgLogger.error('Alarms', 'Could not schedule the initial full sync after enabling the account', error);
+        }
         runSingleSync('quick', 'account-enabled', dataSyncId).catch(error => {
           bgLogger.error('Session', 'Initial sync after enabling this account failed', error);
         });

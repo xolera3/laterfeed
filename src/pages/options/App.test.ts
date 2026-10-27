@@ -60,6 +60,19 @@ describe('settings before account discovery', () => {
     expect(recovery).toHaveBeenCalledTimes(1);
   });
 
+  it('reloads the page when the options client is out of date', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      this.storageError = 'client-version-mismatch';
+      this.loaded = false;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    await fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('opens help and diagnostics for stable storage errors', async () => {
     vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
       this.storageError = 'invalid-storage';

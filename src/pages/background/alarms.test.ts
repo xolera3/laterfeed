@@ -4,7 +4,9 @@ import {
   clearFullSyncRetryAlarm,
   computeInitialDelay,
   setupFullSyncAlarm,
+  setupQuickSyncAlarm,
   setupAlarms,
+  clearAllAlarms,
   FULL_ALARM_NAME,
   FULL_SYNC_RETRY_ALARM_NAME,
   QUICK_ALARM_NAME,
@@ -369,22 +371,41 @@ describe('setupAlarms', () => {
     );
   });
 
-  it('handles error in loadSettings gracefully without crashing and logs error', async () => {
+  it('propagates settings read errors to the reconciliation owner', async () => {
     const error = new Error('Database read failure');
     vi.mocked(storage.loadSettings).mockRejectedValueOnce(error);
 
-    await expect(setupAlarms()).resolves.toBeUndefined();
-
-    expect(bgLogger.error).toHaveBeenCalledWith('Alarms', 'setupAlarms failed', error);
+    await expect(setupAlarms()).rejects.toBe(error);
   });
 
-  it('handles error in chrome.alarms gracefully without crashing and logs error', async () => {
+  it('propagates sync metadata read errors to the reconciliation owner', async () => {
     const error = new Error('Alarms internal error');
     vi.mocked(storage.loadSyncMeta).mockRejectedValueOnce(error);
 
-    await expect(setupAlarms()).resolves.toBeUndefined();
+    await expect(setupAlarms()).rejects.toBe(error);
+  });
 
-    expect(bgLogger.error).toHaveBeenCalledWith('Alarms', 'setupAlarms failed', error);
+  it.each(['clear', 'create'] as const)('propagates Chrome alarm %s failures', async method => {
+    const error = new Error(`Alarm ${method} failed`);
+    const target = method === 'clear' ? mockAlarmClear : mockAlarmCreate;
+    target.mockRejectedValueOnce(error);
+    await expect(setupAlarms()).rejects.toBe(error);
+  });
+
+  it('propagates Chrome alarm lookup failures when preserving deadlines', async () => {
+    const error = new Error('Alarm lookup failed');
+    chrome.alarms.get = vi.fn().mockRejectedValue(error);
+    await expect(setupAlarms({ preserveExisting: true })).rejects.toBe(error);
+  });
+
+  it.each(['quick', 'full', 'retry-clear', 'clear-all'] as const)('does not swallow a failure in %s helper', async operation => {
+    const error = new Error('Browser alarm operation failed');
+    mockAlarmClear.mockRejectedValue(error);
+    mockAlarmClearAll.mockRejectedValue(error);
+    const pending = operation === 'quick' ? setupQuickSyncAlarm()
+      : operation === 'full' ? setupFullSyncAlarm()
+        : operation === 'retry-clear' ? clearFullSyncRetryAlarm() : clearAllAlarms();
+    await expect(pending).rejects.toBe(error);
   });
 
   it('clears all alarms when extension is disabled', async () => {

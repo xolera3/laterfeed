@@ -313,9 +313,9 @@ export async function loadAccountSnapshot(
   syncMeta: SyncMeta;
   videos: CachedVideo[];
 }> {
-  const keys: (keyof StorageSchema)[] = [
-    'settings', 'accountSettings', 'sessionInfo', 'syncMeta',
-  ];
+  const keys: (keyof StorageSchema)[] = ['sessionInfo', 'syncMeta'];
+  if (dataSyncId === undefined) keys.push('settings');
+  else if (dataSyncId !== null) keys.push('accountSettings', 'settings');
   // The options UI refreshes progress frequently and only needs ownership/metadata.
   if (options.includeVideos !== false) keys.push('cachedVideos');
   const result = await get(keys);

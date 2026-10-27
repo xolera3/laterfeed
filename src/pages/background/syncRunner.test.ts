@@ -3,6 +3,7 @@ import type { AppSettings, SessionInfo } from '../../shared/types';
 import * as storage from '../../shared/storage';
 import * as sync from './sync';
 import * as alarms from './alarms';
+import { bgLogger } from './backgroundLogger';
 import { cancelActiveSync, runSingleSync } from './syncRunner';
 
 vi.mock('./sync', () => ({
@@ -284,6 +285,27 @@ describe('syncRunner full sync error classification and retry handling', () => {
     expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
     expect(alarms.setupFullSyncAlarm).toHaveBeenCalled();
     expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith({ immediate: false });
+  });
+
+  it('keeps a committed full sync successful when alarm rescheduling fails', async () => {
+    const error = new Error('Chrome alarm API failed');
+    vi.mocked(storage.loadSyncMeta).mockResolvedValue({
+      cachedVideoCount: 50,
+      syncedPlaylistId: 'WL',
+      fullSyncFailureCount: 2,
+    });
+    vi.mocked(sync.syncWatchLaterFull).mockResolvedValue({ videoCount: 50 });
+    vi.mocked(alarms.setupFullSyncAlarm).mockRejectedValueOnce(error);
+
+    const result = await runSingleSync('full', 'manual');
+
+    expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
+    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith({ immediate: false });
+    expect(storage.saveSyncMeta).not.toHaveBeenCalled();
+    expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
+    expect(bgLogger.error).toHaveBeenCalledWith(
+      'Alarms', 'Could not schedule the next full sync after a successful full sync', error,
+    );
   });
 
   it('does not record failure or schedule retry when sync was aborted via signal', async () => {

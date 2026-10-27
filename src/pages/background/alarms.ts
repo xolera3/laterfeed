@@ -35,11 +35,7 @@ export async function scheduleFullSyncRetry(failureCount: number): Promise<boole
  * Cancels any active transient retry alarm for full sync.
  */
 export async function clearFullSyncRetryAlarm(): Promise<void> {
-  try {
-    await chrome.alarms.clear(FULL_SYNC_RETRY_ALARM_NAME);
-  } catch (error) {
-    bgLogger.error('Alarms', 'clearFullSyncRetryAlarm failed', error);
-  }
+  await chrome.alarms.clear(FULL_SYNC_RETRY_ALARM_NAME);
 }
 
 /**
@@ -66,24 +62,20 @@ export async function setupQuickSyncAlarm(
   options: { immediate?: boolean } = {},
   settings?: AppSettings,
 ): Promise<void> {
-  try {
-    const resolvedSettings = settings ?? (await loadSettings());
-    await chrome.alarms.clear(QUICK_ALARM_NAME);
+  const resolvedSettings = settings ?? (await loadSettings());
+  await chrome.alarms.clear(QUICK_ALARM_NAME);
 
-    if (!resolvedSettings.enabled) return;
+  if (!resolvedSettings.enabled) return;
 
-    const quickPeriod = parseInt(resolvedSettings.syncInterval, 10);
-    const delayInMinutes = options.immediate ? 0.1 : quickPeriod;
+  const quickPeriod = parseInt(resolvedSettings.syncInterval, 10);
+  const delayInMinutes = options.immediate ? 0.1 : quickPeriod;
 
-    await chrome.alarms.create(QUICK_ALARM_NAME, {
-      delayInMinutes,
-      periodInMinutes: quickPeriod,
-    });
+  await chrome.alarms.create(QUICK_ALARM_NAME, {
+    delayInMinutes,
+    periodInMinutes: quickPeriod,
+  });
 
-    bgLogger.info('Alarms', `Quick alarm set: every ${quickPeriod} min (delay ${delayInMinutes} min)`);
-  } catch (error) {
-    bgLogger.error('Alarms', 'setupQuickSyncAlarm failed', error);
-  }
+  bgLogger.info('Alarms', `Quick alarm set: every ${quickPeriod} min (delay ${delayInMinutes} min)`);
 }
 
 export async function setupFullSyncAlarm(
@@ -91,74 +83,61 @@ export async function setupFullSyncAlarm(
   preloadedMeta?: SyncMeta,
   options: { preserveRetry?: boolean } = {},
 ): Promise<void> {
-  try {
-    const resolvedSettings = settings ?? (await loadSettings());
-    await chrome.alarms.clear(FULL_ALARM_NAME);
-    if (!options.preserveRetry) await clearFullSyncRetryAlarm();
+  const resolvedSettings = settings ?? (await loadSettings());
+  await chrome.alarms.clear(FULL_ALARM_NAME);
+  if (!options.preserveRetry) await clearFullSyncRetryAlarm();
 
-    if (!resolvedSettings.enabled) return;
+  if (!resolvedSettings.enabled) return;
 
-    const basePeriod = parseInt(resolvedSettings.fullSyncInterval, 10);
-    const meta = preloadedMeta ?? (await loadSyncMeta());
-    const delayInMinutes = computeInitialDelay(basePeriod, meta.lastFullSyncTime);
+  const basePeriod = parseInt(resolvedSettings.fullSyncInterval, 10);
+  const meta = preloadedMeta ?? (await loadSyncMeta());
+  const delayInMinutes = computeInitialDelay(basePeriod, meta.lastFullSyncTime);
 
-    await chrome.alarms.create(FULL_ALARM_NAME, {
-      delayInMinutes,
-      periodInMinutes: basePeriod,
-    });
+  await chrome.alarms.create(FULL_ALARM_NAME, {
+    delayInMinutes,
+    periodInMinutes: basePeriod,
+  });
 
-    bgLogger.info('Alarms', `Full alarm set: every ${basePeriod} min (delay ${Math.round(delayInMinutes)} min)`);
-  } catch (error) {
-    bgLogger.error('Alarms', 'setupFullSyncAlarm failed', error);
-  }
+  bgLogger.info('Alarms', `Full alarm set: every ${basePeriod} min (delay ${Math.round(delayInMinutes)} min)`);
 }
 
 export async function setupAlarms(options: { immediateQuick?: boolean; preserveExisting?: boolean } = {}): Promise<void> {
-  try {
-    const settings = await loadSettings();
+  const settings = await loadSettings();
 
-    if (!settings.enabled) {
-      await clearAllAlarms();
-      bgLogger.info('Alarms', 'Extension is disabled, sync alarms cleared.');
-      return;
-    }
+  if (!settings.enabled) {
+    await clearAllAlarms();
+    bgLogger.info('Alarms', 'Extension is disabled, sync alarms cleared.');
+    return;
+  }
 
-    const meta = await loadSyncMeta();
+  const meta = await loadSyncMeta();
 
-    // Suppress immediate quick sync when full sync is overdue — full sync is a
-    // superset of quick sync, so running both is redundant work.
-    const basePeriod = parseInt(settings.fullSyncInterval, 10);
-    const fullSyncOverdue = computeInitialDelay(basePeriod, meta.lastFullSyncTime) <= MIN_FULL_SYNC_DELAY_MINUTES;
-    const shouldImmediateQuick = options.immediateQuick && !fullSyncOverdue;
+  // Suppress immediate quick sync when full sync is overdue — full sync is a
+  // superset of quick sync, so running both is redundant work.
+  const basePeriod = parseInt(settings.fullSyncInterval, 10);
+  const fullSyncOverdue = computeInitialDelay(basePeriod, meta.lastFullSyncTime) <= MIN_FULL_SYNC_DELAY_MINUTES;
+  const shouldImmediateQuick = options.immediateQuick && !fullSyncOverdue;
 
-    if (fullSyncOverdue && options.immediateQuick) {
-      bgLogger.info('Alarms', 'Skipped immediate quick sync — full sync is overdue and will fire shortly.');
-    }
+  if (fullSyncOverdue && options.immediateQuick) {
+    bgLogger.info('Alarms', 'Skipped immediate quick sync — full sync is overdue and will fire shortly.');
+  }
 
-    // Worker reactivation must not postpone existing deadlines or cancel recovery retries.
-    const [quickAlarm, fullAlarm] = options.preserveExisting
-      ? await Promise.all([chrome.alarms.get(QUICK_ALARM_NAME), chrome.alarms.get(FULL_ALARM_NAME)])
-      : [undefined, undefined];
-    const work: Promise<void>[] = [];
-    if (options.immediateQuick || quickAlarm?.periodInMinutes !== parseInt(settings.syncInterval, 10)) {
-      work.push(setupQuickSyncAlarm({ immediate: shouldImmediateQuick }, settings));
-    }
-    if (fullAlarm?.periodInMinutes !== basePeriod) {
-      work.push(setupFullSyncAlarm(settings, meta, { preserveRetry: options.preserveExisting }));
-    }
-    await Promise.all(work);
-  } catch (error) {
-    bgLogger.error('Alarms', 'setupAlarms failed', error);
+  // Worker reactivation must not postpone existing deadlines or cancel recovery retries.
+  const [quickAlarm, fullAlarm] = options.preserveExisting
+    ? await Promise.all([chrome.alarms.get(QUICK_ALARM_NAME), chrome.alarms.get(FULL_ALARM_NAME)])
+    : [undefined, undefined];
+  // Finish each mutation before another reconciliation can start, including on failure.
+  if (options.immediateQuick || quickAlarm?.periodInMinutes !== parseInt(settings.syncInterval, 10)) {
+    await setupQuickSyncAlarm({ immediate: shouldImmediateQuick }, settings);
+  }
+  if (fullAlarm?.periodInMinutes !== basePeriod) {
+    await setupFullSyncAlarm(settings, meta, { preserveRetry: options.preserveExisting });
   }
 }
 
 export async function clearAllAlarms(): Promise<void> {
-  try {
-    await chrome.alarms.clearAll();
-    bgLogger.info('Alarms', 'All sync alarms cleared.');
-  } catch (error) {
-    bgLogger.error('Alarms', 'clearAllAlarms failed', error);
-  }
+  await chrome.alarms.clearAll();
+  bgLogger.info('Alarms', 'All sync alarms cleared.');
 }
 
 /**
@@ -169,39 +148,35 @@ export async function syncAlarmsOnSettingsChange(
   oldSettings?: AppSettings,
   newSettings?: AppSettings,
 ): Promise<void> {
-  try {
-    if (!oldSettings || !newSettings) {
-      return;
-    }
+  if (!oldSettings || !newSettings) {
+    return;
+  }
 
-    if (oldSettings.enabled !== newSettings.enabled) {
-      if (!newSettings.enabled) {
-        await clearAllAlarms();
-      } else {
-        await setupAlarms();
-      }
-      return;
-    }
-
+  if (oldSettings.enabled !== newSettings.enabled) {
     if (!newSettings.enabled) {
-      return;
+      await clearAllAlarms();
+    } else {
+      await setupAlarms();
     }
+    return;
+  }
 
-    if (oldSettings.playlistId !== newSettings.playlistId) {
-      bgLogger.info('Alarms', `Playlist ID changed to ${newSettings.playlistId}. Rescheduling full sync alarm.`);
-      await setupFullSyncAlarm(newSettings);
-    }
+  if (!newSettings.enabled) {
+    return;
+  }
 
-    if (oldSettings.syncInterval !== newSettings.syncInterval) {
-      bgLogger.info('Alarms', `Quick sync interval changed to ${newSettings.syncInterval}m`);
-      await setupQuickSyncAlarm({}, newSettings);
-    }
+  if (oldSettings.playlistId !== newSettings.playlistId) {
+    bgLogger.info('Alarms', `Playlist ID changed to ${newSettings.playlistId}. Rescheduling full sync alarm.`);
+    await setupFullSyncAlarm(newSettings);
+  }
 
-    if (oldSettings.fullSyncInterval !== newSettings.fullSyncInterval) {
-      bgLogger.info('Alarms', `Full sync interval changed to ${newSettings.fullSyncInterval}m`);
-      await setupFullSyncAlarm(newSettings);
-    }
-  } catch (error) {
-    bgLogger.error('Alarms', 'syncAlarmsOnSettingsChange failed', error);
+  if (oldSettings.syncInterval !== newSettings.syncInterval) {
+    bgLogger.info('Alarms', `Quick sync interval changed to ${newSettings.syncInterval}m`);
+    await setupQuickSyncAlarm({}, newSettings);
+  }
+
+  if (oldSettings.fullSyncInterval !== newSettings.fullSyncInterval) {
+    bgLogger.info('Alarms', `Full sync interval changed to ${newSettings.fullSyncInterval}m`);
+    await setupFullSyncAlarm(newSettings);
   }
 }

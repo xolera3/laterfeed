@@ -88,6 +88,19 @@ describe('sessionCoordinator', () => {
     expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(String));
   });
 
+  it('reports a committed account transition and starts quick sync when alarm setup fails', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
+    vi.mocked(alarms.setupAlarms).mockRejectedValueOnce(new Error('Periodic alarm failed'));
+    mockAlarmCreate.mockRejectedValueOnce(new Error('Session alarm failed'));
+
+    const nextSession = { sessionIndex: 1, dataSyncId: 'account-b||' };
+    const result = await handleSessionReport(nextSession);
+
+    expect(result).toEqual({ status: 'transitioned', session: nextSession });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith(nextSession, { preserveCache: false });
+    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(String));
+  });
+
   it('handles logout (0 -> null) cleanly without sync', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
 
@@ -111,6 +124,15 @@ describe('sessionCoordinator', () => {
     expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null }, { preserveCache: false });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.clearAllAlarms).toHaveBeenCalled();
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
+  });
+
+  it('reports logout after session commit even when clearing alarms fails', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
+    vi.mocked(alarms.clearAllAlarms).mockRejectedValueOnce(new Error('Could not clear alarms'));
+
+    await expect(handleSessionReport({ sessionIndex: null })).resolves.toEqual({ status: 'logged_out' });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null }, { preserveCache: false });
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
@@ -180,5 +202,16 @@ describe('sessionCoordinator', () => {
     await saveAccountSettings('account-a||', { ...DEFAULT_SETTINGS, enabled: false });
     expect(syncRunner.cancelActiveSync).toHaveBeenCalledOnce();
     expect(storage.saveSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, enabled: false }, 'account-a||');
+  });
+
+  it('keeps an account settings save successful when alarm reconciliation fails after persistence', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
+    vi.mocked(alarms.syncAlarmsOnSettingsChange).mockRejectedValueOnce(new Error('Alarm update failed'));
+    const nextSettings = { ...DEFAULT_SETTINGS, displayMode: 'mixed' as const };
+
+    await expect(saveAccountSettings('account-a||', nextSettings)).resolves.toBeUndefined();
+
+    expect(storage.saveSettings).toHaveBeenCalledWith(nextSettings, 'account-a||');
+    expect(alarms.syncAlarmsOnSettingsChange).toHaveBeenCalledWith(DEFAULT_SETTINGS, nextSettings);
   });
 });

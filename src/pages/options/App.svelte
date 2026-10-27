@@ -17,23 +17,65 @@
 
   let currentView = $state<'settings' | 'about'>('settings');
 
-  const storageErrorMessages: Record<StorageErrorCode, string> = {
-    'storage-io-failed': 'The extension could not access saved settings. Retry storage access.',
-    'readiness-timeout': 'Storage is taking longer than expected to respond. Check again.',
-    'invalid-storage': 'Saved settings could not be read. Open help to view diagnostics.',
-    'unsupported-version': 'These settings need a compatible extension update. Open help to view diagnostics.',
-    'migration-failed': 'The extension could not safely prepare saved settings. Open help to view diagnostics.',
-    'client-version-mismatch': 'This options page is out of date. Reload it to continue.',
+  type StorageRecoveryAction = 'retry' | 'reload' | 'help';
+  const storageRecovery: Record<StorageErrorCode, {
+    message: string;
+    action: StorageRecoveryAction;
+    label: string;
+    pendingLabel: string;
+  }> = {
+    'storage-io-failed': {
+      message: 'The extension could not access saved settings. Retry storage access.',
+      action: 'retry',
+      label: 'Retry',
+      pendingLabel: 'Retrying…',
+    },
+    'readiness-timeout': {
+      message: 'Storage is taking longer than expected to respond. Check again.',
+      action: 'retry',
+      label: 'Check again',
+      pendingLabel: 'Checking…',
+    },
+    'invalid-storage': {
+      message: 'Saved settings could not be read. Open help to view diagnostics.',
+      action: 'help',
+      label: 'Open help & diagnostics',
+      pendingLabel: 'Open help & diagnostics',
+    },
+    'unsupported-version': {
+      message: 'These settings need a compatible extension update. Open help to view diagnostics.',
+      action: 'help',
+      label: 'Open help & diagnostics',
+      pendingLabel: 'Open help & diagnostics',
+    },
+    'migration-failed': {
+      message: 'The extension could not safely prepare saved settings. Open help to view diagnostics.',
+      action: 'help',
+      label: 'Open help & diagnostics',
+      pendingLabel: 'Open help & diagnostics',
+    },
+    'client-version-mismatch': {
+      message: 'This options page is out of date. Reload it to continue.',
+      action: 'reload',
+      label: 'Reload page',
+      pendingLabel: 'Retrying…',
+    },
   };
 
-  function recoverStorage() {
-    switch (store.storageError) {
-      case 'storage-io-failed':
-      case 'readiness-timeout':
+  const selectedStorageRecovery = $derived(
+    store.storageError ? storageRecovery[store.storageError] : undefined,
+  );
+
+  function runStorageRecovery() {
+    switch (selectedStorageRecovery?.action) {
+      case 'retry':
         void store.recoverStorage();
         break;
-      case 'client-version-mismatch':
+      case 'reload':
         window.location.reload();
+        break;
+      case 'help':
+        navigateTo('about');
         break;
     }
   }
@@ -101,17 +143,18 @@
         <section class="storage-error" role="alert" aria-live="assertive">
           <div>
             <strong>Settings are unavailable</strong>
-            <p>{store.storageError ? storageErrorMessages[store.storageError] : ''}</p>
+            <p>{selectedStorageRecovery?.message ?? ''}</p>
           </div>
-          {#if store.storageError === 'storage-io-failed' || store.storageError === 'readiness-timeout' || store.storageError === 'client-version-mismatch'}
-            <button type="button" class="retry-storage-btn" onclick={recoverStorage} disabled={store.isRetryingStorage}>
-              {store.isRetryingStorage
-                ? (store.storageError === 'readiness-timeout' ? 'Checking…' : 'Retrying…')
-                : (store.storageError === 'storage-io-failed' ? 'Retry' : store.storageError === 'readiness-timeout' ? 'Check again' : 'Reload page')}
-            </button>
-          {:else}
-            <button type="button" class="retry-storage-btn" onclick={() => navigateTo('about')}>Open help & diagnostics</button>
-          {/if}
+          <button
+            type="button"
+            class="retry-storage-btn"
+            onclick={runStorageRecovery}
+            disabled={selectedStorageRecovery?.action !== 'help' && store.isRetryingStorage}
+          >
+            {store.isRetryingStorage
+              ? (selectedStorageRecovery?.pendingLabel ?? '')
+              : (selectedStorageRecovery?.label ?? '')}
+          </button>
         </section>
       {/if}
 
