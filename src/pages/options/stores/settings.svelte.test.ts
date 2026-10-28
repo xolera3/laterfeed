@@ -119,7 +119,6 @@ describe('SettingsStore account ownership', () => {
 
     await vi.waitFor(() => expect(store.displayedAccountId).toBe(ACCOUNT_A));
     expect(store.selectedAccountId).toBeNull();
-    expect(store.isAccountPreview).toBe(true);
     expect(store.hasSettings).toBe(true);
     expect(store.settings.maxVideos).toBe(200);
     expect(store.canEdit).toBe(false);
@@ -135,7 +134,6 @@ describe('SettingsStore account ownership', () => {
     await loading;
     expect(store.selectedAccountId).toBe(ACCOUNT_A);
     expect(store.displayedAccountId).toBe(ACCOUNT_A);
-    expect(store.isAccountPreview).toBe(false);
     expect(store.settings.maxVideos).toBe(200);
     store.destroy();
   });
@@ -150,7 +148,6 @@ describe('SettingsStore account ownership', () => {
 
     expect(store.selectedAccountId).toBe(accountId);
     expect(store.displayedAccountId).toBe(accountId);
-    expect(store.isAccountPreview).toBe(false);
     expect(store.settings.maxVideos).toBe(accountId === ACCOUNT_A ? 200 : 500);
     store.destroy();
   });

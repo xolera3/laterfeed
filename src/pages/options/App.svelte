@@ -175,10 +175,6 @@
           title="YouTube Account Required"
           description="Sign in to YouTube to sync your Watch Later playlist."
         />
-      {:else if store.isAccountPreview && !store.storageError}
-        <p class="account-preview-status" role="status">
-          Showing last saved settings while identifying the YouTube account.
-        </p>
       {/if}
 
       <fieldset class="account-settings" disabled={!store.canEdit} aria-label="Account settings">
@@ -226,11 +222,6 @@
 </div>
 
 <style>
-.account-preview-status {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
 .account-settings {
   display: flex;
   flex-direction: column;

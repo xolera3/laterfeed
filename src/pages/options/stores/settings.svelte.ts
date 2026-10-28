@@ -69,7 +69,6 @@ export class SettingsStore {
   storageError = $state<StorageErrorCode | null>(null);
   isRetryingStorage = $state(false);
   hasSettings = $derived(this.displayedAccountId !== null);
-  isAccountPreview = $derived(this.hasSettings && this.selectedAccountId === null);
   canEdit = $derived(this.loaded && this.selectedAccountId !== null);
   selectedAccountIsActive = $derived(this.selectedAccountId !== null && this.selectedAccountId === this.activeAccountId);
   canSync = $derived(this.canEdit && this.selectedAccountIsActive && this.settings.enabled);

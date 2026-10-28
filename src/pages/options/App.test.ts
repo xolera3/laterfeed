@@ -132,7 +132,6 @@ describe('settings before account discovery', () => {
     expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).toBeDisabled();
     expect(screen.getByRole('group', { name: 'Account settings' })).toBeDisabled();
-    expect(screen.getByText('Showing last saved settings while identifying the YouTube account.')).toBeVisible();
     expect(currentStore?.selectedAccountId).toBeNull();
     expect(currentStore?.canEdit).toBe(false);
 
@@ -142,7 +141,6 @@ describe('settings before account discovery', () => {
     await tick();
     expect(screen.getByRole('checkbox', { name: 'Enable for this account' })).toBe(masterSwitch);
     expect(masterSwitch).toBeEnabled();
-    expect(screen.queryByText('Showing last saved settings while identifying the YouTube account.')).not.toBeInTheDocument();
   });
 
   it('enables the visible controls after the account becomes available', async () => {
