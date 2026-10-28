@@ -16,7 +16,7 @@ describe('settings before account discovery', () => {
       this.storageError = 'storage-io-failed';
       this.loaded = false;
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     expect(screen.getByRole('alert')).toHaveTextContent('Settings are unavailable');
@@ -39,7 +39,7 @@ describe('settings before account discovery', () => {
       this.storageError = code;
       this.loaded = false;
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     expect(screen.getByRole('alert')).toHaveTextContent(message);
@@ -53,7 +53,7 @@ describe('settings before account discovery', () => {
       this.storageError = 'readiness-timeout';
       this.loaded = false;
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     await fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
@@ -66,7 +66,7 @@ describe('settings before account discovery', () => {
       this.storageError = 'client-version-mismatch';
       this.loaded = false;
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     await fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
@@ -78,7 +78,7 @@ describe('settings before account discovery', () => {
       this.storageError = 'invalid-storage';
       this.loaded = false;
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     await fireEvent.click(screen.getByRole('button', { name: 'Open help & diagnostics' }));
@@ -91,7 +91,7 @@ describe('settings before account discovery', () => {
       this.needsYouTubeVisit = state === 'uninitialized';
       this.isLoggedOut = state === 'anonymous';
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     expect(screen.getByRole('heading', { name: 'Homepage Display Mode' })).toBeVisible();
@@ -114,17 +114,49 @@ describe('settings before account discovery', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
+  it('shows last saved values as a disabled preview while confirming the active account', async () => {
+    let currentStore: SettingsStore | undefined;
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      currentStore = this;
+      this.loaded = true;
+      this.displayedAccountId = 'profile||';
+      this.settings = { ...this.settings, enabled: true, filterAds: false, maxVideos: 200 };
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+
+    const masterSwitch = screen.getByRole('checkbox', { name: 'Enable for this account' });
+    expect(masterSwitch).toBeChecked();
+    expect(masterSwitch).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).toBeDisabled();
+    expect(screen.getByRole('group', { name: 'Account settings' })).toBeDisabled();
+    expect(screen.getByText('Showing last saved settings while identifying the YouTube account.')).toBeVisible();
+    expect(currentStore?.selectedAccountId).toBeNull();
+    expect(currentStore?.canEdit).toBe(false);
+
+    if (!currentStore) throw new Error('Expected mounted settings store');
+    currentStore.selectedAccountId = 'profile||';
+    currentStore.activeAccountId = 'profile||';
+    await tick();
+    expect(screen.getByRole('checkbox', { name: 'Enable for this account' })).toBe(masterSwitch);
+    expect(masterSwitch).toBeEnabled();
+    expect(screen.queryByText('Showing last saved settings while identifying the YouTube account.')).not.toBeInTheDocument();
+  });
+
   it('enables the visible controls after the account becomes available', async () => {
     let currentStore: SettingsStore | undefined;
     vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
       currentStore = this;
       this.loaded = true;
     });
-    vi.spyOn(SettingsStore.prototype, 'setupStorageListeners').mockReturnValue(() => {});
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
     if (!currentStore) throw new Error('Expected mounted settings store');
     currentStore.selectedAccountId = 'profile||';
+    currentStore.displayedAccountId = 'profile||';
     currentStore.activeAccountId = 'profile||';
     await tick();
     expect(screen.getByRole('group', { name: 'Account settings' })).toBeEnabled();
@@ -134,5 +166,52 @@ describe('settings before account discovery', () => {
     expect(screen.getByRole('button', { name: 'Edit playlist' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Quick Sync' })).toBeEnabled();
     expect(screen.getByRole('button', { name: /Watch Later/ })).toHaveAttribute('tabindex', '0');
+  });
+
+  it.each([true, false])('keeps the preview switch state for profile confirmation (%s) and animates user toggles', async enabled => {
+    let currentStore: SettingsStore | undefined;
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      currentStore = this;
+      this.loaded = true;
+    });
+    const save = vi.spyOn(SettingsStore.prototype, 'save').mockResolvedValue();
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    if (!currentStore) throw new Error('Expected mounted settings store');
+    const placeholder = screen.getByRole('checkbox', { name: 'Enable for this account' });
+    expect(placeholder).toBeDisabled();
+    const openOptions = screen.getByRole('button', { name: 'Open options in new tab' });
+    openOptions.focus();
+    currentStore.settings.enabled = enabled;
+    currentStore.settings.filterAds = false;
+    currentStore.settings.maxVideos = 200;
+    currentStore.displayedAccountId = 'profile||';
+    await tick();
+    const previewToggle = screen.getByRole('checkbox', { name: 'Enable for this account' });
+    expect(previewToggle).not.toBe(placeholder);
+    expect(previewToggle).toBeDisabled();
+    if (enabled) expect(previewToggle).toBeChecked();
+    else expect(previewToggle).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Filter Ads & Promotions' })).toBeDisabled();
+    expect(openOptions).toHaveFocus();
+
+    currentStore.selectedAccountId = 'profile||';
+    currentStore.activeAccountId = 'profile||';
+    await tick();
+    const toggle = screen.getByRole('checkbox', { name: 'Enable for this account' });
+    expect(toggle).toBe(previewToggle);
+    expect(toggle).toBeEnabled();
+    if (enabled) expect(toggle).toBeChecked();
+    else expect(toggle).not.toBeChecked();
+    expect(openOptions).toHaveFocus();
+
+    toggle.focus();
+    await fireEvent.click(toggle);
+    expect(currentStore.settings.enabled).toBe(!enabled);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('checkbox', { name: 'Enable for this account' })).toBe(toggle);
+    expect(toggle).toHaveFocus();
   });
 });

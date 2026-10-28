@@ -49,15 +49,17 @@
     </div>
   </div>
   <div class="header-actions">
-    <div class="header-switch-badge" id="master-switch-badge" class:active-master={store.canEdit && store.settings.enabled}>
-      {#if store.canEdit}
-        <span class="master-switch-label" id="master-switch-label">{store.settings.enabled ? 'On' : 'Off'}</span>
-      {/if}
-      <label class="switch master-switch" title="Enable for this account">
-        <input type="checkbox" id="enable-extension" aria-label="Enable for this account" disabled={!store.canEdit} checked={store.canEdit && store.settings.enabled} onchange={handleMasterSwitchChange}>
-        <span class="slider master-slider"></span>
-      </label>
-    </div>
+    {#key store.displayedAccountId}
+      <div class="header-switch-badge" id="master-switch-badge" class:active-master={store.hasSettings && store.settings.enabled}>
+        {#if store.hasSettings}
+          <span class="master-switch-label" id="master-switch-label">{store.settings.enabled ? 'On' : 'Off'}</span>
+        {/if}
+        <label class="switch master-switch" title="Enable for this account">
+          <input type="checkbox" id="enable-extension" aria-label="Enable for this account" disabled={!store.canEdit} checked={store.hasSettings && store.settings.enabled} onchange={handleMasterSwitchChange}>
+          <span class="slider master-slider"></span>
+        </label>
+      </div>
+    {/key}
   </div>
 </header>
 

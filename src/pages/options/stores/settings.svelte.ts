@@ -18,33 +18,43 @@ const SYNC_ERROR_RESET_DELAY_MS = 5000;
 const TOAST_DISPLAY_DURATION_MS = 2200;
 const ACCOUNT_TAB_TIMEOUT_MS = 500;
 
+type AccountSessionResolution =
+  | { state: 'resolved'; session: SessionInfo }
+  | { state: 'loading' | 'unavailable' };
+
 function storageFailureCode(error: unknown): StorageErrorCode {
   if (error instanceof StorageAccessError) return error.code;
   return v.isValiError(error) ? 'invalid-storage' : 'migration-failed';
 }
 
 /** A YouTube tab with no readable identity must never fall back to another tab's account. */
-async function resolveInitialSession(storedSession: SessionInfo): Promise<SessionInfo> {
-  if (typeof chrome === 'undefined' || !chrome.tabs?.query) return storedSession;
+async function resolveInitialSession(storedSession: SessionInfo): Promise<AccountSessionResolution> {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.query) return { state: 'resolved', session: storedSession };
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let unresolvedState: 'loading' | 'unavailable' = 'unavailable';
   try {
-    const readTab = async (): Promise<SessionInfo> => {
+    const readTab = async (): Promise<AccountSessionResolution> => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.url || new URL(tab.url).hostname !== 'www.youtube.com') return storedSession;
-      if (tab.id === undefined || tab.discarded || tab.frozen) return {};
+      const tabUrl = tab?.pendingUrl ?? tab?.url;
+      if (!tabUrl || new URL(tabUrl).hostname !== 'www.youtube.com') return { state: 'resolved', session: storedSession };
+      // Before commit, a receiver still belongs to the outgoing document.
+      if (tab.pendingUrl) return { state: 'loading' };
+      unresolvedState = tab.status === 'loading' ? 'loading' : 'unavailable';
+      if (tab.id === undefined || tab.discarded || tab.frozen) return { state: 'unavailable' };
       const raw: unknown = await chrome.tabs.sendMessage(tab.id, { type: 'GET_ACCOUNT_SESSION' });
       const parsed = v.safeParse(SessionInfoSchema, raw);
-      return parsed.success ? parsed.output : {};
+      return parsed.success && (parsed.output.dataSyncId || isSessionAnonymous(parsed.output))
+        ? { state: 'resolved', session: parsed.output } : { state: unresolvedState };
     };
     return await Promise.race([
       readTab(),
-      new Promise<SessionInfo>(resolve => {
-        timer = setTimeout(() => resolve({}), ACCOUNT_TAB_TIMEOUT_MS);
+      new Promise<AccountSessionResolution>(resolve => {
+        timer = setTimeout(() => resolve({ state: unresolvedState }), ACCOUNT_TAB_TIMEOUT_MS);
       }),
     ]);
   } catch (error) {
     logger.debug('Could not read the active YouTube account', error);
-    return {};
+    return { state: unresolvedState };
   } finally {
     clearTimeout(timer);
   }
@@ -52,11 +62,14 @@ async function resolveInitialSession(storedSession: SessionInfo): Promise<Sessio
 
 export class SettingsStore {
   settings = $state<AppSettings>({ ...DEFAULT_SETTINGS });
+  displayedAccountId = $state<string | null>(null);
   selectedAccountId = $state<string | null>(null);
   activeAccountId = $state<string | null>(null);
   loaded = $state(false);
   storageError = $state<StorageErrorCode | null>(null);
   isRetryingStorage = $state(false);
+  hasSettings = $derived(this.displayedAccountId !== null);
+  isAccountPreview = $derived(this.hasSettings && this.selectedAccountId === null);
   canEdit = $derived(this.loaded && this.selectedAccountId !== null);
   selectedAccountIsActive = $derived(this.selectedAccountId !== null && this.selectedAccountId === this.activeAccountId);
   canSync = $derived(this.canEdit && this.selectedAccountIsActive && this.settings.enabled);
@@ -79,7 +92,7 @@ export class SettingsStore {
   private destroyed = false;
   private syncStatusResetTimeout: ReturnType<typeof setTimeout> | undefined;
   private toastTimeout: ReturnType<typeof setTimeout> | undefined;
-  private storageCleanup: (() => void) | undefined;
+  private listenersCleanup: (() => void) | undefined;
 
   async loadAll(): Promise<void> {
     const revision = ++this.loadRevision;
@@ -88,21 +101,34 @@ export class SettingsStore {
       const [accountSettings, snapshot, progress] = await Promise.all([
         loadAccountSettings(), loadAccountSnapshot(undefined, { includeVideos: false }), loadSyncProgress(),
       ]);
+      if (revision !== this.loadRevision || this.destroyed) return;
       const { sessionInfo: session, syncMeta } = snapshot;
+
+      // Preview the last saved profile before waiting for this document's identity.
+      // Keep its display owner stable across retries; it never becomes a save target.
+      if (!this.boundAccount && this.displayedAccountId === null && session.dataSyncId) {
+        const savedProfile = accountSettings.profiles[accountSettingsKey(session.dataSyncId)];
+        if (savedProfile) {
+          this.displayedAccountId = session.dataSyncId;
+          this.settings = { ...savedProfile.settings };
+        }
+      }
       const initialSession = this.boundAccount ? null : await resolveInitialSession(session);
       if (revision !== this.loadRevision || this.destroyed) return;
 
       this.activeAccountId = session.dataSyncId ?? null;
       if (initialSession) {
-        this.selectedAccountId = initialSession.dataSyncId ?? null;
+        const selectedSession = initialSession.state === 'resolved' ? initialSession.session : {};
+        this.selectedAccountId = selectedSession.dataSyncId ?? null;
         this.boundAccount = this.selectedAccountId !== null;
-        this.needsYouTubeVisit = isSessionUninitialized(initialSession)
-          || (!initialSession.dataSyncId && !isSessionAnonymous(initialSession));
-        this.isLoggedOut = isSessionAnonymous(initialSession);
+        if (initialSession.state === 'resolved') this.displayedAccountId = this.selectedAccountId;
+        this.needsYouTubeVisit = initialSession.state !== 'loading' && (isSessionUninitialized(selectedSession)
+          || (!selectedSession.dataSyncId && !isSessionAnonymous(selectedSession)));
+        this.isLoggedOut = isSessionAnonymous(selectedSession);
       }
 
-      const profile = this.selectedAccountId
-        ? accountSettings.profiles[accountSettingsKey(this.selectedAccountId)] : undefined;
+      const profile = this.displayedAccountId
+        ? accountSettings.profiles[accountSettingsKey(this.displayedAccountId)] : undefined;
 
       // A storage event can arrive while the user is editing. Never replace a newer draft.
       if (editRevision === this.editRevision && (!this.selectedAccountId || !this.pendingSaves[accountSettingsKey(this.selectedAccountId)])) {
@@ -230,7 +256,23 @@ export class SettingsStore {
     });
   }
 
-  setupStorageListeners(): () => void {
+  setupListeners(): () => void {
+    const refreshUnboundAccount = () => {
+      if (!this.boundAccount && !this.destroyed) void this.loadAll();
+    };
+    const onTabUpdated = (_tabId: number, changes: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
+      if (tab.active && (changes.status || changes.url)) refreshUnboundAccount();
+    };
+    const onMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (typeof message === 'object' && message !== null && 'type' in message
+        && message.type === 'REPORT_SESSION' && sender.tab?.id !== undefined) {
+        // A document can become ready without changing the persisted account. Use the
+        // report only as a wake-up signal; resolve and validate the active tab again.
+        refreshUnboundAccount();
+      }
+      // The background coordinator owns the report response and privileged transition.
+      return false;
+    };
     const onSessionChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
       if ('syncProgress' in changes) {
         // Read the owner and progress together instead of trusting a late progress event after a switch.
@@ -246,11 +288,17 @@ export class SettingsStore {
 
     chrome.storage?.session?.onChanged?.addListener(onSessionChange);
     chrome.storage?.local?.onChanged?.addListener(onLocalChange);
-    this.storageCleanup = () => {
+    chrome.tabs?.onActivated?.addListener(refreshUnboundAccount);
+    chrome.tabs?.onUpdated?.addListener(onTabUpdated);
+    chrome.runtime.onMessage?.addListener(onMessage);
+    this.listenersCleanup = () => {
       chrome.storage?.session?.onChanged?.removeListener(onSessionChange);
       chrome.storage?.local?.onChanged?.removeListener(onLocalChange);
+      chrome.tabs?.onActivated?.removeListener(refreshUnboundAccount);
+      chrome.tabs?.onUpdated?.removeListener(onTabUpdated);
+      chrome.runtime.onMessage?.removeListener(onMessage);
     };
-    return this.storageCleanup;
+    return this.listenersCleanup;
   }
 
   destroy(): void {
@@ -258,8 +306,8 @@ export class SettingsStore {
     this.loadRevision += 1;
     clearTimeout(this.syncStatusResetTimeout);
     clearTimeout(this.toastTimeout);
-    this.storageCleanup?.();
-    this.storageCleanup = undefined;
+    this.listenersCleanup?.();
+    this.listenersCleanup = undefined;
   }
 }
 

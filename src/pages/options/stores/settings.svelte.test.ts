@@ -40,16 +40,23 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function senderTab(id = 12): chrome.tabs.Tab {
+  return { id, active: true, index: 0, pinned: false, highlighted: true, windowId: 1,
+    incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1 };
+}
+
 function tabApi(url: string, reply: unknown = { sessionIndex: 1, dataSyncId: ACCOUNT_B, accountName: 'Work' }) {
   return {
     query: vi.fn().mockResolvedValue([{ id: 12, url }]),
     sendMessage: vi.fn().mockResolvedValue(reply),
+    onActivated: { addListener: vi.fn(), removeListener: vi.fn() },
+    onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
   };
 }
 
 function stubChrome(tabs?: ReturnType<typeof tabApi>) {
   vi.stubGlobal('chrome', {
-    runtime: { sendMessage }, tabs,
+    runtime: { sendMessage, onMessage: { addListener: vi.fn(), removeListener: vi.fn() } }, tabs,
     storage: {
       session: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
       local: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
@@ -100,6 +107,88 @@ describe('SettingsStore account ownership', () => {
     expect(store.canEdit).toBe(true);
     expect(store.canSync).toBe(true);
     expect(store.syncMeta.cachedVideoCount).toBe(42);
+  });
+
+  it('shows the last saved profile as a read-only preview while YouTube identity is pending', async () => {
+    const tabs = tabApi('https://www.youtube.com/');
+    const reply = deferred<unknown>();
+    tabs.sendMessage.mockReturnValue(reply.promise);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    const loading = store.loadAll();
+
+    await vi.waitFor(() => expect(store.displayedAccountId).toBe(ACCOUNT_A));
+    expect(store.selectedAccountId).toBeNull();
+    expect(store.isAccountPreview).toBe(true);
+    expect(store.hasSettings).toBe(true);
+    expect(store.settings.maxVideos).toBe(200);
+    expect(store.canEdit).toBe(false);
+    expect(store.canSync).toBe(false);
+
+    store.updateSetting('enabled', false);
+    await store.save();
+    store.triggerSync('MANUAL_SYNC');
+    expect(store.settings.enabled).toBe(true);
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    reply.resolve({ sessionIndex: 0, dataSyncId: ACCOUNT_A });
+    await loading;
+    expect(store.selectedAccountId).toBe(ACCOUNT_A);
+    expect(store.displayedAccountId).toBe(ACCOUNT_A);
+    expect(store.isAccountPreview).toBe(false);
+    expect(store.settings.maxVideos).toBe(200);
+    store.destroy();
+  });
+
+  it.each([ACCOUNT_A, ACCOUNT_B])('confirms the preview as profile %s without retaining another profile’s settings', async accountId => {
+    const tabs = tabApi('https://www.youtube.com/', {
+      sessionIndex: accountId === ACCOUNT_A ? 0 : 1, dataSyncId: accountId,
+    });
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    expect(store.selectedAccountId).toBe(accountId);
+    expect(store.displayedAccountId).toBe(accountId);
+    expect(store.isAccountPreview).toBe(false);
+    expect(store.settings.maxVideos).toBe(accountId === ACCOUNT_A ? 200 : 500);
+    store.destroy();
+  });
+
+  it('uses standard defaults for an unrecognized confirmed profile instead of copying the preview', async () => {
+    const tabs = tabApi('https://www.youtube.com/', { sessionIndex: 2, dataSyncId: 'account-c||' });
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.selectedAccountId).toBe('account-c||');
+    expect(store.displayedAccountId).toBe('account-c||');
+    expect(store.settings).toEqual(DEFAULT_SETTINGS);
+    expect(accountSettings.profiles).not.toHaveProperty(storage.accountSettingsKey('account-c||'));
+    store.destroy();
+  });
+
+  it('keeps the existing preview when a concurrent load observes a different global last session', async () => {
+    const tabs = tabApi('https://www.youtube.com/');
+    const firstReply = deferred<unknown>();
+    tabs.sendMessage.mockReturnValueOnce(firstReply.promise).mockResolvedValue({
+      sessionIndex: 0, dataSyncId: ACCOUNT_A,
+    });
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    const initialLoad = store.loadAll();
+    await vi.waitFor(() => expect(store.displayedAccountId).toBe(ACCOUNT_A));
+
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: ACCOUNT_B });
+    await store.loadAll();
+    expect(store.displayedAccountId).toBe(ACCOUNT_A);
+    expect(store.settings.maxVideos).toBe(200);
+
+    firstReply.resolve({ sessionIndex: 1, dataSyncId: ACCOUNT_B });
+    await initialLoad;
+    expect(store.displayedAccountId).toBe(ACCOUNT_A);
+    expect(store.selectedAccountId).toBe(ACCOUNT_A);
+    expect(store.settings.maxVideos).toBe(200);
+    store.destroy();
   });
 
   it('saves the On / Off switch for one account and restores independent preferences', async () => {
@@ -156,6 +245,68 @@ describe('SettingsStore account ownership', () => {
     expect(store.needsYouTubeVisit).toBe(true);
   });
 
+  it.each(['no-receiver', 'no-session', 'unidentified', 'timeout'])(
+    'does not ask to open YouTube while its tab is loading (%s)', async failure => {
+      const tabs = tabApi('https://www.youtube.com/');
+      tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/', status: 'loading' }]);
+      if (failure === 'no-receiver') tabs.sendMessage.mockRejectedValue(new Error('No receiver'));
+      else if (failure === 'no-session') tabs.sendMessage.mockResolvedValue(null);
+      else if (failure === 'unidentified') tabs.sendMessage.mockResolvedValue({ sessionIndex: 0 });
+      else tabs.sendMessage.mockReturnValue(new Promise(() => {}));
+      stubChrome(tabs);
+      const store = new SettingsStore();
+      const loading = store.loadAll();
+      await vi.advanceTimersByTimeAsync(500);
+      await loading;
+      expect(store.loaded).toBe(true);
+      expect(store.needsYouTubeVisit).toBe(false);
+      expect(store.isLoggedOut).toBe(false);
+      expect(store.selectedAccountId).toBeNull();
+      expect(store.canEdit).toBe(false);
+      store.destroy();
+    },
+  );
+
+  it('shows recovery guidance if the loaded YouTube tab still cannot identify its account', async () => {
+    const tabs = tabApi('https://www.youtube.com/', null);
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/', status: 'loading' }]);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    await store.loadAll();
+    expect(store.needsYouTubeVisit).toBe(false);
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/', status: 'complete' }]);
+    tabs.onUpdated.addListener.mock.calls[0][0](12, { status: 'complete' }, { id: 12, active: true });
+    await vi.waitFor(() => expect(store.needsYouTubeVisit).toBe(true));
+    expect(store.canEdit).toBe(false);
+    store.destroy();
+  });
+
+  it('accepts a readable account before YouTube finishes loading', async () => {
+    const tabs = tabApi('https://www.youtube.com/');
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/', status: 'loading' }]);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.selectedAccountId).toBe(ACCOUNT_B);
+    expect(store.canEdit).toBe(true);
+    expect(store.needsYouTubeVisit).toBe(false);
+    store.destroy();
+  });
+
+  it('waits for a pending YouTube navigation without binding to the outgoing document or stored account', async () => {
+    const tabs = tabApi('https://example.com/');
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://example.com/',
+      pendingUrl: 'https://www.youtube.com/', status: 'loading' }]);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.selectedAccountId).toBeNull();
+    expect(store.needsYouTubeVisit).toBe(false);
+    expect(tabs.sendMessage).not.toHaveBeenCalled();
+    store.destroy();
+  });
+
   it('bounds identity lookup for a nonresponsive tab without falling back to another account', async () => {
     const tabs = tabApi('https://www.youtube.com/');
     tabs.sendMessage.mockReturnValue(new Promise(() => {}));
@@ -166,6 +317,118 @@ describe('SettingsStore account ownership', () => {
     await loading;
     expect(store.selectedAccountId).toBeNull();
     expect(store.canEdit).toBe(false);
+  });
+
+  it('recovers after a timed-out lookup when the same account reports readiness without a storage change', async () => {
+    const tabs = tabApi('https://www.youtube.com/');
+    tabs.sendMessage.mockReturnValueOnce(new Promise(() => {}));
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    const loading = store.loadAll();
+    await vi.advanceTimersByTimeAsync(500);
+    await loading;
+    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.canEdit).toBe(false);
+
+    tabs.sendMessage.mockResolvedValue({ sessionIndex: 0, dataSyncId: ACCOUNT_A });
+    const onMessage = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
+    const reply = vi.fn();
+    expect(onMessage({ type: 'REPORT_SESSION', payload: { sessionIndex: 0, dataSyncId: ACCOUNT_A } },
+      { tab: senderTab() }, reply)).toBe(false);
+    await vi.waitFor(() => expect(store.canEdit).toBe(true));
+    expect(store.selectedAccountId).toBe(ACCOUNT_A);
+    expect(store.settings.maxVideos).toBe(200);
+    expect(store.needsYouTubeVisit).toBe(false);
+    expect(reply).not.toHaveBeenCalled();
+    store.destroy();
+  });
+
+  it('uses reports only as wake-up signals and never selects the reporting tab payload', async () => {
+    const tabs = tabApi('https://www.youtube.com/', null);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    await store.loadAll();
+    const onMessage = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
+    onMessage({ type: 'REPORT_SESSION', payload: { sessionIndex: 1, dataSyncId: ACCOUNT_B } },
+      { tab: senderTab(99) }, vi.fn());
+    await vi.waitFor(() => expect(tabs.sendMessage).toHaveBeenCalledTimes(2));
+    expect(tabs.sendMessage).toHaveBeenLastCalledWith(12, { type: 'GET_ACCOUNT_SESSION' });
+    expect(store.selectedAccountId).toBeNull();
+    expect(store.canEdit).toBe(false);
+    store.destroy();
+  });
+
+  it('resolves onboarding when a ready YouTube tab is activated', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({});
+    const tabs = tabApi('https://example.com/');
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    await store.loadAll();
+    expect(store.needsYouTubeVisit).toBe(true);
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/' }]);
+    const onActivated = tabs.onActivated.addListener.mock.calls[0][0];
+    onActivated({ tabId: 12, windowId: 1 });
+    await vi.waitFor(() => expect(store.selectedAccountId).toBe(ACCOUNT_B));
+    expect(store.needsYouTubeVisit).toBe(false);
+    store.destroy();
+  });
+
+  it('recovers from a missing receiver on active-tab completion without requiring a storage change', async () => {
+    const tabs = tabApi('https://www.youtube.com/', { sessionIndex: 0, dataSyncId: ACCOUNT_A });
+    tabs.sendMessage.mockRejectedValueOnce(new Error('No receiver'));
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    await store.loadAll();
+    expect(store.needsYouTubeVisit).toBe(true);
+    const onUpdated = tabs.onUpdated.addListener.mock.calls[0][0];
+    onUpdated(12, { status: 'complete' }, { id: 12, active: true });
+    await vi.waitFor(() => expect(store.selectedAccountId).toBe(ACCOUNT_A));
+    expect(store.needsYouTubeVisit).toBe(false);
+    store.destroy();
+  });
+
+  it('ignores a late identity response after activation starts a newer lookup', async () => {
+    const oldSession = deferred<unknown>();
+    const tabs = tabApi('https://www.youtube.com/');
+    tabs.sendMessage.mockReturnValueOnce(oldSession.promise);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    const loading = store.loadAll();
+    await vi.waitFor(() => expect(tabs.sendMessage).toHaveBeenCalledTimes(1));
+    tabs.onActivated.addListener.mock.calls[0][0]({ tabId: 12, windowId: 1 });
+    await vi.waitFor(() => expect(store.selectedAccountId).toBe(ACCOUNT_B));
+    oldSession.resolve({});
+    await loading;
+    expect(store.selectedAccountId).toBe(ACCOUNT_B);
+    expect(store.needsYouTubeVisit).toBe(false);
+    store.destroy();
+  });
+
+  it('keeps an already selected profile and its draft across tab activation, reload and session reports', async () => {
+    const tabs = tabApi('https://example.com/');
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    store.setupListeners();
+    await store.loadAll();
+    store.updateSetting('filterAds', true);
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/' }]);
+    const load = vi.spyOn(store, 'loadAll');
+    tabs.onActivated.addListener.mock.calls[0][0]({ tabId: 12, windowId: 1 });
+    tabs.onUpdated.addListener.mock.calls[0][0](12, { status: 'loading' }, { id: 12, active: true });
+    tabs.onUpdated.addListener.mock.calls[0][0](12, { status: 'complete' }, { id: 12, active: true });
+    vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0](
+      { type: 'REPORT_SESSION' }, { tab: senderTab() }, vi.fn());
+    expect(load).not.toHaveBeenCalled();
+    expect(store.selectedAccountId).toBe(ACCOUNT_A);
+    expect(store.settings.filterAds).toBe(true);
+    expect(store.canEdit).toBe(true);
+    expect(store.needsYouTubeVisit).toBe(false);
+    store.destroy();
   });
 
   it('uses the stored selection when opened outside YouTube', async () => {
@@ -362,10 +625,12 @@ describe('SettingsStore account ownership', () => {
     expect(store.toastIsError).toBe(true);
   });
 
-  it('reloads profile state on storage changes and removes both listeners on destroy', async () => {
+  it('reloads profile state on storage changes and removes all listeners on destroy', async () => {
+    const tabs = tabApi('https://example.com/');
+    stubChrome(tabs);
     const store = new SettingsStore();
     await store.loadAll();
-    store.setupStorageListeners();
+    store.setupListeners();
     const localListener = vi.mocked(chrome.storage.local.onChanged.addListener).mock.calls[0][0];
     const sessionListener = vi.mocked(chrome.storage.session.onChanged.addListener).mock.calls[0][0];
     const load = vi.spyOn(store, 'loadAll');
@@ -375,6 +640,10 @@ describe('SettingsStore account ownership', () => {
     store.destroy();
     expect(chrome.storage.local.onChanged.removeListener).toHaveBeenCalledWith(localListener);
     expect(chrome.storage.session.onChanged.removeListener).toHaveBeenCalledWith(sessionListener);
+    expect(tabs.onActivated.removeListener).toHaveBeenCalledWith(tabs.onActivated.addListener.mock.calls[0][0]);
+    expect(tabs.onUpdated.removeListener).toHaveBeenCalledWith(tabs.onUpdated.addListener.mock.calls[0][0]);
+    const messageListener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
+    expect(chrome.runtime.onMessage.removeListener).toHaveBeenCalledWith(messageListener);
   });
 
   it('automatically dismisses feedback and exposes the context helpers', () => {
