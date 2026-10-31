@@ -233,6 +233,10 @@ h1 {
     white-space: nowrap;
 }
 
+:global(:where(html.is-compact:not(.is-popup))) .subtitle {
+    white-space: normal;
+}
+
 :global(:where(html.is-compact)) .header-switch-badge {
     padding: 3px 5px;
     gap: 6px;

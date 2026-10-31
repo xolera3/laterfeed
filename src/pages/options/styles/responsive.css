@@ -18,6 +18,15 @@ html:where(.is-compact) {
     margin: 0 auto;
 }
 
+html:where(.is-compact:not(.is-popup)) {
+    width: 100%;
+    max-width: none;
+}
+
+:where(html.is-compact:not(.is-popup)) body {
+    width: 100%;
+}
+
 :where(html.is-compact) #app {
     width: 100%;
     max-width: 100%;
