@@ -27,7 +27,7 @@
       aria-label="Back to Settings"
       title="Back to Settings"
     >
-      <ArrowLeftIcon size={18} class="back-icon" />
+      <ArrowLeftIcon size={16} class="back-icon" />
     </button>
     <h2 class="subview-title">Help & FAQ</h2>
   </div>
@@ -136,7 +136,7 @@
 .subview-title-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .back-nav-btn {
@@ -144,8 +144,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
