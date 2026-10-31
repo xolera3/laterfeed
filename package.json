@@ -47,7 +47,7 @@
   "dependencies": {
     "svelte": "^5",
     "valibot": "^1.4.2",
-    "youtubei.js": "17.2.0"
+    "youtubei.js": "18.3.0"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.7.1",
