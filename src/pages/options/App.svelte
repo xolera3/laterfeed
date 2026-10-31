@@ -278,11 +278,6 @@
 
 .nav-group {
   padding: 0;
-  transition: border-color var(--transition-fast);
-}
-
-.nav-group:hover {
-  border-color: var(--border-hover);
 }
 
 .nav-row-btn {

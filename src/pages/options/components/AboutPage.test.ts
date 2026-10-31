@@ -10,7 +10,7 @@ describe('AboutPage', () => {
 
     expect(screen.getByText('Help & FAQ')).toBeInTheDocument();
 
-    const backBtn = screen.getByTitle('Back to Settings');
+    const backBtn = screen.getByRole('button', { name: 'Back to Settings' });
     expect(backBtn).toBeInTheDocument();
     await fireEvent.click(backBtn);
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -30,7 +30,6 @@ describe('AboutPage', () => {
 
     expect(screen.getByText('How are videos ordered in the feed?')).toBeInTheDocument();
     expect(screen.getByText('Why don\'t animated previews play when hovering?')).toBeInTheDocument();
-    expect(screen.getByText('How does watched video filtering work?')).toBeInTheDocument();
     expect(screen.getByText('When do newly added playlist videos appear?')).toBeInTheDocument();
     expect(screen.getByText(/Why does sync show "Partial sync/i)).toBeInTheDocument();
   });

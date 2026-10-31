@@ -19,19 +19,19 @@
 </script>
 
 <div class="subview-header">
-  <button
-    type="button"
-    class="back-nav-btn"
-    onclick={onBack}
-    title="Back to Settings"
-  >
-    <ArrowLeftIcon size={14} class="back-icon" />
-    <span>Settings</span>
-  </button>
-  <div class="subview-title-block">
+  <div class="subview-title-row">
+    <button
+      type="button"
+      class="back-nav-btn"
+      onclick={onBack}
+      aria-label="Back to Settings"
+      title="Back to Settings"
+    >
+      <ArrowLeftIcon size={18} class="back-icon" />
+    </button>
     <h2 class="subview-title">Help & FAQ</h2>
-    <p class="subview-subtitle">Common questions, playlist sorting rules, and support resources.</p>
   </div>
+  <p class="subview-subtitle">Playlist sorting, sync, and support.</p>
 </div>
 
 <!-- Frequently Asked Questions -->
@@ -55,15 +55,6 @@
       <div class="faq-thread">
         <p class="faq-answer">
           Animated hover playback is restricted on custom feed items due to YouTube player limitations. Clicking any video opens and plays it normally.
-        </p>
-      </div>
-    </div>
-
-    <div class="faq-item">
-      <span class="faq-question">How does watched video filtering work?</span>
-      <div class="faq-thread">
-        <p class="faq-answer">
-          In Settings under <em>Content Filters</em>, choose the watch percentage at which videos are hidden.
         </p>
       </div>
     </div>
@@ -139,33 +130,39 @@
 .subview-header {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+}
+
+.subview-title-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
 .back-nav-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
   background: transparent;
   border: none;
-  padding: 4px 0;
+  border-radius: var(--radius-sm);
+  padding: 0;
   color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 500;
   cursor: pointer;
-  align-self: flex-start;
-  transition: color var(--transition-fast);
-  font-family: inherit;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
 }
 
 .back-nav-btn:hover {
   color: var(--text-main);
+  background-color: var(--card-hover-bg);
 }
 
 .back-nav-btn:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
 }
 
 .back-nav-btn :global(.back-icon) {
@@ -175,12 +172,6 @@
 
 .back-nav-btn:hover :global(.back-icon) {
   transform: translateX(-2px);
-}
-
-.subview-title-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 .subview-title {
@@ -280,6 +271,10 @@
   flex-shrink: 0;
   color: var(--text-muted);
   opacity: 0.7;
+}
+
+:global(:where(html.is-compact)) .subview-header {
+  padding-bottom: 8px;
 }
 
 :global(:where(html.is-compact)) .subview-title {
