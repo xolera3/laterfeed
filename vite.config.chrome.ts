@@ -1,9 +1,9 @@
 import { resolve } from 'path';
 import { mergeConfig, defineConfig } from 'vite';
 import { crx, type ManifestV3Export } from '@crxjs/vite-plugin';
-import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base'
+import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base.ts';
 
-const outDir = resolve(__dirname, 'dist_chrome');
+const outDir = resolve(import.meta.dirname, 'dist_chrome');
 
 export default mergeConfig(
   baseConfig,

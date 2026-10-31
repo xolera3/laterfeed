@@ -1,10 +1,10 @@
 import { resolve } from 'path';
 import { defineConfig, type BuildOptions } from 'vite';
-import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins';
+import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins.ts';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import manifest from './manifest.json';
-import devManifest from './manifest.dev.json';
-import pkg from './package.json';
+import manifest from './manifest.json' with { type: 'json' };
+import devManifest from './manifest.dev.json' with { type: 'json' };
+import pkg from './package.json' with { type: 'json' };
 
 
 const isDev = process.env.__DEV__ === 'true';
@@ -36,9 +36,9 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
     alias: {
-      'fs/promises': resolve(__dirname, 'src/empty-mock.ts'),
-      'fs$': resolve(__dirname, 'src/empty-mock.ts'),
+      'fs/promises': resolve(import.meta.dirname, 'src/empty-mock.ts'),
+      'fs$': resolve(import.meta.dirname, 'src/empty-mock.ts'),
     },
   },
-  publicDir: resolve(__dirname, 'public'),
+  publicDir: resolve(import.meta.dirname, 'public'),
 });

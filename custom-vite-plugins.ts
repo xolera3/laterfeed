@@ -5,8 +5,8 @@ import { buildSync } from 'esbuild';
 
 // plugin to compile mainWorld.iife.ts to public/mainWorld.js
 export function compileMainWorldPlugin(options: { isDev: boolean }): PluginOption {
-  const srcPath = resolve(__dirname, 'src/pages/content/mainWorld.iife.ts');
-  const outPath = resolve(__dirname, 'public/mainWorld.js');
+  const srcPath = resolve(import.meta.dirname, 'src/pages/content/mainWorld.iife.ts');
+  const outPath = resolve(import.meta.dirname, 'public/mainWorld.js');
 
   function build() {
     console.log('Compiling mainWorld.iife.ts to public/mainWorld.js...');
@@ -20,7 +20,7 @@ export function compileMainWorldPlugin(options: { isDev: boolean }): PluginOptio
         minify: !options.isDev,
         sourcemap: options.isDev ? 'inline' : false,
         target: 'chrome100',
-        tsconfig: resolve(__dirname, 'tsconfig.json'),
+        tsconfig: resolve(import.meta.dirname, 'tsconfig.json'),
         define: {
           __DEV__: JSON.stringify(options.isDev),
         },
@@ -63,7 +63,7 @@ export function compileMainWorldPlugin(options: { isDev: boolean }): PluginOptio
 export function fixSourcemapNewlinesPlugin(): PluginOption {
   return {
     name: 'fix-sourcemap-newlines',
-    writeBundle(options: any) {
+    writeBundle(options: { dir?: string }) {
       const outDir = options.dir;
       if (!outDir) return;
       try {

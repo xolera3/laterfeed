@@ -1,12 +1,12 @@
 import { resolve } from 'path';
 import { mergeConfig, defineConfig } from 'vite';
 import { crx, type ManifestV3Export } from '@crxjs/vite-plugin';
-import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base'
-import firefoxManifest from './manifest.firefox.json';
+import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base.ts';
+import firefoxManifest from './manifest.firefox.json' with { type: 'json' };
 
-const outDir = resolve(__dirname, 'dist_firefox');
+const outDir = resolve(import.meta.dirname, 'dist_firefox');
 
-const baseManifestObj = baseManifest as any;
+const basePermissions = (baseManifest as { permissions?: string[] }).permissions ?? [];
 
 export default mergeConfig(
   baseConfig,
@@ -19,11 +19,11 @@ export default mergeConfig(
             scripts: [ 'src/pages/background/background.ts' ]
           },
           permissions: [
-            ...(baseManifestObj.permissions || []),
-            ...(firefoxManifest.permissions || [])
+            ...basePermissions,
+            ...firefoxManifest.permissions
           ],
           declarative_net_request: firefoxManifest.declarative_net_request,
-          browser_specific_settings: (firefoxManifest as any).browser_specific_settings,
+          browser_specific_settings: firefoxManifest.browser_specific_settings,
         } as unknown as ManifestV3Export,
         browser: 'firefox',
         contentScripts: {
@@ -35,6 +35,6 @@ export default mergeConfig(
       ...baseBuildOptions,
       outDir
     },
-    publicDir: resolve(__dirname, 'public'),
+    publicDir: resolve(import.meta.dirname, 'public'),
   })
 )
