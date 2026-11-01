@@ -1,13 +1,19 @@
 import { logger } from '../../shared/logger';
 
 /** Set layout before mounting; popup sizing must not depend on its zoomed viewport width. */
-export async function initializeOptionsLayout(): Promise<void> {
+export async function initializeOptionsLayout(surface?: 'popup' | 'full'): Promise<void> {
   const root = document.documentElement;
-  const isPopup = chrome.extension.getViews({ type: 'popup' }).includes(window);
+  const isPopup = surface === undefined
+    ? chrome.extension.getViews({ type: 'popup' }).includes(window)
+    : surface === 'popup';
   root.classList.toggle('is-popup', isPopup);
 
   if (isPopup) {
     root.classList.add('is-compact');
+    if (surface !== undefined) {
+      root.style.removeProperty('--popup-compensation');
+      return;
+    }
   } else {
     const narrowViewport = window.matchMedia('(max-width: 600px)');
     const updateCompactLayout = () => root.classList.toggle('is-compact', narrowViewport.matches);

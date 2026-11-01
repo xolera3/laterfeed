@@ -158,3 +158,23 @@ Version 1 is initialized directly because the extension has not been released an
 The storage gate prevents current extension contexts from reading or mutating data before initialization or migration verification. Journals allow recovery after an interrupted future migration. Invalid preference data or a future version blocks access instead of silently defaulting; bounded automatic and explicit retries handle browser storage I/O failures and cannot repair incompatible data. Known extension writer defects require explicit forward repair steps before final validation; arbitrary manual storage corruption has no automatic repair contract. Content pages degrade to native rendering, while options remain open with editing disabled. Normal extension updates do not imply a storage migration or cache reset; InnerTube invalidation on `onInstalled` remains its separate library-cache lifecycle policy.
 
 Tests cover initialization, readiness and the generic journal engine with test-only fixtures; they do not establish browser update correctness. Stable-ID package update, open-client, offline/restart, Chrome and Firefox validation remains release work. After the first production migration ships, its step and frozen schema must remain immutable; fixes to released migration output require a new repair step.
+
+---
+
+## [0008] Plus Downgrade Reuses Playlist Source Separation
+
+**Date:** 2026-11-01
+
+### Decision
+
+When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. The extension is unpublished, so there is no legacy/grandfathered grant or migration. Do not archive the former paid settings or restore them automatically when access returns.
+
+Change the selected playlist immediately but preserve the cache's real `syncedPlaylistId` until Full Sync commits new data. Reuse the existing serialized settings coordinator and active-sync cancellation when wiring the future background transition. The common Quick Sync guard already rejects a source mismatch for every trigger; Full Sync does not merge another playlist's cache. Keep the current Full Sync schedule/manual action and the existing feed-settings-on-reload behavior. A service error does not itself create access or imply a refund.
+
+### Consequences and alternatives
+
+Delaying the preference change until Full Sync would add a pending playlist state despite the existing preference/cache-source split. Keeping a shadow copy for later restoration would require stale-value and conflict rules for little benefit. Both are omitted. Users can select their paid preferences again after restoring Plus.
+
+Cache preservation does not promise that old custom-playlist videos remain displayed: new documents withhold mismatched-source cache, while already-open documents retain their current feed until reload. Cache length is not the Full Sync limit; same-source partial-response rescue may preserve more than 500 videos. Never relabel old cache as `WL` to bypass the mismatch guard.
+
+The implementation currently consists of `resetPaidAccountSettings()` and explicit preview scenarios for both active and inactive profiles. It does not infer paid access from storage flags or activate a production paywall. Verified receipt outcomes, bounded recheck and the background transition remain part of the later backend integration. See [UI studio](ui-studio.md) for reproducible review steps.

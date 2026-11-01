@@ -1,94 +1,136 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { PlusPreviewStore } from './preview.svelte';
-import { createPreviewState, PREVIEW_STORAGE_KEY, readPreviewState, writePreviewState } from './previewState';
-import { DEFAULT_PLAYLIST_ID } from '../../../shared/types';
+import {
+  createPreviewState, downgradePreviewState, PREVIEW_ACCOUNTS, PREVIEW_STORAGE_KEY,
+  readPreviewState, writePreviewState,
+} from './previewState';
+import { DEFAULT_SETTINGS } from '../../../shared/schemas';
+import { accountSettingsKey } from '../../../shared/storage';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-describe('Plus UI preview access and continuation', () => {
-  it('preserves existing active features independently, with ordinary switches to Free', async () => {
-    const state = createPreviewState();
-    state.settings.displayMode = 'full-feed';
-    state.settings.playlistId = 'PL_existing';
-    state.settings.maxVideos = 2000;
+describe('Plus UI preview account and access transitions', () => {
+  it('downgrades paid settings in active and inactive profiles while preserving cache metadata across reopen', () => {
+    const state = createPreviewState('trial');
+    state.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.enabled = false;
+    state.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[1].id)].settings.filterWatched = true;
+    const cacheBefore = { ...state.syncMeta };
     writePreviewState(state);
-    const preview = new PlusPreviewStore();
-    expect(preview.hasAccess).toBe(false);
-    expect(preview.canUseFullFeed).toBe(true);
 
-    preview.updateSetting('displayMode', 'mixed');
-    await preview.save();
-    expect(preview.canUseFullFeed).toBe(false);
-    expect(preview.canUsePlaylist).toBe(true);
-    expect(preview.canUseLargeSync).toBe(true);
-    preview.updateSetting('playlistId', DEFAULT_PLAYLIST_ID);
-    preview.updateSetting('maxVideos', 500);
-    await preview.save();
-    preview.destroy();
+    const active = new PlusPreviewStore();
+    expect(active.canEdit).toBe(true);
+    expect(active.canSync).toBe(false); // The trial fixture deliberately has syncing disabled on this profile.
+    const downgraded = downgradePreviewState(readPreviewState());
+    expect(writePreviewState(downgraded)).toBe(true);
+    active.destroy();
 
     const reopened = new PlusPreviewStore();
+    const result = readPreviewState();
+    expect(result.access).toBe('free');
+    expect(result.phase).toBe('ended');
+    expect(result.syncMeta).toEqual(cacheBefore);
+    expect(result.accountSettings.version).toBe(1);
+    expect(result.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)]).toMatchObject({
+      name: 'Personal',
+      settings: { ...DEFAULT_SETTINGS, enabled: false },
+    });
+    expect(result.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[1].id)]).toMatchObject({
+      name: 'Work',
+      settings: { ...DEFAULT_SETTINGS, filterWatched: true },
+    });
+    expect(reopened.syncMeta).toEqual(cacheBefore);
+    expect(reopened.settings.playlistId).toBe(DEFAULT_SETTINGS.playlistId);
+    expect(reopened.settings.maxVideos).toBe(DEFAULT_SETTINGS.maxVideos);
     expect(reopened.canUseFullFeed).toBe(false);
     expect(reopened.canUsePlaylist).toBe(false);
     expect(reopened.canUseLargeSync).toBe(false);
     reopened.destroy();
   });
 
-  it('keeps a pending selection across popup closure without applying it before continuation', () => {
-    const popup = new PlusPreviewStore();
-    popup.onRequest = vi.fn();
-    popup.request({ key: 'displayMode', value: 'full-feed', previous: 'first-row' });
-    expect(popup.settings.displayMode).toBe('first-row');
-    popup.destroy();
+  it('preserves already-free feature values when resetting paid access', () => {
+    const state = createPreviewState('purchased');
+    const freeSettings = state.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings;
+    freeSettings.displayMode = 'mixed';
+    freeSettings.playlistId = DEFAULT_SETTINGS.playlistId;
+    freeSettings.maxVideos = 300;
+    const result = downgradePreviewState(state);
 
-    const fullView = new PlusPreviewStore();
-    expect(fullView.pending?.key).toBe('displayMode');
-    expect(fullView.continueSelection()).toBe(false);
-    fullView.simulateAccess('purchased');
-    expect(fullView.settings.displayMode).toBe('first-row');
-    expect(fullView.continueSelection()).toBe(true);
-    expect(readPreviewState().settings.displayMode).toBe('full-feed');
-    expect(readPreviewState().pending).toBeNull();
-    fullView.destroy();
+    expect(result.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings).toEqual(freeSettings);
   });
 
-  it('does not overwrite a selection changed in another view while purchase was open', () => {
+  it('rejects a stale settings save after another view downgrades access', async () => {
+    const state = createPreviewState('trial');
+    writePreviewState(state);
+    const preview = new PlusPreviewStore();
+    preview.updateSetting('filterAds', true);
+
+    const externalDowngrade = downgradePreviewState(readPreviewState());
+    writePreviewState(externalDowngrade);
+    await preview.save();
+
+    expect(readPreviewState().access).toBe('free');
+    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.filterAds)
+      .toBe(false);
+    expect(preview.error).toContain('profile or access changed');
+    preview.destroy();
+  });
+
+  it('keeps a contextual selection pending until access is restored', () => {
+    const preview = new PlusPreviewStore();
+    preview.onRequest = vi.fn();
+    preview.request({ key: 'displayMode', value: 'full-feed', previous: 'first-row' });
+    expect(preview.settings.displayMode).toBe('first-row');
+    preview.destroy();
+
+    const reopened = new PlusPreviewStore();
+    expect(reopened.pending).toEqual({
+      accountId: PREVIEW_ACCOUNTS[0].id,
+      change: { key: 'displayMode', value: 'full-feed', previous: 'first-row' },
+    });
+    expect(reopened.continueSelection()).toBe(false);
+    reopened.simulateAccess('purchased');
+    expect(reopened.settings.displayMode).toBe('first-row');
+    expect(reopened.continueSelection()).toBe(true);
+    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.displayMode)
+      .toBe('full-feed');
+    expect(readPreviewState().pending).toBeNull();
+    reopened.destroy();
+  });
+
+  it('rejects a pending selection if the selected profile changed', () => {
     const preview = new PlusPreviewStore();
     preview.onRequest = vi.fn();
     preview.request({ key: 'maxVideos', value: 2000, previous: 500 });
-    const newer = readPreviewState();
-    newer.settings.maxVideos = 200;
-    writePreviewState(newer);
+    const state = readPreviewState();
+    state.selectedAccountId = PREVIEW_ACCOUNTS[1].id;
+    writePreviewState(state);
     preview.simulateAccess('purchased');
+
     expect(preview.continueSelection()).toBe(false);
-    expect(readPreviewState().settings.maxVideos).toBe(200);
+    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[1].id)].settings.maxVideos)
+      .toBe(DEFAULT_SETTINGS.maxVideos);
+    expect(preview.error).toContain('profile changed');
+    preview.destroy();
+  });
+
+  it('rejects a pending selection if its current setting changed in another view', () => {
+    const preview = new PlusPreviewStore();
+    preview.onRequest = vi.fn();
+    preview.request({ key: 'maxVideos', value: 2000, previous: 500 });
+    const state = readPreviewState();
+    state.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.maxVideos = 200;
+    writePreviewState(state);
+    preview.simulateAccess('purchased');
+
+    expect(preview.continueSelection()).toBe(false);
+    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.maxVideos)
+      .toBe(200);
     expect(preview.error).toContain('settings changed');
     preview.destroy();
   });
 
-  it('applies a custom playlist draft only after access is available', () => {
-    const preview = new PlusPreviewStore();
-    preview.onRequest = vi.fn();
-    preview.request({ key: 'playlistId', value: 'PL_draft', previous: DEFAULT_PLAYLIST_ID });
-    preview.simulateAccess('purchased');
-    expect(preview.continueSelection()).toBe(true);
-    expect(readPreviewState().settings.playlistId).toBe('PL_draft');
-    preview.destroy();
-  });
-
-  it('keeps service failure separate from confirmed absence of purchase and temporary access', () => {
-    const preview = new PlusPreviewStore();
-    preview.setPhase('unavailable');
-    expect(preview.hasAccess).toBe(false);
-    preview.setPhase('not-found');
-    expect(preview.hasAccess).toBe(false);
-    preview.simulateAccess('temporary');
-    expect(preview.access).toBe('temporary');
-    expect(preview.canUseFullFeed).toBe(true);
-    preview.destroy();
-  });
-
-  it('receives access updates from a separate view and removes the listener on teardown', () => {
+  it('receives preview state updates from another view and removes the listener on teardown', () => {
     const popup = new PlusPreviewStore();
     popup.setupListeners();
     const fullView = new PlusPreviewStore();
@@ -96,7 +138,9 @@ describe('Plus UI preview access and continuation', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: PREVIEW_STORAGE_KEY }));
     expect(popup.hasAccess).toBe(true);
     popup.destroy();
-    writePreviewState(createPreviewState());
+
+    const downgraded = downgradePreviewState(readPreviewState());
+    writePreviewState(downgraded);
     window.dispatchEvent(new StorageEvent('storage', { key: PREVIEW_STORAGE_KEY }));
     expect(popup.hasAccess).toBe(true);
     fullView.destroy();
@@ -115,7 +159,7 @@ describe('Plus UI preview access and continuation', () => {
     preview.destroy();
   });
 
-  it('opens a reusable full view with context persisted, and exposes blocked-window errors', () => {
+  it('opens a reusable full view with profile context persisted and exposes blocked-window errors', () => {
     const preview = new PlusPreviewStore();
     preview.onRequest = vi.fn();
     preview.request({ key: 'displayMode', value: 'full-feed', previous: 'first-row' });
@@ -123,7 +167,8 @@ describe('Plus UI preview access and continuation', () => {
     preview.openFullView('checkout');
     expect(open).toHaveBeenCalledWith(expect.stringContaining('surface=full#plus'), 'laterfeed-plus-preview');
     expect(readPreviewState().phase).toBe('checkout');
-    expect(readPreviewState().pending?.key).toBe('displayMode');
+    expect(readPreviewState().pending?.accountId).toBe(PREVIEW_ACCOUNTS[0].id);
+    expect(readPreviewState().pending?.change.key).toBe('displayMode');
     expect(preview.error).toContain('blocked');
     preview.destroy();
   });

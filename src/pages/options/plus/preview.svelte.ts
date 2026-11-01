@@ -1,20 +1,18 @@
 import { getContext, setContext } from 'svelte';
 import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
-import { DEFAULT_PLAYLIST_ID } from '../../../shared/types';
+import { accountSettingsKey, DEFAULT_SYNC_META } from '../../../shared/storage';
 import { SettingsStore } from '../stores/settings.svelte';
 import {
-  FREE_SYNC_LIMIT, PREVIEW_STORAGE_KEY, readPreviewState, writePreviewState,
+  PREVIEW_ACCOUNTS, PREVIEW_STORAGE_KEY, readPreviewState, writePreviewState,
   type PendingPlusChange, type PlusPreviewState,
 } from './previewState';
 
 const PLUS_PREVIEW_CONTEXT = Symbol('plus-preview');
-const PREVIEW_CACHED_COUNT = 270;
-const PREVIEW_ACCOUNT_ID = 'preview-account';
 
 /** A UI-only service stub. It never reads or writes chrome.storage. */
 export class PlusPreviewStore extends SettingsStore {
   access = $state<PlusPreviewState['access']>('free');
-  pending = $state<PendingPlusChange | null>(null);
+  pending = $state<PlusPreviewState['pending']>(null);
   feature = $state<PlusPreviewState['feature']>(null);
   phase = $state<PlusPreviewState['phase']>('offer');
   error = $state('');
@@ -23,22 +21,22 @@ export class PlusPreviewStore extends SettingsStore {
 
   constructor() {
     super();
-    this.displayedAccountId = PREVIEW_ACCOUNT_ID;
-    this.selectedAccountId = PREVIEW_ACCOUNT_ID;
-    this.activeAccountId = PREVIEW_ACCOUNT_ID;
+    this.activeAccountId = PREVIEW_ACCOUNTS[0].id;
     this.loaded = true;
     this.refresh();
-    this.syncMeta = { cachedVideoCount: PREVIEW_CACHED_COUNT, syncedPlaylistId: this.settings.playlistId };
   }
 
   get hasAccess(): boolean { return this.access !== 'free'; }
-  get canUseFullFeed(): boolean { return this.hasAccess || this.settings.displayMode === 'full-feed'; }
-  get canUsePlaylist(): boolean { return this.hasAccess || this.settings.playlistId !== DEFAULT_PLAYLIST_ID; }
-  get canUseLargeSync(): boolean { return this.hasAccess || this.settings.maxVideos > FREE_SYNC_LIMIT; }
+  get canUseFullFeed(): boolean { return this.hasAccess; }
+  get canUsePlaylist(): boolean { return this.hasAccess; }
+  get canUseLargeSync(): boolean { return this.hasAccess; }
 
   refresh(): void {
     const state = readPreviewState();
-    this.settings = state.settings;
+    this.selectedAccountId = state.selectedAccountId;
+    this.displayedAccountId = state.selectedAccountId;
+    this.settings = state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings;
+    this.syncMeta = this.selectedAccountIsActive ? state.syncMeta : { ...DEFAULT_SYNC_META };
     this.access = state.access;
     this.pending = state.pending;
     this.feature = state.feature;
@@ -46,8 +44,15 @@ export class PlusPreviewStore extends SettingsStore {
   }
 
   private persist(): boolean {
+    const state = readPreviewState();
+    if (this.selectedAccountId !== state.selectedAccountId || this.access !== state.access) {
+      this.refresh();
+      this.error = 'Your profile or access changed. Please choose again.';
+      return false;
+    }
+    state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings = $state.snapshot(this.settings);
     const saved = writePreviewState({
-      settings: $state.snapshot(this.settings), access: this.access,
+      ...state, access: this.access,
       pending: $state.snapshot(this.pending), feature: this.feature, phase: this.phase,
     });
     if (!saved) this.refresh();
@@ -78,9 +83,10 @@ export class PlusPreviewStore extends SettingsStore {
   }
 
   request(change?: PendingPlusChange, feature: PlusPreviewState['feature'] = change?.key ?? null): void {
-    this.pending = change ?? null;
+    this.pending = change && this.selectedAccountId ? { accountId: this.selectedAccountId, change } : null;
     this.feature = feature;
-    this.phase = 'offer';
+    const showEndedNotice = this.phase === 'ended' && !change && feature === null;
+    this.phase = showEndedNotice ? 'ended' : 'offer';
     if (!this.persist()) return;
     this.onRequest();
   }
@@ -92,16 +98,21 @@ export class PlusPreviewStore extends SettingsStore {
   }
 
   simulateAccess(access: Exclude<PlusPreviewState['access'], 'free'>): void {
+    const state = readPreviewState();
+    const saved = writePreviewState({ ...state, access, phase: 'complete' });
     this.refresh();
-    this.access = access;
-    this.phase = 'complete';
-    this.persist();
+    this.error = saved ? '' : 'Changes could not be saved. Please try again.';
   }
 
   continueSelection(): boolean {
     this.refresh();
-    const change = this.pending;
+    const pending = this.pending;
     if (!this.hasAccess) return false;
+    if (pending && pending.accountId !== this.selectedAccountId) {
+      this.error = 'Your profile changed. Return to settings to choose again.';
+      return false;
+    }
+    const change = pending?.change;
     if (change && this.settings[change.key] !== change.previous) {
       this.error = 'Your settings changed in another view. Return to settings to choose again.';
       return false;

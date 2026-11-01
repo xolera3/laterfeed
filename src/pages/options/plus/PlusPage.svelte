@@ -23,8 +23,7 @@
     'Choose your playlist, make room for more videos, and give them the whole feed.');
   const inService = $derived(['checkout', 'restore'].includes(preview.phase));
   const handoff = $derived(surface === 'popup' && inService);
-  const activeLabel = $derived(preview.access === 'trial' ? 'Trial preview is active' :
-    preview.access === 'temporary' ? 'Temporary preview access is active' : 'Plus preview is active');
+  const activeLabel = $derived(preview.access === 'trial' ? 'Trial preview is active' : 'Plus preview is active');
   let pageRoot: HTMLDivElement;
 
   $effect(() => {
@@ -49,7 +48,16 @@
 </script>
 
 <div class="plus-page" bind:this={pageRoot}>
-  {#if preview.hasAccess && !inService}
+  {#if preview.phase === 'ended'}
+    <section class="settings-group plus-access" aria-labelledby="plus-ended-title">
+      {@render plusHeader()}
+      <h2 id="plus-ended-title" tabindex="-1">You’re using LaterFeed Free</h2>
+      <p class="plus-description">Plus settings have returned to their defaults. Your cached videos haven’t been deleted.</p>
+      <p class="plus-description">Watch Later replaces a custom playlist after Full Sync. Reload YouTube to apply the feed changes.</p>
+      <button type="button" class="btn btn-primary plus-main-action" onclick={onBack}>Back to settings</button>
+      <button type="button" class="plus-text-button" onclick={() => start('restore')}>Restore Plus access</button>
+    </section>
+  {:else if preview.hasAccess && !inService && preview.phase !== 'unavailable' && preview.phase !== 'not-found'}
     <section class="settings-group plus-access" aria-labelledby="plus-active-title">
       {@render plusHeader()}
       <h2 id="plus-active-title" tabindex="-1">{activeLabel}</h2>
@@ -75,27 +83,14 @@
       {@render plusHeader()}
       <h2 id="plus-service-title" tabindex="-1">{preview.phase === 'restore' ? 'Restore your access' : 'One purchase. More possibilities.'}</h2>
       <p class="plus-description">{preview.phase === 'restore' ? 'Bring your Plus access to this browser.' : 'Full Feed, custom playlists, and larger sync limits. No subscription.'}</p>
-      <div class="plus-simulation">
-        <span class="plus-simulation-label">Interactive preview</span>
-        <p>Payments and purchase verification are not connected. Choose an outcome to try the flow.</p>
-        <button type="button" class="btn btn-primary plus-main-action" onclick={() => preview.simulateAccess('purchased')}>
-          {preview.phase === 'restore' ? 'Simulate restored access' : 'Simulate successful purchase'}
-        </button>
-        {#if preview.phase === 'restore'}
-          <button class="btn btn-secondary plus-main-action" type="button" onclick={() => preview.setPhase('not-found')}>Simulate no purchase found</button>
-        {/if}
-        <button class="plus-text-button" type="button" onclick={() => preview.setPhase('unavailable')}>Simulate service unavailable</button>
-      </div>
+      <p class="plus-preview-note">Google sign-in and payments aren’t connected in this preview. Use the UI studio’s service controls to simulate the result.</p>
       <button class="plus-text-button" type="button" onclick={() => preview.setPhase('offer')}>Cancel</button>
     </section>
   {:else if preview.phase === 'unavailable' || preview.phase === 'not-found'}
     <section class="settings-group plus-access" aria-labelledby="plus-result-title">
       {@render plusHeader()}
       <h2 id="plus-result-title" tabindex="-1">{preview.phase === 'unavailable' ? 'We couldn’t verify your access' : 'No purchase found'}</h2>
-      <p class="plus-description">{preview.phase === 'unavailable' ? 'The service is unavailable in this simulated outcome. You can try again or continue with temporary preview access.' : 'This simulated check found no purchase. You can try restoring again or return to Plus.'}</p>
-      {#if preview.phase === 'unavailable'}
-        <button type="button" class="btn btn-primary plus-main-action" onclick={() => preview.simulateAccess('temporary')}>Continue with temporary preview access</button>
-      {/if}
+      <p class="plus-description">{preview.phase === 'unavailable' ? 'The service is unavailable in this simulated outcome. Try again later. This error doesn’t change your current access.' : 'This simulated check found no purchase. You can try restoring again or return to Plus.'}</p>
       <button type="button" class="btn btn-secondary plus-main-action" onclick={() => start('restore')}>Try restoring again</button>
       <button class="plus-text-button" type="button" onclick={() => preview.setPhase('offer')}>Back to Plus</button>
     </section>

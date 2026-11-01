@@ -4,13 +4,14 @@
 </script>
 
 <span class="plus-marker">
-  <PlusIcon />
+  <PlusIcon size={14} />
   <span class="plus-tooltip" aria-hidden="true">{text}</span>
   <span class="visually-hidden">{text}</span>
 </span>
 
 <style>
-  .plus-marker { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; line-height: 0; vertical-align: middle; margin-left: 5px; }
+  /* The large sparkle sits below the SVG center; lift it slightly for optical alignment. */
+  .plus-marker { position: relative; top: -1px; display: inline-flex; align-items: center; flex-shrink: 0; line-height: 0; vertical-align: middle; margin-left: 5px; }
   .plus-tooltip {
     position: absolute; bottom: calc(100% + 10px); right: -12px; z-index: var(--z-tooltip);
     width: max-content; max-width: 220px; padding: 7px 10px; border: 1px solid var(--border-hover);

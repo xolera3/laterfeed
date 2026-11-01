@@ -80,3 +80,32 @@ it('keeps options tabs responsive without querying their zoom', async () => {
   expect(getZoomSettings).not.toHaveBeenCalled();
   expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
 });
+
+describe('explicit UI preview surfaces', () => {
+  beforeEach(() => vi.stubGlobal('chrome', undefined));
+
+  it('uses popup layout at baseline zoom without requiring Chrome APIs', async () => {
+    await expect(initializeOptionsLayout('popup')).resolves.toBeUndefined();
+
+    expect(document.documentElement.classList.contains('is-popup')).toBe(true);
+    expect(document.documentElement.classList.contains('is-compact')).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
+    expect(getViews).not.toHaveBeenCalled();
+    expect(getZoomSettings).not.toHaveBeenCalled();
+  });
+
+  it('uses the full-page responsive layout without requiring Chrome APIs', async () => {
+    Object.defineProperty(viewport, 'matches', { value: false, configurable: true });
+    await expect(initializeOptionsLayout('full')).resolves.toBeUndefined();
+
+    expect(document.documentElement.classList.contains('is-popup')).toBe(false);
+    expect(document.documentElement.classList.contains('is-compact')).toBe(false);
+    expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
+    expect(getViews).not.toHaveBeenCalled();
+    expect(getZoomSettings).not.toHaveBeenCalled();
+
+    Object.defineProperty(viewport, 'matches', { value: true, configurable: true });
+    viewport.dispatchEvent(new Event('change'));
+    expect(document.documentElement.classList.contains('is-compact')).toBe(true);
+  });
+});

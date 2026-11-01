@@ -1,23 +1,32 @@
 <script lang="ts">
-  import { createPreviewState, readPreviewState, writePreviewState, FREE_SYNC_LIMIT, type PlusPreviewState } from '../plus/previewState';
+  import { onMount } from 'svelte';
+  import {
+    createPreviewState, downgradePreviewState, PREVIEW_ACCOUNTS, PREVIEW_STORAGE_KEY,
+    readPreviewState, writePreviewState, type PlusPreviewState,
+  } from '../plus/previewState';
+  import { PlusPreviewStore } from '../plus/preview.svelte';
   import { logger } from '../../../shared/logger';
-  import { DEFAULT_PLAYLIST_ID } from '../../../shared/types';
 
   const params = new URLSearchParams(window.location.search);
   let surface = $state<'popup' | 'full'>(params.get('surface') === 'full' ? 'full' : 'popup');
   let revision = $state(0);
   let error = $state('');
-  const initialPreview = readPreviewState();
-  const hasExistingFeatures = initialPreview.settings.displayMode === 'full-feed' ||
-    initialPreview.settings.playlistId !== DEFAULT_PLAYLIST_ID || initialPreview.settings.maxVideos > FREE_SYNC_LIMIT;
-  let scenario = $state(initialPreview.access !== 'free' ? initialPreview.access :
-    hasExistingFeatures ? 'existing' : 'free');
+  let snapshot = $state(readPreviewState());
+  const scenario = $derived(snapshot.phase === 'ended' ? 'ended' : snapshot.access);
   let icon = $state(params.get('icon') === 'diamond' ? 'diamond' : 'sparkles');
   let edit = $state(params.get('edit') === 'corner' ? 'corner' : params.get('edit') === 'inline' ? 'inline' : 'combined');
   let compare = $state(params.get('compare') === '1');
   let page = $state(params.get('page') === 'plus' ? 'plus' : 'settings');
   const appUrl = $derived(`./app.html?surface=${surface}&icon=${icon}&edit=${edit}${page === 'plus' ? '#plus' : ''}`);
   const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${page === 'plus' ? '#plus' : ''}`);
+
+  onMount(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === PREVIEW_STORAGE_KEY || event.key === null) snapshot = readPreviewState();
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  });
 
   $effect(() => {
     const url = new URL(window.location.href);
@@ -31,16 +40,30 @@
   });
 
   function resetScenario(nextScenario: string) {
-    const state = createPreviewState();
-    if (nextScenario === 'existing') {
-      state.settings.displayMode = 'full-feed';
-      state.settings.playlistId = 'PL_PREVIEW_LIBRARY';
-      state.settings.maxVideos = 2000;
-    } else if (nextScenario === 'purchased' || nextScenario === 'trial' || nextScenario === 'temporary') {
-      state.access = nextScenario satisfies PlusPreviewState['access'];
-    }
-    if (writePreviewState(state)) { scenario = nextScenario; revision += 1; error = ''; }
+    const state = nextScenario === 'ended' ? downgradePreviewState(createPreviewState('trial')) :
+      createPreviewState(nextScenario === 'purchased' || nextScenario === 'trial' ? nextScenario : 'free');
+    if (saveState(state)) revision += 1;
+  }
+
+  function saveState(state: PlusPreviewState): boolean {
+    const saved = writePreviewState(state);
+    if (saved) { snapshot = readPreviewState(); error = ''; }
     else error = 'Preview storage is unavailable.';
+    return saved;
+  }
+
+  function selectProfile(id: string) {
+    const account = PREVIEW_ACCOUNTS.find(account => account.id === id);
+    if (account) saveState({ ...readPreviewState(), selectedAccountId: account.id });
+  }
+
+  function simulateOutcome(outcome: 'purchased' | 'unavailable' | 'not-found') {
+    const preview = new PlusPreviewStore();
+    if (outcome === 'purchased') preview.simulateAccess('purchased');
+    else preview.setPhase(outcome);
+    snapshot = readPreviewState();
+    error = preview.error;
+    preview.destroy();
   }
 </script>
 
@@ -53,7 +76,7 @@
   </header>
   <div class="toolbar">
     <div class="surfaces" aria-label="Preview size">
-      <button type="button" class:active={surface === 'popup'} aria-pressed={surface === 'popup'} onclick={() => surface = 'popup'}>Popup · 380 px</button>
+      <button type="button" class:active={surface === 'popup'} aria-pressed={surface === 'popup'} onclick={() => surface = 'popup'}>Popup · 90%</button>
       <button type="button" class:active={surface === 'full'} aria-pressed={surface === 'full'} onclick={() => surface = 'full'}>Full page</button>
     </div>
     <button type="button" class:active={compare} aria-pressed={compare} onclick={() => compare = !compare}>Compare A/B</button>
@@ -73,12 +96,25 @@
       </select>
     </label>
     <label>Start from
-      <select bind:value={scenario} onchange={(event) => resetScenario(event.currentTarget.value)}>
-        <option value="free">Free</option><option value="existing">Existing active features</option>
-        <option value="purchased">Purchased preview</option><option value="trial">Trial preview</option><option value="temporary">Temporary access</option>
+      <select value={scenario} onchange={(event) => resetScenario(event.currentTarget.value)}>
+        <option value="free">Free</option><option value="purchased">Purchased preview</option>
+        <option value="trial">Trial with Plus settings</option><option value="ended">Trial ended → Free</option>
       </select>
     </label>
+    <label>YouTube profile
+      <select value={snapshot.selectedAccountId} onchange={(event) => selectProfile(event.currentTarget.value)}>
+        {#each PREVIEW_ACCOUNTS as account (account.id)}<option value={account.id}>{account.name}</option>{/each}
+      </select>
+    </label>
+    <button type="button" disabled={snapshot.access === 'free'} onclick={() => saveState(downgradePreviewState(readPreviewState()))}>End access</button>
     <button type="button" onclick={() => resetScenario('free')}>Reset to Free</button>
+  </div>
+  <div class="simulation-controls" role="group" aria-label="Simulate service outcome">
+    <span>Service simulation</span>
+    <button type="button" onclick={() => simulateOutcome('purchased')}>Confirm purchase / restore</button>
+    <button type="button" onclick={() => simulateOutcome('unavailable')}>Service unavailable</button>
+    <button type="button" onclick={() => simulateOutcome('not-found')}>No purchase found</button>
+    <p>Simulated cache for Personal: {snapshot.syncMeta.cachedVideoCount} videos · Source: {snapshot.syncMeta.syncedPlaylistId}. No YouTube sync is performed.</p>
   </div>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if compare}<p class="comparison-note">Both previews share the scenario. Navigation and scrolling are independent.</p>{/if}
@@ -110,11 +146,16 @@
   button, select { background: #141414; border: 1px solid #262626; color: #d4d4d4; padding: 8px 12px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
   button.active { background: #1a1a1a; border-color: #3a3a3a; color: #f1f1f1; }
   button:hover, select:hover { border-color: #555; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .simulation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 20px; font-size: 12px; color: #999; }
+  .simulation-controls p { flex-basis: 100%; margin: 0; }
   label { font-size: 12px; color: #999; display: flex; align-items: center; gap: 8px; }
   .comparison-note { margin: -12px 0 14px; }
   .preview-board { display: flex; justify-content: safe center; align-items: flex-start; gap: 20px; overflow-x: auto; }
   .preview-panel { margin: 0; min-width: 0; flex: 1; }
-  .preview-panel.popup { flex: 0 0 382px; }
+  /* Production popup: 380px content at the accepted 90% scale, plus the frame border. */
+  .preview-panel.popup { flex: 0 0 344px; }
+  .preview-panel.popup iframe { height: 600px; min-height: 0; }
   .preview-panel.full { min-width: 760px; }
   figcaption { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; color: #f1f1f1; font-size: 12px; }
   figcaption span { color: #999; font-size: 11px; }

@@ -32,9 +32,6 @@
 .plus-main-action svg { flex-shrink: 0; }
 .plus-preview-note { font-size: var(--text-xs); line-height: 1.4; color: var(--text-muted); text-align: center; }
 .plus-expand { align-self: center; }
-.plus-simulation { display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-.plus-simulation-label { font-size: var(--text-sm); font-weight: 600; }
-.plus-simulation p { color: var(--text-muted); font-size: var(--text-sm); }
 .plus-included { display: flex; align-items: flex-start; gap: 10px; color: var(--text-light); font-size: var(--text-sm); }
 .plus-error { color: var(--error-color); font-size: var(--text-sm); }
 @media (max-width: 600px) {

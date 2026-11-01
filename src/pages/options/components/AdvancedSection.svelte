@@ -14,7 +14,7 @@
   import { MAX_VIDEOS_PRESETS, SYNC_INTERVAL_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
   import { getPlusPreviewContext } from '../plus/preview.svelte';
-  import { FREE_SYNC_LIMIT } from '../plus/previewState';
+  import { FREE_SYNC_LIMIT } from '../../../shared/plusSettings';
 
   const store = getSettingsContext();
   const plus = getPlusPreviewContext();
