@@ -30,6 +30,7 @@ import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
 import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
+import { handleLaterFeedAuth } from './identity';
 
 /**
  * Cooldown period between opportunistic sync attempts triggered by tab visibility changes.
@@ -191,11 +192,30 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
   return true;
 });
 
+function isOptionsSender(sender: chrome.runtime.MessageSender): boolean {
+  // Content scripts share our extension ID; only the popup/options page owns auth.
+  const optionsUrl = chrome.runtime.getURL('src/pages/options/index.html');
+  const senderUrl = sender.url?.split(/[?#]/, 1)[0];
+  return sender.id === chrome.runtime.id && senderUrl === optionsUrl;
+}
+
 function dispatchDomainMessage(
   validMessage: v.InferOutput<typeof ExtensionMessageSchema>,
   sender: chrome.runtime.MessageSender,
   sendResponse: (value?: unknown) => void,
 ): void {
+
+  if (validMessage.type === 'LATERFEED_AUTH_STATE' || validMessage.type === 'LATERFEED_SIGN_IN' || validMessage.type === 'LATERFEED_SIGN_OUT') {
+    if (!isOptionsSender(sender)) {
+      sendResponse({ ok: false, error: 'forbidden' });
+      return;
+    }
+    void handleLaterFeedAuth(validMessage.type).then(sendResponse).catch(() => {
+      logger.error('LaterFeed identity request failed');
+      sendResponse({ ok: false, error: 'unavailable' });
+    });
+    return;
+  }
 
   if (validMessage.type === 'SAVE_ACCOUNT_SETTINGS') {
     // Settings are extension-owned controls, not a page-origin privileged action.

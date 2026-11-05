@@ -12,6 +12,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | --- | --- |
 | [`architecture.md`](./architecture.md) | Technical architecture, synchronous Kevlar capture, background sync engine, storage schemas, and sequence diagrams. |
 | [`storage-migrations.md`](./storage-migrations.md) | Version-1 initialization, global storage readiness, the empty production migration registry, journal recovery, and the developer workflow for persisted-data changes. |
+| [`extension-identity.md`](./extension-identity.md) | Opt-in LaterFeed Google sign-in: test-build configuration, session storage, IPC ownership and remaining Chrome/Firefox acceptance. |
 | [`youtube/horizontal-top-row.md`](./youtube/horizontal-top-row.md) | Optional horizontal top row: ownership, verified YouTube contracts, performance/recovery criteria, acceptance checks and limits. |
 
 ---
@@ -23,6 +24,7 @@ Welcome to the `yt-watchlater` documentation directory. This project replaces Yo
 | [`decisions.md`](./decisions.md) | Architecture Decision Records (ADRs), including the background-owned versioned storage migration framework. |
 | [`tech-debt.md`](./tech-debt.md) | Registry of deferred refactoring tasks, optimizations, and technical debt items. |
 | [`backlog-notes.md`](./backlog-notes.md) | Rationale for scope boundaries, consciously omitted features, and protocol discovery notes. |
+| [`server-auth-ux-alignment.md`](./server-auth-ux-alignment.md) | Server coordination prompt for account selection/display, session renewal, public pricing and Plus integration dependencies. |
 
 ---
 

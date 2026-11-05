@@ -4,11 +4,11 @@
   import { DISPLAY_MODE_CARDS } from '../constants';
   import CheckIcon from '../icons/CheckIcon.svelte';
   import DisplayModeDiagram from './DisplayModeDiagram.svelte';
-  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import { getPlusContext } from '../plus/flow';
   import PlusMarker from '../plus/PlusMarker.svelte';
 
   const store = getSettingsContext();
-  const plus = getPlusPreviewContext();
+  const plus = getPlusContext();
   const selectedMode = $derived(store.settings.displayMode);
 
   function handleModeSelect(mode: DisplayMode) {

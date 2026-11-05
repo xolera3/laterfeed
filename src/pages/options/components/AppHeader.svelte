@@ -2,10 +2,10 @@
   import { getSettingsContext } from '../stores/settings.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import { logger } from '../../../shared/logger';
-  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import { getPlusContext } from '../plus/flow';
 
   const store = getSettingsContext();
-  const plusPreview = getPlusPreviewContext();
+  const plus = getPlusContext();
 
   function handleMasterSwitchChange(e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
@@ -14,7 +14,7 @@
   }
 
   function openInTab() {
-    if (plusPreview) {
+    if (plus?.isPreview) {
       const url = new URL(window.location.href);
       url.searchParams.set('surface', 'full');
       window.open(url.href, 'laterfeed-settings-preview');

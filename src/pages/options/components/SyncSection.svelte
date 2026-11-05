@@ -7,7 +7,7 @@
   import FullSyncIcon from '../icons/FullSyncIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import EditIcon from '../icons/EditIcon.svelte';
-  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import { getPlusContext } from '../plus/flow';
   import PlusEditIcon from '../icons/PlusEditIcon.svelte';
 
   interface Props {
@@ -16,7 +16,8 @@
 
   const props: Props = $props();
   const store = $derived(props.store ?? getSettingsContext());
-  const plus = getPlusPreviewContext();
+  const plus = getPlusContext();
+  const needsPlaylistAccess = $derived(store.settings.playlistId === DEFAULT_PLAYLIST_ID && plus?.canUsePlaylist === false);
 
   function getInitialPlaylistId(): string {
     const s = props.store ?? getSettingsContext();
@@ -27,6 +28,7 @@
   let isEditing = $state(false);
   let draftPlaylistId = $state(getInitialPlaylistId());
   let inputRef = $state<HTMLInputElement | null>(null);
+  let editButton = $state<HTMLButtonElement | null>(null);
 
   $effect(() => {
     // Keep local input in sync if store changes from storage (e.g. sync between tabs)
@@ -41,9 +43,9 @@
   async function applyPlaylistId(raw: string) {
     const extracted = extractPlaylistId(raw);
     const finalVal = extracted === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
-    if (finalVal !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
+    if (finalVal !== store.settings.playlistId && finalVal !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
       plus.request({ key: 'playlistId', value: finalVal, previous: store.settings.playlistId });
-      return;
+      return false;
     }
     localPlaylistId = finalVal === DEFAULT_PLAYLIST_ID ? '' : finalVal;
     draftPlaylistId = localPlaylistId;
@@ -52,11 +54,13 @@
       store.updateSetting('playlistId', finalVal);
       await store.save();
     }
+    return true;
   }
 
   function startEditing() {
     if (!store.canEdit) return;
-    if (plus && !plus.canUsePlaylist) {
+    // A saved custom source must remain editable so Free users can return to WL.
+    if (needsPlaylistAccess && plus) {
       plus.request(undefined, 'playlistId');
       return;
     }
@@ -71,12 +75,16 @@
   function cancelEditing() {
     draftPlaylistId = localPlaylistId;
     isEditing = false;
+    queueMicrotask(() => editButton?.focus());
   }
 
   async function saveEditing() {
-    if (!isEditing) return;
-    await applyPlaylistId(draftPlaylistId);
+    if (!isEditing) return true;
+    const restoreFocus = document.activeElement === inputRef;
+    const applied = await applyPlaylistId(draftPlaylistId);
     isEditing = false;
+    if (applied && restoreFocus) queueMicrotask(() => editButton?.focus());
+    return applied;
   }
 
   function handleBlur() {
@@ -129,18 +137,18 @@
 
   async function handleQuickSync() {
     if (isEditing) {
-      await saveEditing();
+      if (!await saveEditing()) return;
     } else {
-      await applyPlaylistId(localPlaylistId);
+      if (!await applyPlaylistId(localPlaylistId)) return;
     }
     store.triggerSync('MANUAL_SYNC');
   }
 
   async function handleFullSync() {
     if (isEditing) {
-      await saveEditing();
+      if (!await saveEditing()) return;
     } else {
-      await applyPlaylistId(localPlaylistId);
+      if (!await applyPlaylistId(localPlaylistId)) return;
     }
     store.triggerSync('FULL_SYNC');
   }
@@ -186,17 +194,18 @@
           <ExternalLinkIcon size={14} />
         </a>
         <button
+          bind:this={editButton}
           type="button"
           class="ghost-icon-btn"
-          class:playlist-edit-plus={plus && !plus.canUsePlaylist}
-          title={plus && !plus.canUsePlaylist ? 'Edit playlist · Available with LaterFeed Plus' : 'Edit playlist'}
+          class:playlist-edit-plus={needsPlaylistAccess}
+          title={needsPlaylistAccess ? 'Edit playlist · Available with LaterFeed Plus' : 'Edit playlist'}
           aria-label="Edit playlist"
           onclick={(e) => {
             e.stopPropagation();
             startEditing();
           }}
         >
-          {#if plus && !plus.canUsePlaylist}
+          {#if needsPlaylistAccess}
             <PlusEditIcon />
           {:else}
             <EditIcon size={14} />
@@ -208,6 +217,7 @@
         bind:this={inputRef}
         type="text"
         id="playlist-id"
+        aria-label="Playlist ID or URL"
         placeholder={DEFAULT_PLAYLIST_ID}
         class="playlist-inline-input"
         autocomplete="off"

@@ -9,11 +9,22 @@ import pkg from './package.json' with { type: 'json' };
 
 const isDev = process.env.__DEV__ === 'true';
 
+// Explicit opt-in for the development/testing identity server; no production default.
+const identityOrigin = process.env.LATERFEED_API_ORIGIN || null;
+if (identityOrigin) {
+  const url = new URL(identityOrigin);
+  if (url.protocol !== 'https:' || url.origin !== identityOrigin) {
+    throw new Error('LATERFEED_API_ORIGIN must be an HTTPS origin without a path or trailing slash');
+  }
+}
+
 
 export const baseManifest = {
   ...manifest,
   version: pkg.version,
   ...(isDev ? devManifest : {}),
+  permissions: [...manifest.permissions, ...(identityOrigin ? ['identity'] : [])],
+  host_permissions: [...manifest.host_permissions, ...(identityOrigin ? [`${identityOrigin}/*`] : [])],
 }
 
 export const baseBuildOptions: BuildOptions = {
@@ -27,6 +38,7 @@ export const baseBuildOptions: BuildOptions = {
 export default defineConfig({
   define: {
     __DEV__: JSON.stringify(isDev),
+    __LATERFEED_API_ORIGIN__: JSON.stringify(identityOrigin),
   },
   plugins: [
     svelte(),

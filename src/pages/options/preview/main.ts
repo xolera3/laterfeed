@@ -14,5 +14,5 @@ target.dataset.plusIcon = params.get('icon') === 'diamond' ? 'diamond' : 'sparkl
 const edit = params.get('edit');
 target.dataset.playlistEdit = edit === 'corner' || edit === 'inline' ? edit : 'combined';
 void initializeOptionsLayout(surface)
-  .then(() => mount(App, { target, props: { settingsStore: preview, plusPreview: preview, surface } }))
+  .then(() => mount(App, { target, props: { settingsStore: preview, plusFlow: preview, surface } }))
   .catch(error => logger.error('Failed to initialize UI preview', error));

@@ -13,11 +13,11 @@
   } from '../formatters';
   import { MAX_VIDEOS_PRESETS, SYNC_INTERVAL_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
-  import { getPlusPreviewContext } from '../plus/preview.svelte';
+  import { getPlusContext } from '../plus/flow';
   import { FREE_SYNC_LIMIT } from '../../../shared/plusSettings';
 
   const store = getSettingsContext();
-  const plus = getPlusPreviewContext();
+  const plus = getPlusContext();
   const freeVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value <= FREE_SYNC_LIMIT);
   const plusVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value > FREE_SYNC_LIMIT);
   const needsLargeSyncAccess = $derived(plus && !plus.canUseLargeSync);

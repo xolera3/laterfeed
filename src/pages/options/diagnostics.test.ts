@@ -23,6 +23,7 @@ const PRIVATE_ACCOUNT_ID = 'private-delegated-account-id';
 const PRIVATE_VIDEO_ID = 'private-video-identifier';
 const PRIVATE_VIDEO_TITLE = 'Private video title';
 const PRIVATE_CONTEXT_KEY = 'private-innertube-context-key';
+const PRIVATE_LATERFEED_TOKEN = 'private-laterfeed-session-token';
 
 const pageReply = {
   pageType: 'home',
@@ -63,12 +64,14 @@ function createChrome() {
     storage: {
       local: {
         getBytesInUse: vi.fn(async () => 1024),
-        get: vi.fn(async (keys: string | string[]) => {
-          const data: Record<string, unknown> = { storageSchemaVersion: 1, [INNERTUBE_CONTEXT_CACHE_KEY]: {
+        get: vi.fn(async (keys?: string | string[] | null) => {
+          const data: Record<string, unknown> = { storageSchemaVersion: 1,
+            laterfeedSession: { version: 1, origin: 'https://api.example.test', session: { accessToken: PRIVATE_LATERFEED_TOKEN } },
+            [INNERTUBE_CONTEXT_CACHE_KEY]: {
             [PRIVATE_CONTEXT_KEY]: { data: 'private-cache-payload', cachedAt: NOW - 1_000 },
             olderEntry: { data: 'older-cache-payload', cachedAt: NOW - 5_000 },
           } };
-          return Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in data).map(key => [key, data[key]]));
+          return keys == null ? data : Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in data).map(key => [key, data[key]]));
         }),
       },
       session: {},
@@ -183,6 +186,7 @@ describe('diagnostics report', () => {
     expect(serialized).not.toContain(PRIVATE_VIDEO_ID);
     expect(serialized).not.toContain(PRIVATE_VIDEO_TITLE);
     expect(serialized).not.toContain(PRIVATE_CONTEXT_KEY);
+    expect(serialized).not.toContain(PRIVATE_LATERFEED_TOKEN);
     expect(serialized).not.toContain('private-target-id');
     expect(serialized).not.toContain('private-cache-payload');
     expect(serialized).not.toContain('unrelated_page_flag');

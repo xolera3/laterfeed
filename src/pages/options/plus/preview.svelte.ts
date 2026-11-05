@@ -1,16 +1,15 @@
-import { getContext, setContext } from 'svelte';
 import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
 import { accountSettingsKey, DEFAULT_SYNC_META } from '../../../shared/storage';
 import { SettingsStore } from '../stores/settings.svelte';
 import {
   PREVIEW_ACCOUNTS, PREVIEW_STORAGE_KEY, readPreviewState, writePreviewState,
-  type PendingPlusChange, type PlusPreviewState,
+  type PlusPreviewState,
 } from './previewState';
-
-const PLUS_PREVIEW_CONTEXT = Symbol('plus-preview');
+import type { PendingPlusChange, PlusFlow } from './flow';
 
 /** A UI-only service stub. It never reads or writes chrome.storage. */
-export class PlusPreviewStore extends SettingsStore {
+export class PlusPreviewStore extends SettingsStore implements PlusFlow {
+  readonly isPreview = true;
   access = $state<PlusPreviewState['access']>('free');
   pending = $state<PlusPreviewState['pending']>(null);
   feature = $state<PlusPreviewState['feature']>(null);
@@ -126,6 +125,11 @@ export class PlusPreviewStore extends SettingsStore {
     return this.persist();
   }
 
+  startService(phase: 'checkout' | 'restore', surface: 'popup' | 'full'): void {
+    if (surface === 'popup') this.openFullView(phase);
+    else this.setPhase(phase);
+  }
+
   openFullView(phase: 'checkout' | 'restore' | 'offer'): void {
     this.setPhase(phase);
     if (this.error) return;
@@ -141,12 +145,4 @@ export class PlusPreviewStore extends SettingsStore {
     const opened = window.open(url.href, 'laterfeed-plus-preview');
     if (!opened) this.error = 'The new view was blocked. Allow pop-ups and try again.';
   }
-}
-
-export function setPlusPreviewContext(store: PlusPreviewStore | undefined): void {
-  setContext(PLUS_PREVIEW_CONTEXT, store);
-}
-
-export function getPlusPreviewContext(): PlusPreviewStore | undefined {
-  return getContext<PlusPreviewStore | undefined>(PLUS_PREVIEW_CONTEXT);
 }

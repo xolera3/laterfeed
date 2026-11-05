@@ -4,16 +4,17 @@
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import PlusIcon from '../icons/PlusIcon.svelte';
   import DisplayModeDiagram from '../components/DisplayModeDiagram.svelte';
-  import type { PlusPreviewStore } from './preview.svelte';
+  import type { PlusFlow } from './flow';
+  import IdentityPanel from './IdentityPanel.svelte';
   import './plus.css';
 
-  const { preview, surface, onBack }: {
-    preview: PlusPreviewStore;
+  const { flow, surface, onBack }: {
+    flow: PlusFlow;
     surface: 'popup' | 'full';
     onBack: () => void;
   } = $props();
 
-  const context = $derived(preview.feature);
+  const context = $derived(flow.feature);
   const title = $derived(context === 'displayMode' ? 'Only the videos you saved.' :
     context === 'playlistId' ? 'Give any playlist a home.' :
     context === 'maxVideos' ? 'Bring more of your library.' : 'Your saved videos. More possibilities.');
@@ -21,16 +22,16 @@
     context === 'playlistId' ? 'Choose the playlist you want to see when you open YouTube.' :
     context === 'maxVideos' ? 'Choose a larger Full Sync limit for the videos you want to come back to.' :
     'Choose your playlist, make room for more videos, and give them the whole feed.');
-  const inService = $derived(['checkout', 'restore'].includes(preview.phase));
-  const handoff = $derived(surface === 'popup' && inService);
-  const activeLabel = $derived(preview.access === 'trial' ? 'Trial preview is active' : 'Plus preview is active');
+  const inService = $derived(['checkout', 'restore'].includes(flow.phase));
+  const handoff = $derived(flow.isPreview && surface === 'popup' && inService);
+  const activeLabel = $derived(flow.access === 'trial' ? 'Trial preview is active' : 'Plus preview is active');
   let pageRoot: HTMLDivElement;
 
   $effect(() => {
-    const phase = preview.phase;
-    const access = preview.access;
+    const phase = flow.phase;
+    const access = flow.access;
     const frame = requestAnimationFrame(() => {
-      if (preview.phase === phase && preview.access === access) {
+      if (flow.phase === phase && flow.access === access) {
         pageRoot?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
       }
     });
@@ -38,17 +39,16 @@
   });
 
   function start(phase: 'checkout' | 'restore') {
-    if (surface === 'popup') preview.openFullView(phase);
-    else preview.setPhase(phase);
+    flow.startService(phase, surface);
   }
 
   function continueSelection() {
-    if (preview.continueSelection()) onBack();
+    if (flow.continueSelection()) onBack();
   }
 </script>
 
 <div class="plus-page" bind:this={pageRoot}>
-  {#if preview.phase === 'ended'}
+  {#if flow.phase === 'ended'}
     <section class="settings-group plus-access" aria-labelledby="plus-ended-title">
       {@render plusHeader()}
       <h2 id="plus-ended-title" tabindex="-1">You’re using LaterFeed Free</h2>
@@ -57,14 +57,14 @@
       <button type="button" class="btn btn-primary plus-main-action" onclick={onBack}>Back to settings</button>
       <button type="button" class="plus-text-button" onclick={() => start('restore')}>Restore Plus access</button>
     </section>
-  {:else if preview.hasAccess && !inService && preview.phase !== 'unavailable' && preview.phase !== 'not-found'}
+  {:else if flow.hasAccess && !inService && flow.phase !== 'unavailable' && flow.phase !== 'not-found'}
     <section class="settings-group plus-access" aria-labelledby="plus-active-title">
       {@render plusHeader()}
       <h2 id="plus-active-title" tabindex="-1">{activeLabel}</h2>
       <p class="plus-description">All three Plus features are available in this preview.</p>
       <div class="plus-included"><CheckIcon /><span>Full Feed · Custom playlists · Larger sync limits</span></div>
       <button type="button" class="btn btn-primary plus-main-action" onclick={continueSelection}>
-        {preview.pending ? 'Continue with my selection' : 'Back to settings'}
+        {flow.pending ? 'Continue with my selection' : 'Back to settings'}
       </button>
       <p class="plus-preview-note">UI preview only. No purchase or license was created.</p>
     </section>
@@ -73,26 +73,33 @@
       {@render plusHeader()}
       <h2 id="plus-handoff-title" tabindex="-1">Continue in the full view</h2>
       <p class="plus-description">Your selection is saved. You can close this popup and finish in the tab you opened.</p>
-      <button class="btn btn-primary plus-main-action" type="button" onclick={() => preview.openFullView(preview.phase === 'restore' ? 'restore' : 'checkout')}>
+      <button class="btn btn-primary plus-main-action" type="button" onclick={() => flow.openFullView(flow.phase === 'restore' ? 'restore' : 'checkout')}>
         Open full view <ExternalLinkIcon size={14} />
       </button>
-      <button class="plus-text-button" type="button" onclick={() => preview.setPhase('offer')}>Back to Plus</button>
+      <button class="plus-text-button" type="button" onclick={() => flow.setPhase('offer')}>Back to Plus</button>
     </section>
   {:else if inService}
     <section class="settings-group plus-access" aria-labelledby="plus-service-title">
       {@render plusHeader()}
-      <h2 id="plus-service-title" tabindex="-1">{preview.phase === 'restore' ? 'Restore your access' : 'One purchase. More possibilities.'}</h2>
-      <p class="plus-description">{preview.phase === 'restore' ? 'Bring your Plus access to this browser.' : 'Full Feed, custom playlists, and larger sync limits. No subscription.'}</p>
-      <p class="plus-preview-note">Google sign-in and payments aren’t connected in this preview. Use the UI studio’s service controls to simulate the result.</p>
-      <button class="plus-text-button" type="button" onclick={() => preview.setPhase('offer')}>Cancel</button>
+      {#if flow.isPreview}
+        <h2 id="plus-service-title" tabindex="-1">{flow.phase === 'restore' ? 'Restore your access' : 'One purchase. More possibilities.'}</h2>
+        <p class="plus-description">{flow.phase === 'restore' ? 'Bring your Plus access to this browser.' : 'Full Feed, custom playlists, and larger sync limits. No subscription.'}</p>
+        <p class="plus-preview-note">Google sign-in and payments aren’t connected in this preview. Use the UI studio’s service controls to simulate the result.</p>
+      {:else}
+        <h2 id="plus-service-title" tabindex="-1">{flow.phase === 'restore' ? 'Restoration isn’t available yet' : 'Purchases aren’t available yet'}</h2>
+        <p class="plus-description">LaterFeed Plus is still being prepared. {flow.phase === 'restore' ? 'Restoring access will be available once it’s ready.' : 'One-time purchases will be available once it’s ready.'}</p>
+        <p class="plus-description">Your settings haven’t changed.</p>
+        <IdentityPanel />
+      {/if}
+      <button class="plus-text-button" type="button" onclick={() => flow.setPhase('offer')}>Cancel</button>
     </section>
-  {:else if preview.phase === 'unavailable' || preview.phase === 'not-found'}
+  {:else if flow.phase === 'unavailable' || flow.phase === 'not-found'}
     <section class="settings-group plus-access" aria-labelledby="plus-result-title">
       {@render plusHeader()}
-      <h2 id="plus-result-title" tabindex="-1">{preview.phase === 'unavailable' ? 'We couldn’t verify your access' : 'No purchase found'}</h2>
-      <p class="plus-description">{preview.phase === 'unavailable' ? 'The service is unavailable in this simulated outcome. Try again later. This error doesn’t change your current access.' : 'This simulated check found no purchase. You can try restoring again or return to Plus.'}</p>
+      <h2 id="plus-result-title" tabindex="-1">{flow.phase === 'unavailable' ? 'We couldn’t verify your access' : 'No purchase found'}</h2>
+      <p class="plus-description">{flow.phase === 'unavailable' ? 'The service is unavailable in this simulated outcome. Try again later. This error doesn’t change your current access.' : 'This simulated check found no purchase. You can try restoring again or return to Plus.'}</p>
       <button type="button" class="btn btn-secondary plus-main-action" onclick={() => start('restore')}>Try restoring again</button>
-      <button class="plus-text-button" type="button" onclick={() => preview.setPhase('offer')}>Back to Plus</button>
+      <button class="plus-text-button" type="button" onclick={() => flow.setPhase('offer')}>Back to Plus</button>
     </section>
   {:else}
     <section class="settings-group plus-offer" aria-labelledby="plus-offer-title">
@@ -111,14 +118,18 @@
         <button class="btn btn-primary plus-main-action" type="button" onclick={() => start('checkout')}>Get LaterFeed Plus <ExternalLinkIcon size={14} /></button>
         <button class="plus-text-button" type="button" onclick={() => start('restore')}>Already purchased? Restore access</button>
       </div>
-      <p class="plus-preview-note">UI preview · Purchase and restoration are simulated.</p>
+      {#if flow.isPreview}
+        <p class="plus-preview-note">UI preview · Purchase and restoration are simulated.</p>
+      {:else}
+        <p class="plus-preview-note">Coming soon · Purchase and restoration aren’t available yet.</p>
+      {/if}
     </section>
     {#if surface === 'popup'}
-      <button class="plus-text-button plus-expand" type="button" onclick={() => preview.openFullView('offer')}>Open in a full tab <ExternalLinkIcon size={13} /></button>
+      <button class="plus-text-button plus-expand" type="button" onclick={() => flow.openFullView('offer')}>Open in a full tab <ExternalLinkIcon size={13} /></button>
     {/if}
   {/if}
 
-  {#if preview.error}<p class="plus-error" role="alert">{preview.error}</p>{/if}
+  {#if flow.error}<p class="plus-error" role="alert">{flow.error}</p>{/if}
 </div>
 
 {#snippet plusHeader()}

@@ -1,5 +1,6 @@
 import * as v from 'valibot';
-import { AccountSettingsSchema, AppSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
+import { AccountSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
+import { PendingPlusChangeSchema, PlusFeatureSchema } from './flow';
 import { accountSettingsKey } from '../../../shared/storage';
 import { logger } from '../../../shared/logger';
 import type { SyncMeta } from '../../../shared/types';
@@ -15,12 +16,6 @@ const PREVIEW_PLAYLIST_ID = 'PL_PREVIEW_LIBRARY';
 const PREVIEW_PAID_SYNC_LIMIT = 2000;
 const PREVIEW_CACHED_COUNT = 1200;
 
-const PendingChangeSchema = v.variant('key', [
-  v.object({ key: v.literal('displayMode'), value: v.literal('full-feed'), previous: AppSettingsSchema.entries.displayMode }),
-  v.object({ key: v.literal('playlistId'), value: v.string(), previous: v.string() }),
-  v.object({ key: v.literal('maxVideos'), value: AppSettingsSchema.entries.maxVideos, previous: v.number() }),
-]);
-
 // Preview needs metadata for the real SyncStatusBar, never actual YouTube data.
 const PreviewSyncMetaSchema = v.object({
   cachedVideoCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
@@ -33,13 +28,12 @@ const PreviewStateSchema = v.pipe(v.object({
   selectedAccountId: v.picklist(PREVIEW_ACCOUNTS.map(account => account.id)),
   syncMeta: PreviewSyncMetaSchema,
   access: v.picklist(['free', 'purchased', 'trial']),
-  pending: v.nullable(v.object({ accountId: v.string(), change: PendingChangeSchema })),
-  feature: v.nullable(v.picklist(['displayMode', 'playlistId', 'maxVideos'])),
+  pending: v.nullable(v.object({ accountId: v.string(), change: PendingPlusChangeSchema })),
+  feature: v.nullable(PlusFeatureSchema),
   phase: v.picklist(['offer', 'checkout', 'restore', 'complete', 'unavailable', 'not-found', 'ended']),
 }), v.check(state => PREVIEW_ACCOUNTS.every(account =>
   Object.hasOwn(state.accountSettings.profiles, accountSettingsKey(account.id))), 'Missing preview profile'));
 
-export type PendingPlusChange = v.InferOutput<typeof PendingChangeSchema>;
 export type PlusPreviewState = v.InferOutput<typeof PreviewStateSchema>;
 
 export function createPreviewState(access: PlusPreviewState['access'] = 'free'): PlusPreviewState {

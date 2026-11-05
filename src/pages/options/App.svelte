@@ -13,17 +13,19 @@
   import type { StorageErrorCode } from '../../shared/storageAccess';
   import PlusPage from './plus/PlusPage.svelte';
   import PlusIcon from './icons/PlusIcon.svelte';
-  import { setPlusPreviewContext, type PlusPreviewStore } from './plus/preview.svelte';
+  import { setPlusContext, type PlusFlow } from './plus/flow';
+  import { PlusStore } from './plus/plus.svelte';
 
-  const { settingsStore, plusPreview, surface = 'full' }: {
+  const { settingsStore, plusFlow, surface = 'full' }: {
     settingsStore?: SettingsStore;
-    plusPreview?: PlusPreviewStore;
+    plusFlow?: PlusFlow;
     surface?: 'popup' | 'full';
   } = $props();
   // Context services are fixed for the lifetime of this app instance.
   const store = untrack(() => settingsStore ?? new SettingsStore());
   setSettingsContext(store);
-  setPlusPreviewContext(untrack(() => plusPreview));
+  const plus = untrack(() => plusFlow ?? new PlusStore(store));
+  setPlusContext(plus);
 
   let currentView = $state<'settings' | 'about' | 'plus'>('settings');
 
@@ -122,7 +124,7 @@
 
     function syncViewFromHash() {
       const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-      const targetView = rawHash === 'plus' && plusPreview ? 'plus' :
+      const targetView = rawHash === 'plus' ? 'plus' :
         (rawHash === 'about' || rawHash === 'help' || rawHash === 'faq') ? 'about' : 'settings';
       if (currentView !== targetView) {
         currentView = targetView;
@@ -152,8 +154,8 @@
   <main class="settings-card">
     {#if currentView === 'about'}
       <AboutPage onBack={() => navigateTo('settings')} />
-    {:else if currentView === 'plus' && plusPreview}
-      <PlusPage preview={plusPreview} {surface} onBack={() => { window.location.hash = ''; }} />
+    {:else if currentView === 'plus'}
+      <PlusPage flow={plus} {surface} onBack={() => { window.location.hash = ''; }} />
     {:else}
       {#if store.storageError}
         <section class="storage-error" role="alert" aria-live="assertive">
@@ -202,14 +204,12 @@
         {/key}
       </fieldset>
 
-      {#if plusPreview}
-        <section class="settings-group nav-group">
-          <button type="button" class="nav-row-btn" onclick={() => plusPreview.request()}>
-            <span class="nav-tile-title"><PlusIcon size={18} /> LaterFeed Plus</span>
-            <span class="nav-row-chevron" aria-hidden="true">›</span>
-          </button>
-        </section>
-      {/if}
+      <section class="settings-group nav-group">
+        <button type="button" class="nav-row-btn" onclick={() => plus.request()}>
+          <span class="nav-tile-title"><PlusIcon size={18} /> LaterFeed Plus</span>
+          <span class="nav-row-chevron" aria-hidden="true">›</span>
+        </button>
+      </section>
 
       <!-- Help & FAQ -->
       <section class="settings-group nav-group">

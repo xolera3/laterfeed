@@ -7,7 +7,8 @@ async function start() {
   const target = document.getElementById('app');
   if (!target) throw new Error('[WL] Options mount target #app not found');
   await initializeOptionsLayout();
-  mount(App, { target });
+  const surface = document.documentElement.classList.contains('is-popup') ? 'popup' : 'full';
+  mount(App, { target, props: { surface } });
 }
 
 void start().catch(error => logger.error('Failed to initialize options UI', error));

@@ -32,7 +32,7 @@ afterEach(() => {
 
 function renderPreview() {
   preview = new PlusPreviewStore();
-  return render(App, { settingsStore: preview, plusPreview: preview, surface: 'full' });
+  return render(App, { settingsStore: preview, plusFlow: preview, surface: 'full' });
 }
 
 function expectDefaultDisplayModeSelected() {

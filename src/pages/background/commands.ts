@@ -11,6 +11,7 @@ import { runSingleSync } from './syncRunner';
 import { saveAccountSettings } from './sessionCoordinator';
 import { ensureStorageAccess, StorageAccessError } from '../../shared/storageAccess';
 import { logger } from '../../shared/logger';
+import { hasVerifiedPlusAccess } from '../../shared/plusAccess';
 
 export const COMMAND_TOGGLE_MODE = 'toggle-mode';
 export const COMMAND_QUICK_SYNC = 'quick-sync';
@@ -47,6 +48,8 @@ async function getCommandSession(tab: chrome.tabs.Tab | undefined): Promise<Sess
 /** Toggles between 'full-feed' and the user's previously active display mode. */
 export async function handleToggleMode(): Promise<void> {
   await ensureStorageAccess();
+  // No notification, offer, write or reload when the shortcut has no Plus access.
+  if (!hasVerifiedPlusAccess()) return;
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true, url: DESKTOP_YOUTUBE_URL_PATTERNS });
   const session = await getCommandSession(activeTab);
   if (!session?.dataSyncId) return;

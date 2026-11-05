@@ -2,6 +2,24 @@
 
 The UI studio is the default workflow for future extension UI changes, as requested by the project owner. It runs the actual settings components with a preview store, without changing extension settings or starting YouTube syncs and payments.
 
+## Accepted baseline — 2026-11-04
+
+Continue UI work in the studio from these accepted defaults. They are the comparison baseline for future candidates. The live extension now uses the same UI with its own controller and explicit purchase/restore placeholders; the studio retains simulated scenarios.
+
+| Area | Accepted default |
+| --- | --- |
+| Plus marker | Golden outline Sparkles; no Pro/Plus badge. Full Feed uses a 14px marker with a 1px upward optical adjustment. |
+| Playlist edit | Combined: pencil with the larger golden sparkle at the upper left. With Plus access, use the ordinary pencil. |
+| Full Feed | Without access, show its marker and open the contextual Plus offer on selection; keep the current setting. |
+| Full Sync limit | Keep the setting label unmarked; group presets above 500 under LaterFeed Plus when access is required. Check custom input before saving. |
+| Navigation | LaterFeed Plus next to Help & FAQ. On the Plus page, place the back arrow in the wordmark/title row. |
+| Cancellation | Returning from an offer leaves settings unchanged. Free choices apply directly. |
+| Access ends | Across all profiles, reset Full Feed to default Top Row, custom playlist to Watch Later, and limits above 500 to 500. Preserve cache, `syncedPlaylistId` and other preferences; renewed access does not restore old paid choices. |
+
+The Full Feed toggle shortcut now does nothing without Plus access: no notification, offer, settings write or tab reload. Its normal toggle path remains behind the shared access boundary, which currently returns no verified access pending receipt integration. There is no production grant or background paywall yet.
+
+The owner performs all manual interaction and acceptance checks in the actual extension. The agent may inspect the studio and run relevant automated checks, and must distinguish those results from owner-reported extension verification.
+
 ## Run and review
 
 Run `yarn preview:ui` and open `http://127.0.0.1:4173/src/pages/options/preview/index.html`.
@@ -30,9 +48,17 @@ The accepted playlist edit marker combines a recognizable pencil and a larger go
 
 The ended-access explanation is reachable through the normal LaterFeed Plus navigation. A new feature request opens its contextual offer instead. Pending selections are bound to a profile and previous value; a profile switch or conflicting edit prevents applying them. A stale settings save after downgrade cannot restore the old access or paid choices.
 
-Production receipt verification, expiry triggers, Google sign-in, trial issuance, prices and payments are not connected. A backend or Google error does not grant temporary access. The shared policy and explicit preview outcomes do not enable a production paywall.
+Production receipt verification, expiry triggers, trial issuance, prices and payments are not connected. Live Plus UI is wired to real settings but blocks new paid selections with contextual offers and unavailable-yet service placeholders. The live service screens include opt-in development/testing Google identity integration; see [setup and browser acceptance](extension-identity.md). The ordinary Plus studio still simulates service outcomes. It never reads extension credentials, grants real access or resets existing stored settings. Full-tab links carry only the offer context, not a durable pending choice. A backend or Google error does not grant temporary access.
 
 The Full Feed marker is 14px with a 1px upward optical adjustment. The shared Plus SVG has padding around its strokes to avoid clipping the rightmost sparkle.
+
+## Identity preview
+
+In the studio toolbar, choose **Start page → LaterFeed account**, then select **Account scenario**. The page/scenario selection is preserved in the studio URL; Popup, Full page and Open standalone use that selection. Account previews hide unrelated Plus simulation controls and disable A/B comparison. Start page also includes Help & FAQ.
+
+Open `/src/pages/options/preview/identity.html?surface=popup` or `?surface=full`. It renders the real account panel with fake HTTP/browser boundaries and isolated preview localStorage, separate from installed extension storage. No Google, backend or extension API is called.
+
+`scenario=signed-in`, `no-email`, `long-email`, `cancelled`, `unavailable`, `session-unavailable` and `busy` cover account display, nullable/long email, browser cancellation, service failure, a saved account with a failed session check, and a pending browser window. The default starts signed out; Continue with Google simulates success, and Sign out simulates revocation. `scenario=resume` preserves the existing preview document to verify persistence across page loads. Scenario parameters belong only to this preview entry and are not recognized by the live identity controller.
 
 ## Development rules
 

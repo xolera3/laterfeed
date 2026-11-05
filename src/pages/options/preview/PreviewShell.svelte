@@ -16,9 +16,12 @@
   let icon = $state(params.get('icon') === 'diamond' ? 'diamond' : 'sparkles');
   let edit = $state(params.get('edit') === 'corner' ? 'corner' : params.get('edit') === 'inline' ? 'inline' : 'combined');
   let compare = $state(params.get('compare') === '1');
-  let page = $state(params.get('page') === 'plus' ? 'plus' : 'settings');
-  const appUrl = $derived(`./app.html?surface=${surface}&icon=${icon}&edit=${edit}${page === 'plus' ? '#plus' : ''}`);
-  const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${page === 'plus' ? '#plus' : ''}`);
+  let page = $state(['plus', 'about', 'identity'].includes(params.get('page') ?? '') ? (params.get('page') ?? 'settings') : 'settings');
+  let identityScenario = $state(['signed-in', 'no-email', 'long-email', 'cancelled', 'unavailable', 'session-unavailable', 'busy', 'resume'].includes(params.get('identityScenario') ?? '') ? (params.get('identityScenario') ?? 'signed-out') : 'signed-out');
+  const appUrl = $derived(page === 'identity'
+    ? `./identity.html?surface=${surface}&scenario=${identityScenario}`
+    : `./app.html?surface=${surface}&icon=${icon}&edit=${edit}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
+  const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
 
   onMount(() => {
     const refresh = (event: StorageEvent) => {
@@ -34,6 +37,7 @@
     url.searchParams.set('icon', icon);
     url.searchParams.set('edit', edit);
     url.searchParams.set('page', page);
+    url.searchParams.set('identityScenario', identityScenario);
     url.searchParams.set('compare', compare ? '1' : '0');
     try { window.history.replaceState(null, '', url); }
     catch (cause) { logger.error('Failed to preserve UI studio view in URL', cause); }
@@ -72,17 +76,28 @@
 <div class="studio">
   <header>
     <div><h1>LaterFeed <span>/ Plus UI</span></h1><p>Interactive sandbox · No real payments or YouTube changes</p></div>
-    <a href={`./app.html?surface=full&icon=${icon}&edit=${edit}${page === 'plus' ? '#plus' : ''}`} target="_blank" rel="noopener noreferrer">Open standalone ↗</a>
+    <a href={appUrl.replace(`surface=${surface}`, 'surface=full')} target="_blank" rel="noopener noreferrer">Open standalone ↗</a>
   </header>
   <div class="toolbar">
     <div class="surfaces" aria-label="Preview size">
       <button type="button" class:active={surface === 'popup'} aria-pressed={surface === 'popup'} onclick={() => surface = 'popup'}>Popup · 90%</button>
       <button type="button" class:active={surface === 'full'} aria-pressed={surface === 'full'} onclick={() => surface = 'full'}>Full page</button>
     </div>
-    <button type="button" class:active={compare} aria-pressed={compare} onclick={() => compare = !compare}>Compare A/B</button>
+    <button type="button" class:active={compare} aria-pressed={compare} disabled={page === 'identity'} onclick={() => compare = !compare}>Compare A/B</button>
     <label>Start page
-      <select bind:value={page}><option value="settings">Settings</option><option value="plus">LaterFeed Plus</option></select>
+      <select bind:value={page}><option value="settings">Settings</option><option value="plus">LaterFeed Plus</option><option value="about">Help & FAQ</option><option value="identity">LaterFeed account</option></select>
     </label>
+    {#if page === 'identity'}
+      <label>Account scenario
+        <select bind:value={identityScenario}>
+          <option value="signed-out">Signed out</option><option value="signed-in">Signed in</option>
+          <option value="no-email">Email unavailable</option><option value="long-email">Long email</option>
+          <option value="cancelled">Cancel sign-in</option><option value="unavailable">Service unavailable</option>
+          <option value="session-unavailable">Saved account · Check unavailable</option>
+          <option value="busy">Pending sign-in</option><option value="resume">Resume saved session</option>
+        </select>
+      </label>
+    {:else}
     <label>Plus icon
       <select bind:value={icon}>
         <option value="sparkles">✨ Sparkles</option><option value="diamond">Diamond</option>
@@ -108,7 +123,9 @@
     </label>
     <button type="button" disabled={snapshot.access === 'free'} onclick={() => saveState(downgradePreviewState(readPreviewState()))}>End access</button>
     <button type="button" onclick={() => resetScenario('free')}>Reset to Free</button>
+    {/if}
   </div>
+  {#if page !== 'identity'}
   <div class="simulation-controls" role="group" aria-label="Simulate service outcome">
     <span>Service simulation</span>
     <button type="button" onclick={() => simulateOutcome('purchased')}>Confirm purchase / restore</button>
@@ -116,18 +133,21 @@
     <button type="button" onclick={() => simulateOutcome('not-found')}>No purchase found</button>
     <p>Simulated cache for Personal: {snapshot.syncMeta.cachedVideoCount} videos · Source: {snapshot.syncMeta.syncedPlaylistId}. No YouTube sync is performed.</p>
   </div>
+  {:else}
+    <p class="comparison-note">Simulated identity only. For cancellation, pending and service failure, select the scenario then press Continue with Google.</p>
+  {/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if compare}<p class="comparison-note">Both previews share the scenario. Navigation and scrolling are independent.</p>{/if}
+  {#if compare && page !== 'identity'}<p class="comparison-note">Both previews share the scenario. Navigation and scrolling are independent.</p>{/if}
   <main class="preview-board">
-    {#if compare}
+    {#if compare && page !== 'identity'}
       <figure class="preview-panel" class:popup={surface === 'popup'} class:full={surface === 'full'}>
         <figcaption>A · Accepted <span>Sparkles · Combined</span></figcaption>
         {#key `${surface}-${page}-${revision}`}<iframe title="Accepted LaterFeed preview" src={baselineUrl}></iframe>{/key}
       </figure>
     {/if}
-    {#key `${surface}-${icon}-${edit}-${page}-${revision}`}
+    {#key `${surface}-${icon}-${edit}-${page}-${identityScenario}-${revision}`}
       <figure class="preview-panel" class:popup={surface === 'popup'} class:full={surface === 'full'}>
-        {#if compare}<figcaption>B · Candidate <span>{icon} · {edit}</span></figcaption>{/if}
+        {#if compare && page !== 'identity'}<figcaption>B · Candidate <span>{icon} · {edit}</span></figcaption>{/if}
         <iframe title="LaterFeed extension preview" src={appUrl}></iframe>
       </figure>
     {/key}

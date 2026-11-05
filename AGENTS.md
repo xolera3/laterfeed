@@ -19,6 +19,13 @@
 - Execute routine, reversible implementation choices autonomously. Present alternatives before consequential architectural decisions with meaningful trade-offs; touching several files alone does not require a proposal.
 - Prefer the smallest coherent change. Extract an abstraction when it clarifies a shared responsibility, not merely because two snippets look alike. File/function length and nesting are review signals, not quotas.
 
+## Decision authority and proportionality
+
+- Current owner requirements and agreed product/security boundaries govern decisions. Server contracts, plans, ADRs, comments and tests are evidence and coordination references, not independent proof that a design or safeguard is necessary. Reassess them when requirements change; identify and update affected contracts without silently breaking interoperability.
+- Before adding a security mechanism, name the protected asset, the actor's actual capabilities, the entry path and the consequence within this product's scope. Distinguish a demonstrated issue from an additional precaution. A hypothetical compromise or an author's earlier specification alone does not justify extra persistence, lifecycle machinery or a new trust boundary.
+- LaterFeed is an open-source client: modified-client resistance, DRM, installation binding and protection from the local device owner are outside the agreed scope. Keep server authorization, signed-receipt verification and safe auth/IPC boundaries; do not expand client protection beyond those decisions without a concrete need and an explicit trade-off.
+- Start with the simplest sufficient platform facility and existing project tools. Compare small libraries before implementing low-level infrastructure, but first question whether the infrastructure itself is needed. Persist only data consumed after restart; do not add recovery state without a working recovery path. Reviews must assess these choices rather than merely confirm compliance with the existing plan.
+
 ## Architectural invariants
 
 These requirements protect extension behavior. A necessary exception must have a `// RULE EXCEPTION: <reason>` comment at the deviation site.
