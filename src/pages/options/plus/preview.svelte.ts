@@ -6,6 +6,12 @@ import {
   type PlusPreviewState,
 } from './previewState';
 import type { PendingPlusChange, PlusFlow } from './flow';
+import type { PlusOfferState } from './offer';
+
+const PREVIEW_OFFER = {
+  group: 'studio', plan: 'plus', billingType: 'one_time', amountMinor: 1000,
+  currency: 'USD', trialDurationDays: 7,
+} satisfies Extract<PlusOfferState, { status: 'ready' }>['offer'];
 
 /** A UI-only service stub. It never reads or writes chrome.storage. */
 export class PlusPreviewStore extends SettingsStore implements PlusFlow {
@@ -15,6 +21,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   feature = $state<PlusPreviewState['feature']>(null);
   phase = $state<PlusPreviewState['phase']>('offer');
   error = $state('');
+  offerState = $state<PlusOfferState>({ status: 'ready', offer: PREVIEW_OFFER });
   onRequest = () => { window.location.hash = 'plus'; };
   private stopPreviewListener: (() => void) | undefined;
 
@@ -23,12 +30,20 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.activeAccountId = PREVIEW_ACCOUNTS[0].id;
     this.loaded = true;
     this.refresh();
+    const offer = new SvelteURLSearchParams(window.location.search).get('offer');
+    if (offer === 'loading') this.offerState = { status: 'loading' };
+    if (offer === 'unavailable') this.offerState = { status: 'unavailable', reason: 'unavailable' };
   }
 
   get hasAccess(): boolean { return this.access !== 'free'; }
   get canUseFullFeed(): boolean { return this.hasAccess; }
+  get canUseHorizontalTopRow(): boolean { return this.hasAccess; }
   get canUsePlaylist(): boolean { return this.hasAccess; }
   get canUseLargeSync(): boolean { return this.hasAccess; }
+
+  async loadOffer(): Promise<void> {
+    this.offerState = { status: 'ready', offer: PREVIEW_OFFER };
+  }
 
   refresh(): void {
     const state = readPreviewState();
@@ -117,6 +132,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
       return false;
     }
     if (change?.key === 'displayMode') this.settings.displayMode = change.value;
+    if (change?.key === 'horizontalTopRow') this.settings.horizontalTopRow = change.value;
     if (change?.key === 'playlistId') this.settings.playlistId = change.value;
     if (change?.key === 'maxVideos') this.settings.maxVideos = change.value;
     this.pending = null;
@@ -141,6 +157,8 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     }
     const edit = params.get('edit');
     if (edit === 'corner' || edit === 'inline') url.searchParams.set('edit', edit);
+    const offer = params.get('offer');
+    if (offer === 'loading' || offer === 'unavailable') url.searchParams.set('offer', offer);
     url.hash = 'plus';
     const opened = window.open(url.href, 'laterfeed-plus-preview');
     if (!opened) this.error = 'The new view was blocked. Allow pop-ups and try again.';

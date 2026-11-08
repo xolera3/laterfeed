@@ -14,6 +14,11 @@ const openOptionsPage = vi.fn();
 beforeEach(() => {
   history.replaceState(null, '', '/src/pages/options/index.html');
   localStorage.clear();
+  vi.stubGlobal('__LATERFEED_API_ORIGIN__', 'https://api.example.test');
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
+    group: 'test', plan: 'plus', billingType: 'one_time', amountMinor: 1250,
+    currency: 'USD', trialDurationDays: 14,
+  })));
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.spyOn(document.body, 'scrollTo').mockImplementation(() => {});
   vi.stubGlobal('chrome', {
@@ -48,6 +53,26 @@ afterEach(() => {
 });
 
 describe('Plus in the extension settings', () => {
+  it('offers Plus before enabling Scrollable Top Row and leaves the preference unchanged', async () => {
+    render(App, { settingsStore: settings });
+    await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
+    expect(await screen.findByRole('heading', { name: 'Scroll through your saved videos.' })).toBeVisible();
+    expect(settings.settings.horizontalTopRow).toBe(false);
+    expect(sendMessage).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ })).not.toBeChecked());
+  });
+
+  it('allows disabling a previously saved Scrollable Top Row without Plus', async () => {
+    settings.settings.horizontalTopRow = true;
+    render(App, { settingsStore: settings });
+    await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'SAVE_ACCOUNT_SETTINGS', settings: expect.objectContaining({ horizontalTopRow: false }),
+    })));
+    expect(location.hash).not.toBe('#plus');
+  });
+
   it('allows returning a saved custom playlist to Watch Later without Plus', async () => {
     settings.settings.playlistId = 'PL_saved';
     settings.syncMeta = { cachedVideoCount: 42, syncedPlaylistId: 'PL_saved' };
@@ -123,16 +148,18 @@ describe('Plus in the extension settings', () => {
 
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
     expect(await screen.findByRole('heading', { name: 'Only the videos you saved.' })).toBeVisible();
-    expect(screen.queryByText(/Purchase and restoration are simulated/)).not.toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Get LaterFeed Plus' }));
+    expect(screen.queryByText(/Preview · Example offer/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Enable for this account' })).not.toBeInTheDocument();
+    await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     expect(await screen.findByRole('heading', { name: 'Purchases aren’t available yet' })).toBeVisible();
-    expect(screen.queryByText(/studio’s service controls/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Simulate the result in the studio/)).not.toBeInTheDocument();
     expect(createTab).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Already purchased? Restore access' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore purchase' }));
     expect(await screen.findByRole('heading', { name: 'Restoration isn’t available yet' })).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     await waitFor(() => expect(document.querySelector('input[name="displayMode"][value="first-row"]')).toBeChecked());
+    expect(screen.getByRole('checkbox', { name: 'Enable for this account' })).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: 'Edit playlist' }));
     expect(await screen.findByRole('heading', { name: 'Give any playlist a home.' })).toBeVisible();

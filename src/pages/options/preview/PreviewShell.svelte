@@ -16,12 +16,14 @@
   let icon = $state(params.get('icon') === 'diamond' ? 'diamond' : 'sparkles');
   let edit = $state(params.get('edit') === 'corner' ? 'corner' : params.get('edit') === 'inline' ? 'inline' : 'combined');
   let compare = $state(params.get('compare') === '1');
+  let offerScenario = $state(['loading', 'unavailable'].includes(params.get('offer') ?? '') ? params.get('offer') ?? 'ready' : 'ready');
+  const offerQuery = $derived(offerScenario === 'ready' ? '' : `&offer=${offerScenario}`);
   let page = $state(['plus', 'about', 'identity'].includes(params.get('page') ?? '') ? (params.get('page') ?? 'settings') : 'settings');
   let identityScenario = $state(['signed-in', 'no-email', 'long-email', 'cancelled', 'unavailable', 'session-unavailable', 'busy', 'resume'].includes(params.get('identityScenario') ?? '') ? (params.get('identityScenario') ?? 'signed-out') : 'signed-out');
   const appUrl = $derived(page === 'identity'
     ? `./identity.html?surface=${surface}&scenario=${identityScenario}`
-    : `./app.html?surface=${surface}&icon=${icon}&edit=${edit}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
-  const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
+    : `./app.html?surface=${surface}&icon=${icon}&edit=${edit}${offerQuery}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
+  const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${offerQuery}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
 
   onMount(() => {
     const refresh = (event: StorageEvent) => {
@@ -39,6 +41,7 @@
     url.searchParams.set('page', page);
     url.searchParams.set('identityScenario', identityScenario);
     url.searchParams.set('compare', compare ? '1' : '0');
+    url.searchParams.set('offer', offerScenario);
     try { window.history.replaceState(null, '', url); }
     catch (cause) { logger.error('Failed to preserve UI studio view in URL', cause); }
   });
@@ -116,6 +119,13 @@
         <option value="trial">Trial with Plus settings</option><option value="ended">Trial ended → Free</option>
       </select>
     </label>
+    <label>Public offer
+      <select bind:value={offerScenario}>
+        <option value="ready">Available · example price</option>
+        <option value="loading">Loading</option>
+        <option value="unavailable">Unavailable · retry</option>
+      </select>
+    </label>
     <label>YouTube profile
       <select value={snapshot.selectedAccountId} onchange={(event) => selectProfile(event.currentTarget.value)}>
         {#each PREVIEW_ACCOUNTS as account (account.id)}<option value={account.id}>{account.name}</option>{/each}
@@ -142,10 +152,10 @@
     {#if compare && page !== 'identity'}
       <figure class="preview-panel" class:popup={surface === 'popup'} class:full={surface === 'full'}>
         <figcaption>A · Accepted <span>Sparkles · Combined</span></figcaption>
-        {#key `${surface}-${page}-${revision}`}<iframe title="Accepted LaterFeed preview" src={baselineUrl}></iframe>{/key}
+        {#key `${surface}-${page}-${offerScenario}-${revision}`}<iframe title="Accepted LaterFeed preview" src={baselineUrl}></iframe>{/key}
       </figure>
     {/if}
-    {#key `${surface}-${icon}-${edit}-${page}-${identityScenario}-${revision}`}
+    {#key `${surface}-${icon}-${edit}-${page}-${identityScenario}-${offerScenario}-${revision}`}
       <figure class="preview-panel" class:popup={surface === 'popup'} class:full={surface === 'full'}>
         {#if compare && page !== 'identity'}<figcaption>B · Candidate <span>{icon} · {edit}</span></figcaption>{/if}
         <iframe title="LaterFeed extension preview" src={appUrl}></iframe>

@@ -18,6 +18,7 @@ export function resetPaidAccountSettings(state: AccountSettings): AccountSetting
           ? DEFAULT_SETTINGS.displayMode
           : settings.displayMode,
         playlistId: DEFAULT_SETTINGS.playlistId,
+        horizontalTopRow: DEFAULT_SETTINGS.horizontalTopRow,
         maxVideos: settings.maxVideos > FREE_SYNC_LIMIT
           ? DEFAULT_SETTINGS.maxVideos
           : settings.maxVideos,

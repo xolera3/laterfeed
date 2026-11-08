@@ -76,7 +76,7 @@ Replace reactive DOM recovery with a **proactive deferral gate** on `onYtPageDat
 
 ### Context
 
-Native horizontal-list/shelf experiments did not provide the required normal card geometry, first-row placement, wheel/trackpad behavior and bounded rendering together. The user accepted the custom-container prototype and requested its integration into `main`. The extension already depends on internal YouTube contracts; the requirement is evidence-backed coupling with controlled degradation.
+Native horizontal-list/shelf experiments did not provide normal card geometry, first-row placement, wheel/trackpad behavior and bounded rendering together. The selected design uses an extension-owned container with evidence-backed YouTube card contracts and controlled degradation.
 
 ### Decision
 
@@ -95,7 +95,7 @@ The mode provides normal native cards with our own horizontal interaction and a 
 ## [0005] Synchronous Named Kevlar Capture and Per-Feed Replay State
 
 **Date:** 2026-10-23
-**Status:** Accepted and implemented; earlier Chrome Full Feed capture/append/SPA validation recorded, final production browser regression outstanding
+**Status:** Accepted and implemented; verify live YouTube behavior for release scenarios
 
 ### Context
 
@@ -111,9 +111,9 @@ Keep ytInitialData as advisory bootstrap only. Missing bridge data at synchronou
 
 ### Consequences
 
-The accepted boundary is the named Kevlar contract. Native consumers/renderers remain owned by YouTube, with the explicit independent horizontal-card mounting exception in ADR 0004. No usable Wiz replacement for page/continuation ingress has been established; generic Wiz renderer-dispatch helpers do not establish an equivalent operation. Future alternatives exposed only through minified entrypoints are ineligible under the user's integration policy.
+The accepted boundary is the named Kevlar contract. Native consumers/renderers remain owned by YouTube, with the explicit independent horizontal-card mounting exception in ADR 0004. The inspected capture did not establish an equivalent Wiz page/continuation ingress. Alternatives exposed only through minified entrypoints are outside the integration contract.
 
-Cold-load injection is best-effort if the bridge is late. Synthetic command reference preservation and native event ordering require browser validation; mocked tests do not establish native compatibility. See [diagnostic evidence and proposal](youtube/home-feed-lifecycle-2026-10-23.md).
+Cold-load injection is best-effort if the bridge is late. Synthetic command reference preservation and native event ordering require browser validation; mocked tests do not establish native compatibility. See the [archived research summary](youtube/archive/home-feed-lifecycle-2026-10-23.md).
 
 ---
 
@@ -122,7 +122,7 @@ Cold-load injection is best-effort if the bridge is late. Synthetic command refe
 **Date:** 2026-10-26
 **Status:** Implemented; live YouTube account/delegation browser validation outstanding
 
-Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. YouTube's captured client uses the full datasync value to partition persistent local data; the same ordinary profile retains its value across captures 48 days apart. See [identity evidence and limits](youtube/account-identity-2026-10-26.md).
+Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. Captured YouTube behavior used the full datasync value to partition local profile data; this observation is not a public stability guarantee. See the [archived identity research](youtube/archive/account-identity-2026-10-26.md).
 
 Store each profile's preferences independently by full identity; new profiles use standard enabled defaults. Keep one video cache and one active scheduling projection in this iteration. Switching profiles clears that cache, while reindexing the same authenticated profile preserves it. This gives independent enablement/configuration without adding multi-cache retention or background sync for inactive profiles.
 
@@ -135,7 +135,7 @@ The full delegated value includes both delegated profile and authorizing user. S
 ## [0007] Background-Owned Versioned Storage Migrations
 
 **Date:** 2026-10-26
-**Status:** Implemented; production migration registry is empty; real browser update validation outstanding
+**Status:** Implemented; production migration registry is empty; browser upgrade validation is release work
 
 ### Context
 
@@ -167,7 +167,7 @@ Tests cover initialization, readiness and the generic journal engine with test-o
 
 ### Decision
 
-When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. The extension is unpublished, so there is no legacy/grandfathered grant or migration. Do not archive the former paid settings or restore them automatically when access returns.
+When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, Scrollable Top Row to off, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. The extension is unpublished, so there is no legacy/grandfathered grant or migration. Do not archive the former paid settings or restore them automatically when access returns. Scrollable Top Row joined the paid feature set by owner decision on 2026-11-08; its existing boolean storage shape is unchanged.
 
 Change the selected playlist immediately but preserve the cache's real `syncedPlaylistId` until Full Sync commits new data. Reuse the existing serialized settings coordinator and active-sync cancellation when wiring the future background transition. The common Quick Sync guard already rejects a source mismatch for every trigger; Full Sync does not merge another playlist's cache. Keep the current Full Sync schedule/manual action and the existing feed-settings-on-reload behavior. A service error does not itself create access or imply a refund.
 

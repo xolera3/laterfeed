@@ -1,0 +1,99 @@
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PlusPage from './PlusPage.svelte';
+import { PlusStore } from './plus.svelte';
+import { PlusPreviewStore } from './preview.svelte';
+import { SettingsStore } from '../stores/settings.svelte';
+
+const offer = {
+  group: 'test', plan: 'plus', billingType: 'one_time', amountMinor: 1234,
+  currency: 'USD', trialDurationDays: 14,
+};
+const request = vi.fn<typeof fetch>();
+let settings: SettingsStore;
+
+beforeEach(() => {
+  history.replaceState(null, '', '/src/pages/options/index.html');
+  localStorage.clear();
+  vi.stubGlobal('__LATERFEED_API_ORIGIN__', 'https://api.example.test');
+  vi.stubGlobal('fetch', request);
+  request.mockReset().mockImplementation(async () => Response.json(offer));
+  settings = new SettingsStore();
+  settings.selectedAccountId = 'profile';
+});
+
+afterEach(() => {
+  cleanup();
+  settings.destroy();
+  vi.unstubAllGlobals();
+});
+
+describe('Plus offer in the real component', () => {
+  it.each(['popup', 'full'] as const)('shows server price and trial terms before sign-in in %s', async surface => {
+    const flow = new PlusStore(settings);
+    render(PlusPage, { flow, surface, onBack: vi.fn() });
+    expect(await screen.findByText('$12.34 USD')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Try Plus free for 14 days' })).toBeVisible();
+    expect(screen.getByText('Available once per account. No card, no auto-charge.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Buy Plus $12.34 USD' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Restore purchase' })).toBeVisible();
+    expect(screen.getByText('One-time purchase · All future features included')).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Included with Plus' })).toHaveTextContent('Scrollable Top Row');
+    const details = screen.getByText('Trial & purchase details');
+    expect(screen.getByText(/Google sign-in automatically starts/)).not.toBeVisible();
+    await fireEvent.click(details);
+    expect(screen.getByText(/Google sign-in automatically starts/)).toBeVisible();
+    expect(screen.getByText(/Google sign-in automatically starts/)).toHaveTextContent('Free needs no account.');
+    expect(flow.hasAccess).toBe(false);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('coalesces loading and keeps settings unchanged through failure, retry and cancellation', async () => {
+    let resolve: (value: Response) => void = () => { throw new Error('Request has not started'); };
+    request.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
+    const before = { ...settings.settings };
+    const flow = new PlusStore(settings);
+    flow.request({ key: 'maxVideos', previous: 500, value: 1000 });
+    const onBack = vi.fn();
+    render(PlusPage, { flow, surface: 'full', onBack });
+    expect(screen.getByRole('status')).toHaveTextContent('Loading current price');
+    expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
+    const overlapping = flow.loadOffer();
+    expect(request).toHaveBeenCalledOnce();
+    await act(async () => { resolve(new Response(null, { status: 503 })); await overlapping; });
+    expect(screen.getByRole('alert')).toHaveTextContent('couldn’t load the current price');
+    expect(screen.queryByText(/USD/)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
+    expect(await screen.findByText('$12.34 USD')).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(settings.settings).toEqual(before);
+    expect(flow.pending?.change.value).toBe(1000);
+    expect(flow.continueSelection()).toBe(false);
+  });
+
+  it('shows an unconfigured build honestly without a futile retry', async () => {
+    vi.stubGlobal('__LATERFEED_API_ORIGIN__', null);
+    render(PlusPage, { flow: new PlusStore(settings), surface: 'full', onBack: vi.fn() });
+    expect(await screen.findByRole('alert')).toHaveTextContent('isn’t available in this build');
+    expect(screen.queryByRole('button', { name: 'Retry loading offer' })).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('keeps studio offer failure isolated from the service and retries with explicit example terms', async () => {
+    history.replaceState(null, '', '?offer=unavailable');
+    const flow = new PlusPreviewStore();
+    render(PlusPage, { flow, surface: 'popup', onBack: vi.fn() });
+    expect(screen.getByRole('alert')).toBeVisible();
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
+    expect(await screen.findByText('$10.00 USD')).toBeVisible();
+    expect(screen.getByText('Preview · Example offer · No real payments')).toBeVisible();
+    expect(request).not.toHaveBeenCalled();
+    expect(flow.hasAccess).toBe(false);
+    flow.destroy();
+  });
+});

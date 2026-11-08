@@ -1,31 +1,24 @@
-# Technical Debt & Deferred Refactoring
+# Deferred Technical Work
 
-This document tracks deferred refactoring tasks, architectural improvements, and temporary code workarounds.
+Only unresolved work with a current code location belongs here. Move completed items into the relevant contract or remove them. Recheck each item against the current implementation before starting work.
 
-> [!IMPORTANT]
-> Use the verified YouTube contracts documented in the architecture and support contract. Do not add speculative compatibility paths without an explicit request and source evidence.
+## DEBT-0002: LockupView playlist-entry identity
 
----
+- **Location:** `src/pages/background/videoMapper.ts` (`mapLockupView`)
+- **Status:** Deferred; no verified extraction path documented.
 
-## [DEBT-0004] Inline Ad Preview Overlap in Custom Horizontal Row
+`mapPlaylistVideo` preserves `set_video_id`; `mapLockupView` currently does not populate `CachedVideo.setVideoId`. Assess whether the supported playlist response exposes a stable entry ID at an explicit verified path and whether reconciliation requires it. Do not recursively search or add speculative alternatives.
 
-- **Date:** 2026-10-21
+## DEBT-0004: Inline preview overlap
+
 - **Location:** `src/pages/content/HorizontalRowView.ts`
-- **Priority:** High
-- **Status:** Deferred at the user's request; preferred direction is native preview dismissal on row layout change.
+- **Status:** Deferred pending browser reproduction and a verified correction contract.
 
-The user observed an autoplay ad overlay over the saved row, with its actual ad thumbnail below. Source analysis supports cached preview coordinates becoming stale after row insertion; the exact race has not been independently reproduced. The native no-payload `yt-terminate-video-preview-action` clears the pending preview and its state. Dismissing it can stop the current ad autoplay while leaving the ad card intact; automatic resumption is not established. No dismissal code has been added. Preserve native feed behavior and verify the action in the browser before implementing. Evidence, source references and the preserved local screenshot are in [the prototype research record](youtube/custom-scroll-prototype.md#deferred-inline-ad-preview-overlap).
+The inline preview can retain stale coordinates after row insertion and overlap a saved thumbnail. The cause has not been reproduced consistently. A native preview-termination action may stop the current autoplay; automatic resumption is not established. Keep this limitation documented in [the horizontal-row contract](youtube/horizontal-top-row.md). Do not add a player action or layout workaround without current browser evidence.
 
----
+## DEBT-0005: Duplicate items from native recommendations
 
-## [DEBT-0002] Deep LockupView Menu Extractor in videoMapper.ts
+- **Location:** `src/adapters/youtube/feedInjector.ts`
+- **Status:** Deferred; behavior and ordering policy are not specified.
 
-- **Date:** 2026-08-12
-- **Location:** `src/pages/background/videoMapper.ts`
-- **Priority:** Low
-
-### Current State
-In modern YouTube `LockupView` nodes, `setVideoId` is nested deep inside `metadata.menuButton.buttonViewModel.onTap.innertubeCommand.showSheetCommand`.
-
-### Target Architecture
-Create a dedicated zero-copy extractor helper in `videoMapper.ts` to safely parse `setVideoId` from `LockupView` nodes across different InnerTube API revisions.
+Native recommendations may contain videos that also appear in the injected Watch Later items in modes that retain native recommendations. Any future deduplication must define ordering and continuation behavior before implementation.

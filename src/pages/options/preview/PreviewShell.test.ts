@@ -20,6 +20,17 @@ afterEach(() => {
 });
 
 describe('UI studio comparisons', () => {
+  it.each(['loading', 'unavailable'])('preserves the %s offer scenario in review and standalone URLs without changing preview data', async offer => {
+    const state = readPreviewState();
+    window.history.replaceState(null, '', `?page=plus&offer=${offer}`);
+    render(PreviewShell);
+    expect(screen.getByRole('combobox', { name: 'Public offer' })).toHaveValue(offer);
+    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', `./app.html?surface=popup&icon=sparkles&edit=combined&offer=${offer}#plus`);
+    expect(screen.getByRole('link', { name: 'Open standalone ↗' })).toHaveAttribute('href', `./app.html?surface=full&icon=sparkles&edit=combined&offer=${offer}#plus`);
+    await waitFor(() => expect(new URLSearchParams(location.search).get('offer')).toBe(offer));
+    expect(readPreviewState()).toEqual(state);
+  });
+
   it('restores a linked comparison without resetting the saved preview scenario', async () => {
     const state = createPreviewState('purchased');
     writePreviewState(state);

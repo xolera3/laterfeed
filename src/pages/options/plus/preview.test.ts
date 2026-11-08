@@ -54,6 +54,7 @@ describe('Plus UI preview account and access transitions', () => {
     freeSettings.displayMode = 'mixed';
     freeSettings.playlistId = DEFAULT_SETTINGS.playlistId;
     freeSettings.maxVideos = 300;
+    freeSettings.horizontalTopRow = false;
     const result = downgradePreviewState(state);
 
     expect(result.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings).toEqual(freeSettings);

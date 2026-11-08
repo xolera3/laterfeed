@@ -20,7 +20,7 @@ export function extractSessionInfoFromYtcfg(
   try {
     const rawIndex = ytcfg.get('SESSION_INDEX');
     const rawDelegated = ytcfg.get('DELEGATED_SESSION_ID');
-    // Captured ytcfg contract: docs/youtube/account-identity-2026-10-26.md.
+    // Captured ytcfg contract: docs/decisions.md#0006-profile-settings-by-full-youtube-datasync-identity.
     const rawDataSyncId = ytcfg.get('DATASYNC_ID');
     const rawAccountName = ytcfg.get('USER_ACCOUNT_NAME');
 

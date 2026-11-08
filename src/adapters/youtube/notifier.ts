@@ -2,10 +2,9 @@
  * Kevlar Notifier — dispatches YouTube-native popup commands via ytd-app.resolveCommand.
  *
  * Operates exclusively in the MAIN world (content script).
- * Only TOAST is used by this project; other types are documented for completeness
- * but not exposed publicly to keep the API surface minimal.
+ * Only TOAST is implemented by this project; the adapter does not expose other variants.
  *
- * Reference: dev-data/research/internals/kevlar-feed-replacement.md
+ * The supported adapter contract is documented in docs/youtube/notifications.md.
  */
 
 import type { KevlarCommand } from '../../shared/types';

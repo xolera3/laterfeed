@@ -33,6 +33,7 @@ describe('resetPaidAccountSettings', () => {
             displayMode: 'mixed',
             playlistId: 'PL_old',
             maxVideos: 300,
+            horizontalTopRow: true,
             videoOrder: 'shuffle',
           },
         },
@@ -59,6 +60,7 @@ describe('resetPaidAccountSettings', () => {
             displayMode: DEFAULT_SETTINGS.displayMode,
             playlistId: DEFAULT_SETTINGS.playlistId,
             maxVideos: DEFAULT_SETTINGS.maxVideos,
+            horizontalTopRow: DEFAULT_SETTINGS.horizontalTopRow,
           },
         },
         'yt:inactive-account': {
@@ -66,13 +68,14 @@ describe('resetPaidAccountSettings', () => {
           settings: {
             ...state.profiles['yt:inactive-account'].settings,
             playlistId: DEFAULT_SETTINGS.playlistId,
+            horizontalTopRow: false,
           },
         },
         'yt:free-account': state.profiles['yt:free-account'],
       },
     });
     expect(result.profiles['yt:active-account'].settings.enabled).toBe(false);
-    expect(result.profiles['yt:active-account'].settings.horizontalTopRow).toBe(true);
+    expect(result.profiles['yt:active-account'].settings.horizontalTopRow).toBe(false);
     expect(state).toEqual(original);
     expect(result).not.toBe(state);
     expect(result.profiles).not.toBe(state.profiles);

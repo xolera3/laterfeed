@@ -21,7 +21,7 @@ It modifies YouTube's internal JSON payloads (*Kevlar*) before native rendering.
   - **Ad Blocker Integration:** Cleans out promotional slots from the injected feed items.
   - **Custom Playlists:** Option to target any custom playlist ID instead of the default `WL` (Watch Later).
 - **Multi-Account & Session Isolation:** Automatically tracks YouTube account switches and isolates caches across sessions.
-- **100% Local-First & Private:** All processing and storage (`chrome.storage.local`) stay on your machine. No telemetry, no external servers, no tracking.
+- **Local-First Feed Processing:** YouTube feed processing, settings and cache are local. Optional LaterFeed account sign-in communicates with the configured API and stores its session locally. The extension includes no analytics or advertising SDKs.
 
 ---
 
@@ -83,10 +83,13 @@ Use the Node version in `.nvmrc` and Yarn Classic. Run `yarn verify` locally whe
 
 Detailed technical documentation is available in the [`docs/`](./docs) directory:
 
-- [`docs/architecture.md`](./docs/architecture.md) — Technical architecture, 3-tier interception flow, sync engine, storage schemas.
+- [`docs/README.md`](./docs/README.md) — Documentation index and current-contract map.
+- [`docs/architecture.md`](./docs/architecture.md) — Runtime components, data flow, sync engine and storage schemas.
 - [`docs/decisions.md`](./docs/decisions.md) — Architecture Decision Records (ADRs).
-- [`docs/tech-debt.md`](./docs/tech-debt.md) — Technical debt registry and deferred refactoring items.
-- [`docs/backlog-notes.md`](./docs/backlog-notes.md) — Feature context log and scope boundary rationale.
+- [`docs/storage-migrations.md`](./docs/storage-migrations.md) — Persistent storage contract and migration workflow.
+- [`docs/extension-identity.md`](./docs/extension-identity.md) — Client-side LaterFeed account integration.
+- [`docs/youtube/horizontal-top-row.md`](./docs/youtube/horizontal-top-row.md) — Optional horizontal row contract.
+- [`docs/tech-debt.md`](./docs/tech-debt.md) — Deferred technical work.
 
 ---
 

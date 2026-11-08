@@ -4,8 +4,9 @@ import { hasVerifiedPlusAccess } from '../../../shared/plusAccess';
 import { logger } from '../../../shared/logger';
 import type { SettingsStore } from '../stores/settings.svelte';
 import { PlusFeatureSchema, PlusServicePhaseSchema, type PlusFlow, type PendingPlusChange } from './flow';
+import { loadPlusOffer, type PlusOfferState } from './offer';
 
-/** Live settings UI with explicit service placeholders; never simulates access. */
+/** Live offer with explicit activation/purchase placeholders; never simulates access. */
 export class PlusStore implements PlusFlow {
   readonly isPreview = false;
   readonly access = 'free';
@@ -13,6 +14,8 @@ export class PlusStore implements PlusFlow {
   phase = $state<PlusFlow['phase']>('offer');
   pending = $state<PlusFlow['pending']>(null);
   error = $state('');
+  offerState = $state<PlusOfferState>({ status: 'loading' });
+  private offerRequest: Promise<void> | undefined;
 
   constructor(private readonly settings: SettingsStore) {
     const params = new SvelteURLSearchParams(window.location.search);
@@ -24,8 +27,24 @@ export class PlusStore implements PlusFlow {
 
   get hasAccess(): boolean { return hasVerifiedPlusAccess(); }
   get canUseFullFeed(): boolean { return this.hasAccess; }
+  get canUseHorizontalTopRow(): boolean { return this.hasAccess; }
   get canUsePlaylist(): boolean { return this.hasAccess; }
   get canUseLargeSync(): boolean { return this.hasAccess; }
+
+  loadOffer(): Promise<void> {
+    this.offerRequest ??= this.fetchOffer();
+    return this.offerRequest;
+  }
+
+  private async fetchOffer(): Promise<void> {
+    this.offerState = { status: 'loading' };
+    try { this.offerState = await loadPlusOffer(__LATERFEED_API_ORIGIN__); }
+    catch (error) {
+      logger.error('Failed to load the LaterFeed Plus offer', error);
+      this.offerState = { status: 'unavailable', reason: 'unavailable' };
+    }
+    finally { this.offerRequest = undefined; }
+  }
 
   request(change?: PendingPlusChange, feature: PlusFlow['feature'] = change?.key ?? null): void {
     this.pending = change && this.settings.selectedAccountId

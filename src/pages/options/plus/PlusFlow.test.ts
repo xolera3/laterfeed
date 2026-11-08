@@ -42,6 +42,23 @@ function expectDefaultDisplayModeSelected() {
 }
 
 describe('Plus interactions in the real settings UI', () => {
+  it('applies a pending Scrollable Top Row choice after access returns, then clears it on downgrade', async () => {
+    renderPreview();
+    await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
+    expect(await screen.findByRole('heading', { name: 'Scroll through your saved videos.' })).toBeVisible();
+    expect(preview.settings.horizontalTopRow).toBe(false);
+    await act(() => preview.simulateAccess('trial'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue with my selection' }));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Scrollable Top Row' })).toBeChecked());
+    const downgraded = downgradePreviewState(readPreviewState());
+    writePreviewState(downgraded);
+    await act(() => window.dispatchEvent(new StorageEvent('storage', { key: PREVIEW_STORAGE_KEY })));
+    expect(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ })).not.toBeChecked();
+    for (const profile of Object.values(downgraded.accountSettings.profiles)) {
+      expect(profile.settings.horizontalTopRow).toBe(false);
+    }
+  });
+
   it('opens an offer, cancels without saving, then applies Full Feed after access is restored', async () => {
     renderPreview();
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
@@ -53,7 +70,7 @@ describe('Plus interactions in the real settings UI', () => {
     await waitFor(expectDefaultDisplayModeSelected);
 
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Get LaterFeed Plus' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     await act(() => preview.simulateAccess('purchased'));
     expect(screen.getByRole('heading', { name: 'Plus preview is active' })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Continue with my selection' }));

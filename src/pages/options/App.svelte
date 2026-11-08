@@ -149,7 +149,7 @@
 </script>
 
 <div class="settings-container">
-  <AppHeader />
+  {#if currentView !== 'plus'}<AppHeader />{/if}
 
   <main class="settings-card">
     {#if currentView === 'about'}

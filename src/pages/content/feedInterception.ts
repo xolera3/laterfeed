@@ -28,7 +28,7 @@ interface InterceptionOptions {
 
 /**
  * Named Kevlar contracts, captured before native consumers. No event cancellation,
- * replay or Polymer method replacement. Source/timing: home-feed-lifecycle-2026-10-23.md.
+ * replay or Polymer method replacement. See ADR 0005 for the ingress contract.
  */
 export function installFeedInterception(options: InterceptionOptions): () => void {
   const abort = new AbortController();

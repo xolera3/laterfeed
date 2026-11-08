@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte';
   import ArrowLeftIcon from '../icons/ArrowLeftIcon.svelte';
   import CheckIcon from '../icons/CheckIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import PlusIcon from '../icons/PlusIcon.svelte';
-  import DisplayModeDiagram from '../components/DisplayModeDiagram.svelte';
+  import googleLogo from '../icons/google-g.png';
   import type { PlusFlow } from './flow';
   import IdentityPanel from './IdentityPanel.svelte';
   import './plus.css';
@@ -15,17 +16,28 @@
   } = $props();
 
   const context = $derived(flow.feature);
+  const offer = $derived(flow.offerState.status === 'ready' ? flow.offerState.offer : null);
   const title = $derived(context === 'displayMode' ? 'Only the videos you saved.' :
+    context === 'horizontalTopRow' ? 'Scroll through your saved videos.' :
     context === 'playlistId' ? 'Give any playlist a home.' :
-    context === 'maxVideos' ? 'Bring more of your library.' : 'Your saved videos. More possibilities.');
-  const description = $derived(context === 'displayMode' ? 'Fill your homepage with saved videos, from the first row to the last.' :
-    context === 'playlistId' ? 'Choose the playlist you want to see when you open YouTube.' :
-    context === 'maxVideos' ? 'Choose a larger Full Sync limit for the videos you want to come back to.' :
-    'Choose your playlist, make room for more videos, and give them the whole feed.');
+    context === 'maxVideos' ? 'Bring more of your library.' : offer ? `Try Plus free for ${offer.trialDurationDays} days` : 'Try LaterFeed Plus');
   const inService = $derived(['checkout', 'restore'].includes(flow.phase));
   const handoff = $derived(flow.isPreview && surface === 'popup' && inService);
   const activeLabel = $derived(flow.access === 'trial' ? 'Trial preview is active' : 'Plus preview is active');
   let pageRoot: HTMLDivElement;
+
+  onMount(() => {
+    if (!flow.isPreview) void flow.loadOffer();
+  });
+
+  const price = $derived(offer ? new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: offer.currency,
+  }).format(offer.amountMinor / 100) : '');
+  const offerError = $derived(flow.offerState.status === 'unavailable'
+    ? flow.offerState.reason === 'unconfigured' ? 'The Plus offer isn’t available in this build.'
+      : flow.offerState.reason === 'rate-limited' ? 'Too many requests. Please wait before trying again.'
+        : 'We couldn’t load the current price and trial terms. Please try again.'
+    : '');
 
   $effect(() => {
     const phase = flow.phase;
@@ -42,6 +54,14 @@
     flow.startService(phase, surface);
   }
 
+  async function retryOffer() {
+    await flow.loadOffer();
+    await tick();
+    if (pageRoot?.isConnected) {
+      pageRoot.querySelector<HTMLElement>(flow.offerState.status === 'ready' ? 'h2' : '[data-offer-retry]')?.focus({ preventScroll: true });
+    }
+  }
+
   function continueSelection() {
     if (flow.continueSelection()) onBack();
   }
@@ -52,8 +72,8 @@
     <section class="settings-group plus-access" aria-labelledby="plus-ended-title">
       {@render plusHeader()}
       <h2 id="plus-ended-title" tabindex="-1">You’re using LaterFeed Free</h2>
-      <p class="plus-description">Plus settings have returned to their defaults. Your cached videos haven’t been deleted.</p>
-      <p class="plus-description">Watch Later replaces a custom playlist after Full Sync. Reload YouTube to apply the feed changes.</p>
+      <p class="plus-description">Plus settings reset. Cached videos kept.</p>
+      <p class="plus-description">Using a custom playlist? Run Full Sync for Watch Later, then reload YouTube.</p>
       <button type="button" class="btn btn-primary plus-main-action" onclick={onBack}>Back to settings</button>
       <button type="button" class="plus-text-button" onclick={() => start('restore')}>Restore Plus access</button>
     </section>
@@ -61,18 +81,17 @@
     <section class="settings-group plus-access" aria-labelledby="plus-active-title">
       {@render plusHeader()}
       <h2 id="plus-active-title" tabindex="-1">{activeLabel}</h2>
-      <p class="plus-description">All three Plus features are available in this preview.</p>
-      <div class="plus-included"><CheckIcon /><span>Full Feed · Custom playlists · Larger sync limits</span></div>
+      <div class="plus-included"><CheckIcon /><span>Full Feed · Scrollable Top Row · Custom playlists · Larger sync limits</span></div>
       <button type="button" class="btn btn-primary plus-main-action" onclick={continueSelection}>
         {flow.pending ? 'Continue with my selection' : 'Back to settings'}
       </button>
-      <p class="plus-preview-note">UI preview only. No purchase or license was created.</p>
+      <p class="plus-preview-note">Preview only · No purchase created</p>
     </section>
   {:else if handoff}
     <section class="settings-group plus-access" aria-labelledby="plus-handoff-title">
       {@render plusHeader()}
       <h2 id="plus-handoff-title" tabindex="-1">Continue in the full view</h2>
-      <p class="plus-description">Your selection is saved. You can close this popup and finish in the tab you opened.</p>
+      <p class="plus-description">Finish in the tab. Your selection is saved.</p>
       <button class="btn btn-primary plus-main-action" type="button" onclick={() => flow.openFullView(flow.phase === 'restore' ? 'restore' : 'checkout')}>
         Open full view <ExternalLinkIcon size={14} />
       </button>
@@ -83,11 +102,9 @@
       {@render plusHeader()}
       {#if flow.isPreview}
         <h2 id="plus-service-title" tabindex="-1">{flow.phase === 'restore' ? 'Restore your access' : 'One purchase. More possibilities.'}</h2>
-        <p class="plus-description">{flow.phase === 'restore' ? 'Bring your Plus access to this browser.' : 'Full Feed, custom playlists, and larger sync limits. No subscription.'}</p>
-        <p class="plus-preview-note">Google sign-in and payments aren’t connected in this preview. Use the UI studio’s service controls to simulate the result.</p>
+        <p class="plus-preview-note">Preview only · Simulate the result in the studio</p>
       {:else}
         <h2 id="plus-service-title" tabindex="-1">{flow.phase === 'restore' ? 'Restoration isn’t available yet' : 'Purchases aren’t available yet'}</h2>
-        <p class="plus-description">LaterFeed Plus is still being prepared. {flow.phase === 'restore' ? 'Restoring access will be available once it’s ready.' : 'One-time purchases will be available once it’s ready.'}</p>
         <p class="plus-description">Your settings haven’t changed.</p>
         <IdentityPanel />
       {/if}
@@ -97,31 +114,55 @@
     <section class="settings-group plus-access" aria-labelledby="plus-result-title">
       {@render plusHeader()}
       <h2 id="plus-result-title" tabindex="-1">{flow.phase === 'unavailable' ? 'We couldn’t verify your access' : 'No purchase found'}</h2>
-      <p class="plus-description">{flow.phase === 'unavailable' ? 'The service is unavailable in this simulated outcome. Try again later. This error doesn’t change your current access.' : 'This simulated check found no purchase. You can try restoring again or return to Plus.'}</p>
+      <p class="plus-description">{flow.phase === 'unavailable' ? 'Try again later. Your access hasn’t changed.' : 'Try restoring with the Google account used for your purchase.'}</p>
       <button type="button" class="btn btn-secondary plus-main-action" onclick={() => start('restore')}>Try restoring again</button>
       <button class="plus-text-button" type="button" onclick={() => flow.setPhase('offer')}>Back to Plus</button>
     </section>
   {:else}
     <section class="settings-group plus-offer" aria-labelledby="plus-offer-title">
       {@render plusHeader()}
-      <div class="plus-heading"><h2 id="plus-offer-title" tabindex="-1">{title}</h2><p class="plus-description">{description}</p></div>
-      <div class="plus-feed-preview" aria-hidden="true">
-        <DisplayModeDiagram mode="full-feed" />
-      </div>
-      <div class="plus-feature-list">
-        <div class="plus-feature" class:highlighted={context === 'displayMode'}><CheckIcon /><div><h3>Full Feed</h3><p>A homepage filled with your saved videos.</p></div></div>
-        <div class="plus-feature" class:highlighted={context === 'playlistId'}><CheckIcon /><div><h3>Your playlists</h3><p>Use a playlist beyond Watch Later.</p></div></div>
-        <div class="plus-feature" class:highlighted={context === 'maxVideos'}><CheckIcon /><div><h3>A larger library</h3><p>Set your Full Sync limit above 500 videos.</p></div></div>
-      </div>
+      <h2 id="plus-offer-title" tabindex="-1">{title}</h2>
       <div class="plus-purchase">
-        <div><p class="plus-purchase-title">One-time purchase. No subscription.</p><p class="plus-description">Support LaterFeed. Future Plus features included.</p></div>
-        <button class="btn btn-primary plus-main-action" type="button" onclick={() => start('checkout')}>Get LaterFeed Plus <ExternalLinkIcon size={14} /></button>
-        <button class="plus-text-button" type="button" onclick={() => start('restore')}>Already purchased? Restore access</button>
+        {#if offer}
+          <div class="plus-sign-in">
+            {#if context}<p class="plus-trial-lead">{offer.trialDurationDays} days free</p>{/if}
+            <p class="plus-description">Available once per account. No card, no auto-charge.</p>
+            <button class="btn btn-primary plus-google-button plus-main-action" type="button" disabled><span class="plus-google-logo"><img src={googleLogo} alt="" width="20" height="20" /></span>Continue with Google</button>
+          </div>
+        {:else if flow.offerState.status === 'loading'}
+          <p class="plus-description" role="status">Loading current price and trial terms…</p>
+        {:else if flow.offerState.status === 'unavailable'}
+          <p class="plus-error" role="alert">{offerError}</p>
+          {#if flow.offerState.reason !== 'unconfigured'}
+            <button class="btn btn-secondary plus-main-action" type="button" data-offer-retry onclick={retryOffer}>Retry loading offer</button>
+          {/if}
+        {/if}
+        <div class="plus-restore">
+          <span>Already bought Plus?</span>
+          <button class="plus-restore-button" type="button" onclick={() => start('restore')}>Restore purchase <span aria-hidden="true">→</span></button>
+        </div>
       </div>
+      <ul class="plus-features" aria-label="Included with Plus">
+        <li class:highlighted={context === 'displayMode'}><CheckIcon /><span>Full Feed</span></li>
+        <li class:highlighted={context === 'horizontalTopRow'}><CheckIcon /><span>Scrollable Top Row</span></li>
+        <li class:highlighted={context === 'playlistId'}><CheckIcon /><span>Any playlist</span></li>
+        <li class:highlighted={context === 'maxVideos'}><CheckIcon /><span>Sync over 500 videos</span></li>
+      </ul>
+      {#if offer}
+        <div class="plus-buy-section">
+          <button class="btn btn-primary plus-buy plus-main-action" type="button" onclick={() => start('checkout')}><span>Buy Plus</span><span>{price} USD</span></button>
+          <p class="plus-purchase-promise">One-time purchase · All future features included</p>
+          <details class="plus-terms">
+            <summary>Trial & purchase details</summary>
+            <p>Google sign-in automatically starts your available trial. After trial, you return to Free unless you’ve bought Plus. Free needs no account.</p>
+            <p>No subscription. Buy at any time, including during trial. Final total shown before payment confirmation.</p>
+          </details>
+        </div>
+      {/if}
       {#if flow.isPreview}
-        <p class="plus-preview-note">UI preview · Purchase and restoration are simulated.</p>
+        <p class="plus-preview-note">Preview · Example offer · No real payments</p>
       {:else}
-        <p class="plus-preview-note">Coming soon · Purchase and restoration aren’t available yet.</p>
+        <p class="plus-preview-note">Trial, purchase & restore coming soon</p>
       {/if}
     </section>
     {#if surface === 'popup'}

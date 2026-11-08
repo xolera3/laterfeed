@@ -28,6 +28,11 @@
 
   function handleHorizontalChange(e: Event) {
     if (!(e.currentTarget instanceof HTMLInputElement)) return;
+    if (e.currentTarget.checked && plus && !plus.canUseHorizontalTopRow) {
+      e.currentTarget.checked = store.settings.horizontalTopRow;
+      plus.request({ key: 'horizontalTopRow', value: true, previous: store.settings.horizontalTopRow });
+      return;
+    }
     store.updateSetting('horizontalTopRow', e.currentTarget.checked);
     void store.save();
   }
@@ -72,7 +77,7 @@
   {#if selectedMode === 'first-row' || selectedMode === 'first-row-and-mixed'}
     <div class="setting-item shuffle-option-row">
       <div class="setting-info">
-        <label for="horizontal-top-row">Scrollable Top Row</label>
+        <label for="horizontal-top-row">Scrollable Top Row{#if plus && !plus.canUseHorizontalTopRow}<PlusMarker />{/if}</label>
         <span class="description">Scroll horizontally through more saved videos in the top row.</span>
       </div>
       <div class="setting-control">

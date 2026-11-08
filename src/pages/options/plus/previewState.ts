@@ -39,6 +39,7 @@ export type PlusPreviewState = v.InferOutput<typeof PreviewStateSchema>;
 export function createPreviewState(access: PlusPreviewState['access'] = 'free'): PlusPreviewState {
   const settings = access === 'free' ? { ...DEFAULT_SETTINGS } : {
     ...DEFAULT_SETTINGS, displayMode: 'full-feed' as const,
+    horizontalTopRow: true,
     playlistId: PREVIEW_PLAYLIST_ID, maxVideos: PREVIEW_PAID_SYNC_LIMIT,
   };
   return {
