@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LaterFeedIdentity } from './identity';
 import type { IdentitySession, IdentityStore } from './identityStore';
+import { logger } from '../../shared/logger';
 
 const origin = 'https://api.example.test';
 const returnUri = 'https://extension.chromiumapp.org/';
@@ -115,10 +116,10 @@ describe('LaterFeed identity boundary', () => {
     expect(saved).toEqual({ ...replacement, plus: { activationPending: true, snapshot: null, checkout: null } });
   });
 
-  it('stays signed out when login is cancelled after logout', async () => {
+  it.each([new Error('The user did not approve access.'), { message: 'User cancelled or denied access.' }])('stays signed out when login is cancelled after logout (%#)', async cancellation => {
     saved = session();
     await service.handle('LATERFEED_SIGN_OUT');
-    launch.mockRejectedValueOnce(new Error('cancelled'));
+    launch.mockRejectedValueOnce(cancellation);
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'cancelled' });
     expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: null } });
   });
@@ -158,10 +159,13 @@ describe('LaterFeed identity boundary', () => {
     expect(saved).toBeNull();
   });
 
-  it('cleans up cancellation and allows a fresh explicit attempt', async () => {
-    launch.mockRejectedValueOnce(new Error('Browser error with sensitive URL'));
-    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'cancelled' });
+  it.each(['Authorization page could not be loaded.', 'Browser error with sensitive URL'])('reports browser failure without exposing its text and allows a fresh attempt (%s)', async message => {
+    const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    launch.mockRejectedValueOnce(new Error(message));
+    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'failed' });
+    expect(warning).toHaveBeenCalledExactlyOnceWith('LaterFeed browser authorization failed; check service auth logs, cookies and device/server time');
     expect((await service.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
+    warning.mockRestore();
   });
 
   it('releases a stalled browser flow at the server deadline and ignores its late callback', async () => {

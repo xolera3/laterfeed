@@ -40,6 +40,8 @@ On narrow windows, comparison panes remain their intended size and scroll horizo
 
 ## Current Plus composition — 2026-11-09
 
+The owner accepted this composition on 2026-11-09 for testing in the installed extension. The studio and extension share the same production components; only their state/controllers differ. This approval covers the design, not live Google/payment/browser acceptance.
+
 Plus omits the global settings header/footer. The back/wordmark row leads into one stable heading, a single-column capability list, trial/sign-in, one-time purchase and account actions. No feature-dependent title/order/highlight or Restore button remains. All future features are mentioned once beside the price. One Google sign-in handles eligible trial and existing access; account switching uses Sign out. The Google mark has no added white circular background. The active trial shows its end date (a labeled sample date in the studio); Buy Plus remains a prominent blue action, with settings navigation secondary during trial. Native disclosure contains secondary terms.
 
 Use the installed dev extension to test the actual Google identity, signed trial/access and checkout APIs with the test service. Studio controls remain isolated design scenarios and never create service sessions or purchases. Setup and API/lifecycle limitations are in [Plus integration](plus-integration.md).

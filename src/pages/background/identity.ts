@@ -127,7 +127,16 @@ export class LaterFeedIdentity {
     try {
       const callback = await Promise.race([
         this.identity.launchWebAuthFlow({ url, interactive: true })
-          .catch(() => { throw new IdentityError('cancelled'); }),
+          .catch((error: unknown) => {
+            // Fixed Chromium/Firefox cancellation messages; browser errors may be plain objects.
+            // Never log their text, which may include auth URLs.
+            const message = typeof error === 'object' && error !== null && 'message' in error ? error.message : undefined;
+            if (message === 'The user did not approve access.' || message === 'User cancelled or denied access.') {
+              throw new IdentityError('cancelled');
+            }
+            logger.warn('LaterFeed browser authorization failed; check service auth logs, cookies and device/server time');
+            throw new IdentityError('failed');
+          }),
         new Promise<never>((_, reject) => {
           deadline = setTimeout(() => reject(new IdentityError('expired')), timeoutMs);
         }),

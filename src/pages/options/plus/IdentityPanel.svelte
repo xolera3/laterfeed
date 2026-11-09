@@ -26,14 +26,14 @@
   const errors: Record<LaterFeedAuthError, string> = {
     unconfigured: 'Sign-in isn’t available in this build.',
     busy: 'A sign-in operation is already in progress.',
-    cancelled: 'Sign-in was closed or could not finish. You can try again.',
+    cancelled: 'Sign-in was cancelled. You can try again.',
     'invalid-response': 'Sign-in could not be verified. Please start again.',
     expired: 'This sign-in attempt has expired. Please start again.',
     rejected: 'The service rejected this sign-in attempt. Please start again.',
     'rate-limited': 'Too many sign-in attempts. Please wait before trying again.',
     unavailable: 'The sign-in service is unavailable. Please try again later.',
     storage: 'The LaterFeed session could not be saved or read.',
-    failed: 'The sign-in request could not finish. Please try again.',
+    failed: 'The sign-in request could not finish. Check your device’s date and time, then try again.',
   };
 
   async function run(action: LaterFeedAuthAction) {

@@ -53,6 +53,16 @@ afterEach(() => {
 });
 
 describe('Plus in the extension settings', () => {
+  it.each([false, true])('shows a technical failure with a clock hint, including with saved state (%s)', async withSavedState => {
+    sendMessage.mockResolvedValueOnce({ ok: false, error: 'failed',
+      ...(withSavedState ? { state: { configured: true, account: null, busy: false } } : {}),
+    });
+    const plus = new PlusStore();
+    await plus.initialize();
+    expect(plus.error).toContain('date and time');
+    expect(plus.error).not.toContain('cancelled');
+  });
+
   it('does not leave controls disabled after observing an operation owned by another panel', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: null, busy: true } });
     const flow = new PlusStore();

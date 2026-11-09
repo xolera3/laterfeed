@@ -64,7 +64,7 @@ describe('LaterFeed sign-in UI', () => {
     const unsubscribe = vi.fn();
     const view = render(IdentityPanel, { request, subscribe: (callback: () => void) => { refresh = callback; return unsubscribe; } });
     await fireEvent.click(await screen.findByRole('button', { name: 'Continue with Google' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in was closed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in was cancelled');
     expect(request).toHaveBeenCalledTimes(2);
     view.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();

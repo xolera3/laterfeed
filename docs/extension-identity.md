@@ -57,6 +57,12 @@ One Google sign-in handles both new and returning accounts. The background saves
 
 The optional `plus` member is a compatible extension: old sessions remain valid, missing data creates no access, display-email writes preserve new data, and stale writes cannot replace another session. Settings/cache/profile formats and the global storage version are unchanged. Signed receipts, recovery, expiry/downgrade and checkout behavior are defined in [Plus integration](plus-integration.md).
 
+## Sign-in troubleshooting
+
+The worker distinguishes explicit Chrome/Firefox cancellation from other browser authorization failures. Technical browser failures log a fixed warning without exception text, callback URLs or credentials; the UI suggests checking device date/time. A missing callback is still treated as an interrupted flow.
+
+If Google account selection closes the window without completing sign-in, inspect the service's auth logs. `CorrelationFailed` means the OIDC cookie check failed; check browser cookie handling and clock synchronization on both device and server. A clock far behind an HTTPS proxy's `Date` header can make an `Expires`-only cookie expire immediately. The service uses a matching bounded `Max-Age` for OIDC cookies, but correct time remains necessary for token/receipt validity. Do not bypass correlation or widen token clock tolerances to hide clock drift.
+
 ## Verification boundary
 
 Automated tests cover callback/state validation, cancellation, deadlines, concurrent operations, session expiry/revocation, storage failures and malformed records. They do not prove live Google authorization or browser callback behavior.

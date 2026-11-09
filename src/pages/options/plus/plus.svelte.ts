@@ -14,6 +14,7 @@ const errors = {
   'signed-out': 'Your session ended. Sign in again to continue.',
   checkout: 'The payment page could not be opened. Select Buy Plus to try again.',
 };
+const browserFailureMessage = 'The request could not finish. Check your device’s date and time, then try again.';
 
 /** Live worker-owned sign-in, access and checkout; no studio storage is consulted. */
 export class PlusStore implements PlusFlow {
@@ -93,7 +94,8 @@ export class PlusStore implements PlusFlow {
     try {
       const result: LaterFeedAuthResult = await chrome.runtime.sendMessage(withStorageVersion({ type: action }));
       if (!result.ok && !result.state) {
-        this.error = result.error === 'cancelled' ? 'Sign-in was closed. You can try again.'
+        this.error = result.error === 'cancelled' ? 'Sign-in was cancelled. You can try again.'
+          : result.error === 'failed' ? browserFailureMessage
           : result.error === 'unconfigured' ? errors.unconfigured : 'The request could not finish. Please try again.';
         return;
       }
@@ -105,7 +107,8 @@ export class PlusStore implements PlusFlow {
       this.access = state.plus?.access ?? 'free';
       this.trialEndsAt = state.plus?.trialEndsAt ?? null;
       this.error = state.plus?.error ? errors[state.plus.error] : result.ok ? '' : 'The request could not finish. Please try again.';
-      if (!result.ok && result.error === 'cancelled') this.error = 'Sign-in was closed. You can try again.';
+      if (!result.ok && result.error === 'cancelled') this.error = 'Sign-in was cancelled. You can try again.';
+      if (!result.ok && result.error === 'failed') this.error = browserFailureMessage;
       this.checkoutStatus = state.plus?.checkout ?? 'none';
       clearTimeout(this.expires);
       if (this.trialEndsAt) {
