@@ -5,7 +5,7 @@ import * as storageAccess from '../../shared/storageAccess';
 import { saveAccountSettings } from './sessionCoordinator';
 import { COMMAND_QUICK_SYNC, COMMAND_TOGGLE_MODE, handleQuickSync, handleToggleMode, initCommands } from './commands';
 import { DEFAULT_SETTINGS } from '../../shared/schemas';
-import { hasVerifiedPlusAccess } from '../../shared/plusAccess';
+import { hasVerifiedPlusAccess } from './plusAccount';
 import type { SessionInfo } from '../../shared/types';
 
 vi.mock('../../shared/storage', () => ({ loadSettings: vi.fn(), loadSessionInfo: vi.fn() }));
@@ -13,7 +13,7 @@ vi.mock('./syncRunner', () => ({ runSingleSync: vi.fn() }));
 vi.mock('./sessionCoordinator', () => ({ saveAccountSettings: vi.fn(() => Promise.resolve()) }));
 vi.mock('./backgroundLogger', () => ({ bgLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('../../shared/storageAccess', () => ({ ensureStorageAccess: vi.fn(() => Promise.resolve()) }));
-vi.mock('../../shared/plusAccess', () => ({ hasVerifiedPlusAccess: vi.fn() }));
+vi.mock('./plusAccount', () => ({ hasVerifiedPlusAccess: vi.fn() }));
 
 const session: SessionInfo = { sessionIndex: 0, dataSyncId: 'account-a||' };
 let tabSession: SessionInfo | null;
@@ -23,7 +23,7 @@ let reload: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(hasVerifiedPlusAccess).mockReturnValue(true);
+  vi.mocked(hasVerifiedPlusAccess).mockResolvedValue(true);
   tabSession = session;
   tabs = [{ id: 101, url: 'https://www.youtube.com/', active: true, index: 0, pinned: false, highlighted: true, windowId: 1, incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1 }];
   sendMessage = vi.fn((_tabId: number, message: { type: string }) => Promise.resolve(message.type === 'GET_ACCOUNT_SESSION' ? tabSession : undefined));
@@ -43,7 +43,7 @@ function toasts() {
 
 describe('account keyboard commands', () => {
   it.each(['first-row', 'full-feed'] as const)('silently ignores the toggle without Plus from %s', async displayMode => {
-    vi.mocked(hasVerifiedPlusAccess).mockReturnValue(false);
+    vi.mocked(hasVerifiedPlusAccess).mockResolvedValue(false);
     vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS, displayMode });
     await handleToggleMode();
     expect(storage.loadSettings).not.toHaveBeenCalled();

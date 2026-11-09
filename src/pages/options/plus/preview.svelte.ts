@@ -18,7 +18,11 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   readonly isPreview = true;
   access = $state<PlusPreviewState['access']>('free');
   pending = $state<PlusPreviewState['pending']>(null);
-  feature = $state<PlusPreviewState['feature']>(null);
+  account = $state<{ email: string | null } | null>(null);
+  readonly busy = false;
+  readonly configured = true;
+  get trialEndsAt(): string | null { return this.access === 'trial' ? '2026-11-16T12:00:00Z' : null; }
+  readonly checkoutStatus = 'none';
   phase = $state<PlusPreviewState['phase']>('offer');
   error = $state('');
   offerState = $state<PlusOfferState>({ status: 'ready', offer: PREVIEW_OFFER });
@@ -53,7 +57,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.syncMeta = this.selectedAccountIsActive ? state.syncMeta : { ...DEFAULT_SYNC_META };
     this.access = state.access;
     this.pending = state.pending;
-    this.feature = state.feature;
+    this.account = state.access !== 'free' ? { email: 'alex@example.com' } : null;
     this.phase = state.phase;
   }
 
@@ -67,7 +71,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings = $state.snapshot(this.settings);
     const saved = writePreviewState({
       ...state, access: this.access,
-      pending: $state.snapshot(this.pending), feature: this.feature, phase: this.phase,
+      pending: $state.snapshot(this.pending), phase: this.phase,
     });
     if (!saved) this.refresh();
     this.error = saved ? '' : 'Changes could not be saved. Please try again.';
@@ -96,10 +100,9 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     super.destroy();
   }
 
-  request(change?: PendingPlusChange, feature: PlusPreviewState['feature'] = change?.key ?? null): void {
+  request(change?: PendingPlusChange): void {
     this.pending = change && this.selectedAccountId ? { accountId: this.selectedAccountId, change } : null;
-    this.feature = feature;
-    const showEndedNotice = this.phase === 'ended' && !change && feature === null;
+    const showEndedNotice = this.phase === 'ended' && !change;
     this.phase = showEndedNotice ? 'ended' : 'offer';
     if (!this.persist()) return;
     this.onRequest();
@@ -136,17 +139,27 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     if (change?.key === 'playlistId') this.settings.playlistId = change.value;
     if (change?.key === 'maxVideos') this.settings.maxVideos = change.value;
     this.pending = null;
-    this.feature = null;
     this.phase = 'offer';
     return this.persist();
   }
 
-  startService(phase: 'checkout' | 'restore', surface: 'popup' | 'full'): void {
+  async initialize(): Promise<void> { /* The studio owns its isolated scenario. */ }
+  setupAccessListener(): () => void { return () => {}; }
+  async signIn(): Promise<void> { this.simulateAccess('trial'); }
+  async signOut(): Promise<void> {
+    const { downgradePreviewState } = await import('./previewState');
+    writePreviewState(downgradePreviewState(readPreviewState()));
+    this.refresh();
+    this.setPhase('offer');
+  }
+  async refreshAccess(): Promise<void> { this.refresh(); }
+
+  startService(phase: 'checkout', surface: 'popup' | 'full'): void {
     if (surface === 'popup') this.openFullView(phase);
     else this.setPhase(phase);
   }
 
-  openFullView(phase: 'checkout' | 'restore' | 'offer'): void {
+  openFullView(phase: 'checkout' | 'offer'): void {
     this.setPhase(phase);
     if (this.error) return;
     const url = new SvelteURL('../preview/app.html', window.location.href);

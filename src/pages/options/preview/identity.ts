@@ -16,6 +16,12 @@ async function start() {
   if (!target) throw new Error('Missing identity preview target');
   const key = 'laterfeed.identity-ui-preview.v2';
   const store: IdentityStore = {
+    updatePlusIfCurrent: async (token, plus) => {
+      const current = await store.load();
+      if (current?.accessToken !== token) return false;
+      await store.save({ ...current, plus });
+      return true;
+    },
     load: async () => {
       const raw = localStorage.getItem(key);
       return raw ? v.parse(IdentitySessionSchema, JSON.parse(raw)) : null;

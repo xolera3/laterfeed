@@ -33,19 +33,20 @@ describe('Plus offer in the real component', () => {
   it.each(['popup', 'full'] as const)('shows server price and trial terms before sign-in in %s', async surface => {
     const flow = new PlusStore(settings);
     render(PlusPage, { flow, surface, onBack: vi.fn() });
-    expect(await screen.findByText('$12.34 USD')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Try Plus free for 14 days' })).toBeVisible();
-    expect(screen.getByText('Available once per account. No card, no auto-charge.')).toBeVisible();
+    expect(await screen.findByText('USD 12.34')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
+    expect(screen.getByText('Try 14 days free')).toBeVisible();
+    expect(screen.getByText('No card. No automatic charge.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Buy Plus $12.34 USD' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Restore purchase' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Buy Plus USD\s+12.34/ })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
     expect(screen.getByText('One-time purchase · All future features included')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Included with Plus' })).toHaveTextContent('Scrollable Top Row');
     const details = screen.getByText('Trial & purchase details');
-    expect(screen.getByText(/Google sign-in automatically starts/)).not.toBeVisible();
+    expect(screen.getByText(/Sign in to start your available trial/)).toBeVisible();
     await fireEvent.click(details);
-    expect(screen.getByText(/Google sign-in automatically starts/)).toBeVisible();
-    expect(screen.getByText(/Google sign-in automatically starts/)).toHaveTextContent('Free needs no account.');
+    expect(screen.getByText(/Trial is available once per account/)).toBeVisible();
+    expect(screen.getByText(/Trial is available once per account/)).toHaveTextContent('Free needs no account.');
     expect(flow.hasAccess).toBe(false);
     expect(request).toHaveBeenCalledOnce();
   });
@@ -66,7 +67,7 @@ describe('Plus offer in the real component', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('couldn’t load the current price');
     expect(screen.queryByText(/USD/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
-    expect(await screen.findByText('$12.34 USD')).toBeVisible();
+    expect(await screen.findByText('USD 12.34')).toBeVisible();
     await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     expect(onBack).toHaveBeenCalledOnce();
@@ -90,8 +91,8 @@ describe('Plus offer in the real component', () => {
     render(PlusPage, { flow, surface: 'popup', onBack: vi.fn() });
     expect(screen.getByRole('alert')).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
-    expect(await screen.findByText('$10.00 USD')).toBeVisible();
-    expect(screen.getByText('Preview · Example offer · No real payments')).toBeVisible();
+    expect(await screen.findByText('USD 10.00')).toBeVisible();
+    expect(screen.getByText('Design preview · Example offer · No real payments')).toBeVisible();
     expect(request).not.toHaveBeenCalled();
     expect(flow.hasAccess).toBe(false);
     flow.destroy();

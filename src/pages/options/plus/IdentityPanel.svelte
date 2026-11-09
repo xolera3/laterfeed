@@ -78,7 +78,7 @@
   {#if auth.account}
     <p class="plus-description">{error ? 'Saved LaterFeed account' : 'Signed in to LaterFeed'}</p>
     <p class="plus-account-id">{auth.account.email ?? 'Google account — email unavailable'}</p>
-    <p class="plus-description">This account is separate from your YouTube profile. Sign-in alone doesn’t activate Plus.</p>
+    <p class="plus-description">This account is separate from your YouTube profile.</p>
     <button class="plus-text-button" type="button" disabled={loading || auth.busy} onclick={() => run('LATERFEED_SIGN_OUT')}>Sign out</button>
   {:else if auth.configured}
     <p class="plus-description">Use Google to sign in to your LaterFeed account. Your YouTube profile stays separate.</p>

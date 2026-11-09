@@ -1,9 +1,16 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { SettingsStore } from './stores/settings.svelte';
+import { PlusStore } from './plus/plus.svelte';
+
+beforeEach(() => {
+  // Account discovery/storage recovery tests do not exercise the separate worker account API.
+  vi.spyOn(PlusStore.prototype, 'initialize').mockResolvedValue();
+  vi.spyOn(PlusStore.prototype, 'setupAccessListener').mockReturnValue(() => {});
+});
 
 afterEach(() => { cleanup(); history.replaceState(null, '', window.location.pathname); vi.restoreAllMocks(); });
 

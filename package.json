@@ -46,6 +46,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "jose": "6.2.16",
     "svelte": "^5",
     "valibot": "^1.4.2",
     "youtubei.js": "18.3.0"

@@ -61,7 +61,7 @@
     if (!store.canEdit) return;
     // A saved custom source must remain editable so Free users can return to WL.
     if (needsPlaylistAccess && plus) {
-      plus.request(undefined, 'playlistId');
+      plus.request();
       return;
     }
     draftPlaylistId = localPlaylistId;

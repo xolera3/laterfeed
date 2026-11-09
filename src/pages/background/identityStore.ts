@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { readLocalStorage, writeLocalStorage, removeLocalStorage, StorageAccessError } from '../../shared/storageAccess';
+import { PlusSessionSchema, type PlusSession } from '../../shared/laterfeedPlus';
 
 export const IDENTITY_STORAGE_KEY = 'laterfeedSession';
 export const IdentitySessionSchema = v.object({
@@ -8,9 +9,9 @@ export const IdentitySessionSchema = v.object({
   subjectId: v.pipe(v.string(), v.uuid()),
   account: v.object({ email: v.nullable(v.string()) }),
 });
-export type IdentitySession = v.InferOutput<typeof IdentitySessionSchema>;
+export type IdentitySession = v.InferOutput<typeof IdentitySessionSchema> & { plus?: PlusSession };
 const StoredSessionSchema = v.object({
-  version: v.literal(1), origin: v.string(), session: IdentitySessionSchema,
+  version: v.literal(1), origin: v.string(), session: v.object({ ...IdentitySessionSchema.entries, plus: v.optional(PlusSessionSchema) }),
 });
 
 export interface IdentityStore {
@@ -18,6 +19,7 @@ export interface IdentityStore {
   save(session: IdentitySession): Promise<void>;
   updateAccountIfCurrent(accessToken: string, account: IdentitySession['account']): Promise<void>;
   removeIfCurrent(accessToken: string): Promise<void>;
+  updatePlusIfCurrent(accessToken: string, plus: PlusSession): Promise<boolean>;
 }
 
 /** Background owns writes; the ordinary local area remains readable by our content scripts. */
@@ -42,6 +44,16 @@ export function createIdentityStore(origin: string): IdentityStore {
     save: session => write(() => writeLocalStorage({
       [IDENTITY_STORAGE_KEY]: { version: 1, origin, session },
     })),
+    updatePlusIfCurrent: async (accessToken, plus) => {
+      let updated = false;
+      await write(async () => {
+        const current = await load();
+        if (current?.accessToken !== accessToken) return;
+        await writeLocalStorage({ [IDENTITY_STORAGE_KEY]: { version: 1, origin, session: { ...current, plus } } });
+        updated = true;
+      });
+      return updated;
+    },
     updateAccountIfCurrent: (accessToken, account) => write(async () => {
       const current = await load();
       if (current?.accessToken === accessToken && current.account.email !== account.email) {

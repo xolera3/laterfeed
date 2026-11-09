@@ -1,74 +1,67 @@
-# Plus Integration Plan
+# Plus integration
 
-Status: public offer loading and UI implemented; access/activation integration pending. The current live UI reads the anonymous offer but still uses activation/purchase/restore placeholders and grants no Plus access. The API below is available only in the configured Development/Testing service; it does not establish production availability.
+Status (2026-11-09): the extension now connects the real Google sign-in, automatic trial, signed access and checkout APIs. Browser acceptance against the configured service remains pending. The server contract currently uses Development/Testing trust and Creem Test Mode; this is not production deployment acceptance.
 
-This plan covers client behavior and public API dependencies. Sign-in setup and the existing session contract remain in [account integration](extension-identity.md). Existing Free fallback behavior is defined in [ADR 0008](decisions.md#0008-plus-downgrade-reuses-playlist-source-separation).
+## User flow
 
-## Accepted offer and trial flow
+- One stable Plus page describes the four paid capabilities. Entry from a setting does not change its heading, feature order or highlighting. The in-memory pending setting still has profile/previous-value checks before applying it.
+- Continue with Google handles new and returning accounts. After successful authentication, the worker calls the idempotent trial endpoint. Eligible accounts get their trial; existing paid/manual access is returned without consuming trial. There is no separate Restore button or registration screen.
+- Opening a saved account checks existing access. It starts trial only when a successful sign-in left a pending activation marker. Sign out revokes the session and returns settings to Free; choosing another Google account happens on the next explicit sign-in.
+- The anonymous offer supplies the price and trial duration before sign-in. All future features are included in the one-time purchase; this appears once beside the price. Trial needs no card and creates no automatic charge. Free needs no account.
+- Buying remains available during trial and after it ends. The worker owns sign-in → activation → checkout, independently of popup lifetime. A temporary trial-service failure does not prevent an authenticated checkout. Known active paid/manual access avoids a redundant new purchase.
+- Checkout preparation and a payment return URL do not grant access. After paying, Check payment reads signed access from the service. Reopening the Plus page also checks it automatically.
 
-- Plus includes Full Feed, Scrollable Top Row, custom playlists and Full Sync limits above 500. A one-time purchase includes all future features; show that promise beside the purchase price.
-- Selecting a paid feature opens the contextual Plus offer without changing that setting.
-- Before sign-in, show the included features, current one-time purchase price and trial duration. Trial is the primary action; direct purchase and restoration are secondary actions. Free remains usable without a LaterFeed account.
-- Explain that trial requires Google sign-in, requires no payment card, creates no automatic charge and ends with a return to Free unless Plus has been purchased. Use the duration returned by the service rather than a hardcoded label.
-- Every successful explicit Google sign-in continues with one authenticated trial POST. There is no separate trial intent, auth mode, account-creation screen or activation confirmation. The offer's primary action explains that signing in starts the available trial automatically.
-- Trial availability follows the LaterFeed account, not installation history. An account without a used trial or current paid/manual access receives trial on sign-in. An already used/active trial keeps its original dates; a paid/manual account keeps its existing access without consuming trial.
-- Reading the offer and ordinary existing-session restoration do not start trial. Opening the account panel may resume an explicitly recorded unfinished post-sign-in activation. When restoration or purchase requires Google sign-in, it uses the same automatic post-sign-in trial operation before continuing its original action.
-- Before authentication, eligibility is unknown. Explain that trial is available once per account; do not promise every returning account a new period.
-- Existing paid/manual access is restored without consuming trial. An active trial retains its original end; an expired/used trial does not restart. A successful activation shows the actual end date and returns to the requested feature. Unrelated paid preferences are not enabled automatically.
-- Buying Plus remains available during trial. A purchase action continues to checkout after sign-in/trial processing; receiving trial is not a reason to divert it to a trial-only success screen. Once paid access is confirmed, trial expiry must not downgrade it.
+## Client-consumed API
 
-## Available public API
-
-| Operation | Client use |
+| Operation | Purpose |
 | --- | --- |
-| Anonymous `GET /v1/checkouts/offer` | Read `{group, plan: "plus", billingType: "one_time", amountMinor, currency: "USD", trialDurationDays}` before sign-in. This does not reserve the price or describe personal eligibility. |
-| Existing `/v1/auth/attempts` and `/v1/auth/exchange` | Obtain the LaterFeed session. The current contract has no trial intent or automatic activation semantics. |
-| Authenticated `POST /v1/trial`, JSON `{}` | Start or recover the same trial and receive the current access snapshot. Existing paid/manual access is returned without consuming trial. No preceding access GET is required to protect an existing purchase. |
-| Authenticated `GET /v1/access` | Restore/check access without starting trial. |
-| Authenticated `POST /v1/checkouts`, JSON `{idempotencyKey}` | Begin a separate purchase. Repeat the same key after an uncertain response; `Ready` and a checkout return URL do not prove payment or Plus access. |
+| Anonymous `GET /v1/checkouts/offer` | Current one-time price and trial duration; no price reservation or personal eligibility. |
+| `/v1/auth/attempts`, `/exchange`, `/session` | Existing Google/browser identity contract; see [account integration](extension-identity.md). |
+| Authenticated `POST /v1/trial`, JSON `{}` | Start/recover one trial or obtain existing paid/manual access. |
+| Authenticated `GET /v1/access` | Read access without starting trial. |
+| Authenticated `POST /v1/checkouts`, JSON `{idempotencyKey}` | Accept a purchase attempt. Replay the same key after an uncertain response. |
+| Authenticated `GET /v1/checkouts/{attemptId}` | Read the owned attempt and its server-returned checkout URL. |
 
-The access snapshot contains `subjectId`, nullable `entitlementId`/`version`, `plan`, `state`, `reason`, `basis`, `checkedAt`, trial eligibility/dates/policy revision and nullable `receipt`. Local Plus requires verification of the signed receipt, not a positive JSON flag. Current receipt trust is development-only: ES256, type `laterfeed-access+jwt`, issuer `urn:laterfeed:access:development`, audience `laterfeed-extension:development`, schema version `1` and an explicitly trusted public JWK. Active receipts have an expiry; revoked receipts are a separate signed tombstone shape without `exp`.
+Raw API responses are normalized with Valibot. Requests omit cookies, reject redirects, use the fixed build-configured origin and a 20-second deadline. The background accepts these messages only from its actual options/popup URL, never a YouTube content script or page bridge. Public replies contain account display data and access/payment status, never bearer credentials or receipts.
 
-Keep the raw signed receipt and reject a response for a previous session subject. For the same subject/entitlement, an older `(epoch, revision)` must not replace a newer decision; a revoked decision must not be replaced by an older active receipt. Account orchestration, receipt persistence/validation and expiry handling must be complete before replacing the closed access boundary.
+## Workflow and persistence
 
-## Automatic trial after sign-in
+`background/identity.ts` owns browser authorization and session lifecycle. `background/plusAccount.ts` owns account/access/checkout orchestration and serializes overlapping operations. `options/plus/plus.svelte.ts` renders worker outcomes and owns only in-memory navigation/pending setting state.
 
-The background owns one sign-in workflow: finish authentication, save the session, call `POST /v1/trial` once and verify the returned access snapshot/receipt. The current trial endpoint already handles new, active, expired and paid/manual accounts, so the client needs no eligibility preflight GET or new auth parameter. The UI displays one progress state without another activation click. The extra network request is accepted; do not extend the server auth contract to remove it. A live background operation owns continuation independently of popup lifetime.
+The existing optional `laterfeedSession.session` gains an optional `plus` member:
 
-Initiate activation from explicit sign-in completion, not a generic session/storage-change listener or access refresh. Preserve the caller's requested next action, such as purchase or restoration, in the running operation. This is navigation/workflow context, not a separate trial activation mode. Unfinished browser authorization still keeps PKCE/state only in memory; the recovery below starts after a valid session is obtained.
+```typescript
+{
+  activationPending: boolean,
+  snapshot: AccessSnapshot | null, // Includes the raw signed receipt.
+  checkout: { key: string, attemptId: string | null } | null
+}
+```
 
-### Minimal activation recovery
+This is a compatible extension of the unreleased session document: missing `plus` remains valid, existing session/profile/cache records are preserved, and display-email writes preserve it. The marker is saved atomically with the obtained session, before trial processing. No PKCE verifier or unfinished browser authorization is persisted. No global storage version bump or development-format migration is added.
 
-- Save the session and a pending-activation marker together in the same stored record before the first trial request. The marker belongs to that session/origin, carries no Plus authority and is never enough to grant access. Classify the storage change before implementation and preserve the marker in every session writer.
-- On a network timeout or known transient service failure, make at most one automatic retry after a short delay. The same trial POST is idempotent. Surface rate limiting, invalid responses/signatures and authentication failures rather than repeatedly retrying them.
-- Clear the marker only after validating and saving the resulting access state/receipt, including a valid paid/manual or already-used-trial outcome. A failure before clearing it safely leaves another idempotent recovery attempt possible.
-- If the worker stops or both attempts fail, retain the marker. Resume when the account panel is next opened or the user explicitly retries, using the saved session. Coalesce overlapping recovery requests for that session; a stale completion must not update a replacement session. A saved session without the marker performs ordinary read-only restoration.
-- Sign-out removes the marker with its session. An invalid/expired session requires explicit sign-in; it must not trigger an automatic Google window. A lost exchange response before any session is saved remains an interrupted sign-in, not a recoverable trial request.
+A transient activation failure gets at most one automatic retry after 500ms. Rate limits, invalid responses/signatures and auth failures are not automatically retried. Successful sign-in remains successful when access processing fails. The marker clears only after a verified outcome is saved. Panel visits or explicit retry resume it; ordinary worker startup does not restart a pending activation. Stale results cannot update a replacement credential. Same-subject sign-in preserves known signed decisions and an unfinished checkout; another subject gets its own clean state.
 
-This slice has no dedicated retry alarm, persistent attempt counter or background retry schedule. Recovery can wait until the next account-panel visit; it is not guaranteed to finish while the UI remains closed. This is the selected simplicity tradeoff. The one marker has a concrete consumer and survives worker/browser restart without persisting unfinished browser authorization.
+The checkout key is persisted before POST. After response loss/restart, the same key is replayed; after an attempt ID is obtained, its GET is used. Pending/Unknown need an explicit recheck through the purchase action; no repair/polling loop or automatically generated second purchase is added. A ready URL must be HTTPS and comes from the authenticated API. A confirmed paid decision clears the completed local checkout continuation.
 
-Authentication and access outcomes remain distinct. Once the session is saved, a trial request or receipt verification failure does not undo sign-in, delete the credential or report that Google sign-in failed. Show that the account is signed in but access could not be activated/verified, with an explicit retry that does not reopen Google. Trial state is not a purchase restriction; checkout has its own session and service requirements.
+## Signed access and expiry
 
-Sign-in cancellation before the trial request does not consume trial. After a committed trial request, a timeout, signing failure or lost response can leave an active trial even though the UI has no receipt yet. Show a recoverable technical error; do not promise that every failed request leaves trial unused, grant temporary access or restart the period. The trial POST is idempotent and can safely recover the same period.
+`shared/plusAccess.ts` uses JOSE for ES256 signature verification and Valibot for the signed claims. The build explicitly trusts one public P-256 JWK supplied through `LATERFEED_RECEIPT_PUBLIC_JWK`; remote URLs/embedded keys never establish trust. The development protocol is `laterfeed-access+jwt`, issuer `urn:laterfeed:access:development`, audience `laterfeed-extension:development`, schema `1`.
 
-## Implementation sequence
+The signed subject must match the stored session, and signed decision/version/basis must match the API snapshot. An active receipt requires an expiry; a revoked tombstone has no expiry and no Plus basis. Stored receipts are cryptographically checked again when used. Expired signatures remain verifiable for version comparison but never grant access. Higher `(epoch, revision)` wins; equal-version refreshes cannot change the decision or extend trial. A signed tombstone is retained and cannot be replaced by unsigned Free or an older active reply.
 
-1. **Implemented:** offer loading and Valibot normalization at the API boundary (`plus/offer.ts`). The real Plus page renders USD price/duration, loading, unavailable, rate-limited and retry states. Requests omit cookies/bearer, reject redirects, use a 20-second deadline and do not automatically retry. Overlapping reads in one live controller share the request. No local price replaces service failure. The isolated studio has example terms and linked loading/unavailable scenarios; Retry restores the example offer without network access. Trial activation stays visibly disabled until the receipt workflow is connected. Offer and access are separately enabled routes: dev/test integration needs both enabled. A trial-only deployment would need a separately available public offer before this full offer screen could work.
-2. Implement background-owned access/receipt handling, automatic post-sign-in trial processing and minimal pending-activation recovery above. Validate new optional persisted receipt/recovery data at its loading boundary and classify compatibility before changing storage. Keep bearer credentials and signed documents out of page bridges and public UI replies; expose only the UI state it needs. Compare supported JOSE libraries before selecting the verification dependency.
-3. Wire the primary sign-in/trial action and restoration to the shared sign-in workflow. Restoration with an existing session remains a read-only access check. Cover active paid/manual, new/active/expired trial, cancellation, popup closure, account changes, delayed responses and recovery after uncertain activation. Preserve a requested setting with its profile/previous-value checks; access alone does not authorize applying a stale choice.
-4. Integrate the verified access boundary, expiry recheck and the existing all-profile Free downgrade policy at background settings/load boundaries. Preserve cache and unrelated settings. No automatic grace or temporary Plus on technical failure.
-5. Connect the secondary purchase action. Keep it available throughout trial and continue the purchase path after automatic trial processing. A generic `hasAccess`/`isPlus` guard must not reject checkout: trial is Plus access but not a purchase. Read current access before offering a redundant purchase; the current checkout API has no active-access guard. Any future duplicate-purchase guard must distinguish paid/manual access from trial and preserve replay of an already accepted checkout key. Confirmed paid access supersedes trial, including delayed trial responses and later trial expiry. The public offer is not a price reservation; the actual purchase total is shown before payment confirmation.
+A valid receipt remains usable through a technical service outage until its signed expiry, including when the stored session needs renewed authentication. No technical error creates access or extends that expiry. The independent `laterfeed-plus-expiry` alarm performs a bounded online recheck; worker startup restores the check/deadline. Sync disable/logout clears only sync alarms. The open UI also respects the trial deadline locally.
 
-This flow supersedes the earlier explicit-trial-intent trigger. No server runtime/auth schema change is required: identity still creates only a session, and the client invokes the existing trial endpoint automatically after sign-in. The server's D03 and extension handoff wording must be aligned with this trigger; identity-only API calls and access GET remain side-effect-free with respect to trial. Separating public offer availability from test checkout configuration and enforcing a paid/manual purchase guard are follow-up server decisions only if the corresponding deployment/purchase guarantees are required. Neither may block purchases during trial.
+Without renewed access at expiry, on signed revocation or on sign-out, the background applies the shared all-profile downgrade: Full Feed → Top Row, Scrollable Top Row → off, custom playlist → Watch Later, limits above 500 → 500. Cache, synced source metadata and unrelated preferences are preserved. Paid preferences are not automatically restored later. Background settings writes verify current signed access before accepting paid values, preventing a stale UI save from undoing downgrade. See [ADR 0008](decisions.md#0008-plus-downgrade-reuses-playlist-source-separation).
 
-## Acceptance
+## Dev testing and server follow-up
 
-- The offer shows current price and trial terms without authentication; unavailable service produces an honest retry state.
-- Every successful explicit sign-in attempts trial activation without another confirmation, regardless of the entry point. Existing-session restoration does not initiate activation unless a pending post-sign-in operation is recorded. Authentication cancellation before that request cannot consume trial.
-- Cancelling sign-in cannot start trial; repeated activation, account/browser changes and response loss cannot create another period or extend the first.
-- Paid/manual access is not replaced by trial. Active/expired trial results use the original dates. A stale result cannot apply access or settings to a different account/profile.
-- Trial activation/verification failure preserves successful sign-in and allows retry with the saved session. No automatic grace or new Google window is created by a technical failure.
-- A worker/browser restart between session save and activation completion leaves recovery available on the next account-panel visit. Response loss and interruption while saving the result do not restart the trial or clear its pending marker prematurely. One failed recovery invocation makes at most one automatic transient retry and does not create a periodic task.
-- Starting trial never cancels a requested purchase or hides the buy action. A user can buy immediately, during trial or after expiry. Confirmed paid access survives trial expiry and rejects stale trial decisions.
-- A valid receipt grants only its signed access until expiry; invalid/unknown-key documents and technical failures do not create access. Higher signed revocation versions survive stale responses and reopening.
-- Studio and automated checks cover the flow independently of installed credentials. Actual Chrome/Firefox auth, signature verification, popup/worker lifecycle and offline/expiry behavior require separate browser evidence before release.
+Use the installed dev extension for the real browser identity flow; localhost studio has no `chrome.identity` and stays isolated for design scenarios. Configure the API origin, public JWK path and exact browser callback as described in [account setup](extension-identity.md). Do not embed a private signing key or production credential. Enable identity, access, offer/checkout and payment processing on the test service.
+
+Existing server APIs support this account/trial/access flow; no registration or Restore endpoint is needed. Outstanding server work:
+
+1. Expose checkout payment lifecycle/expiry beyond `Pending`, `Unknown`, `Ready`, so the UI can distinguish expired/cancelled/completed payment sessions and offer an explicit new attempt when appropriate. Until then, the client preserves/rechecks the existing attempt and uses access GET as the authority for purchased Plus.
+2. Production signing trust, key rotation/recovery and deployment acceptance remain separate server release work. Current development issuer/audience must not be reused as production trust.
+3. If anonymous offer availability is needed while test checkout is disabled, separate those route switches. The current deployment must enable checkout for this offer screen.
+
+Local checks cover real .NET public-only receipt vectors, trial recovery, cancellation, stale-account replies, revocation ordering, expiry/outage, checkout-key replay, paid/manual accounts, all-profile downgrade and UI states. They do not establish external Google authorization, real Creem payment/webhook delivery, browser callback registration or worker termination behavior. Run Chrome/Firefox acceptance separately; the user completes Google authentication and test payment.

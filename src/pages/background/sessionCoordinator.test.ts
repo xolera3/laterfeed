@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleSessionReport, saveAccountSettings, SESSION_CHANGE_FULL_SYNC_ALARM_NAME, SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES } from './sessionCoordinator';
+import { hasVerifiedPlusAccess } from './plusAccount';
+vi.mock('./plusAccount', () => ({ hasVerifiedPlusAccess: vi.fn(async () => true) }));
 import * as storage from '../../shared/storage';
 import * as syncRunner from './syncRunner';
 import * as alarms from './alarms';
@@ -28,12 +30,18 @@ vi.mock('./syncRunner', () => ({
 }));
 
 vi.mock('./alarms', () => ({
+  SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'yt-wl-install-full-sync',
   setupAlarms: vi.fn(() => Promise.resolve()),
   clearAllAlarms: vi.fn(() => Promise.resolve()),
   syncAlarmsOnSettingsChange: vi.fn(() => Promise.resolve()),
 }));
 
 describe('sessionCoordinator', () => {
+  it('rejects a stale paid preference after access has ended', async () => {
+    vi.mocked(hasVerifiedPlusAccess).mockResolvedValueOnce(false);
+    await expect(saveAccountSettings('account-a||', { ...DEFAULT_SETTINGS, displayMode: 'full-feed' })).rejects.toThrow('Plus access is required');
+    expect(storage.saveSettings).not.toHaveBeenCalled();
+  });
   let mockAlarmCreate: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {

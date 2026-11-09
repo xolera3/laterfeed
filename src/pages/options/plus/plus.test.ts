@@ -56,9 +56,9 @@ describe('Plus in the extension settings', () => {
   it('offers Plus before enabling Scrollable Top Row and leaves the preference unchanged', async () => {
     render(App, { settingsStore: settings });
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
-    expect(await screen.findByRole('heading', { name: 'Scroll through your saved videos.' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(settings.settings.horizontalTopRow).toBe(false);
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ })).not.toBeChecked());
   });
@@ -108,7 +108,7 @@ describe('Plus in the extension settings', () => {
     await fireEvent.keyDown(input, { key: 'Escape' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit playlist' })).toHaveFocus());
     expect(settings.settings.playlistId).toBe('PL_saved');
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
   });
 
   it.each(['Quick Sync', 'Full Sync'])('syncs a saved custom playlist without an offer or settings write: %s', async label => {
@@ -121,7 +121,7 @@ describe('Plus in the extension settings', () => {
     expect(sync).toHaveBeenCalledExactlyOnceWith(label === 'Quick Sync' ? 'MANUAL_SYNC' : 'FULL_SYNC');
     expect(location.hash).not.toBe('#plus');
     expect(settings.settings.playlistId).toBe('PL_saved');
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
   });
 
   it.each(['Enter', 'Quick Sync', 'Full Sync'])('keeps a saved custom playlist unchanged when a different paid source is requested via %s', async action => {
@@ -134,42 +134,41 @@ describe('Plus in the extension settings', () => {
     await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'PL_new' } });
     if (action === 'Enter') await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     else await fireEvent.click(screen.getByRole('button', { name: action }));
-    expect(await screen.findByRole('heading', { name: 'Give any playlist a home.' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(settings.settings.playlistId).toBe('PL_saved');
     expect(sync).not.toHaveBeenCalled();
     expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
   });
 
-  it.each(['popup', 'full'] as const)('keeps paid choices unchanged through offers and service placeholders in %s', async surface => {
+  it.each(['popup', 'full'] as const)('keeps paid choices unchanged through offers and cancelled sign-in in %s', async surface => {
     writePreviewState(createPreviewState('purchased'));
     const previewBefore = localStorage.getItem('laterfeed.plus-ui-preview.v2');
     const original = { ...settings.settings };
+    sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, account: null, busy: false } }).mockResolvedValueOnce({ ok: false, error: 'cancelled' });
     render(App, { settingsStore: settings, surface });
 
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
-    expect(await screen.findByRole('heading', { name: 'Only the videos you saved.' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(screen.queryByText(/Preview · Example offer/)).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Enable for this account' })).not.toBeInTheDocument();
     await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
-    expect(await screen.findByRole('heading', { name: 'Purchases aren’t available yet' })).toBeVisible();
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'LATERFEED_CHECKOUT' })));
+    expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Simulate the result in the studio/)).not.toBeInTheDocument();
     expect(createTab).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Restore purchase' }));
-    expect(await screen.findByRole('heading', { name: 'Restoration isn’t available yet' })).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     await waitFor(() => expect(document.querySelector('input[name="displayMode"][value="first-row"]')).toBeChecked());
     expect(screen.getByRole('checkbox', { name: 'Enable for this account' })).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: 'Edit playlist' }));
-    expect(await screen.findByRole('heading', { name: 'Give any playlist a home.' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     await waitFor(() => expect(screen.getByText('Advanced Settings')).toBeVisible());
     await fireEvent.click(screen.getByText('Advanced Settings'));
     await fireEvent.change(screen.getByRole('combobox', { name: 'Videos to cache' }), { target: { value: '1000' } });
-    expect(await screen.findByRole('heading', { name: 'Bring more of your library.' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(settings.settings).toEqual(original);
-    expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
+    expect(sendMessage.mock.calls.every(([message]) => ['LATERFEED_AUTH_STATE', 'LATERFEED_CHECKOUT'].includes(message.type))).toBe(true);
     expect(localStorage.getItem('laterfeed.plus-ui-preview.v2')).toBe(previewBefore);
   });
 
@@ -189,12 +188,12 @@ describe('Plus in the extension settings', () => {
     expect(openOptionsPage).toHaveBeenCalledOnce();
   });
 
-  it('opens a contextual full tab without exporting a draft or granting access', async () => {
+  it('opens the common Plus page in a full tab without exporting a draft or granting access', async () => {
     render(App, { settingsStore: settings, surface: 'popup' });
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Open in a full tab' }));
     expect(createTab).toHaveBeenCalledWith({
-      url: 'chrome-extension://laterfeed/src/pages/options/index.html?plusAction=offer&plusFeature=displayMode#plus',
+      url: 'chrome-extension://laterfeed/src/pages/options/index.html#plus',
     });
     expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
   });
@@ -208,13 +207,13 @@ describe('Plus in the extension settings', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Open in a full tab' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(createTab).toHaveBeenCalledTimes(2);
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
   });
 
-  it('opens a linked placeholder while ignoring attempts to pass access or a paid setting in the URL', async () => {
+  it('ignores URL attempts to pass access or a paid setting in the URL', async () => {
     history.replaceState(null, '', '?plusAction=restore&plusFeature=maxVideos&access=purchased&maxVideos=2000#plus');
     render(App, { settingsStore: settings });
-    expect(await screen.findByRole('heading', { name: 'Restoration isn’t available yet' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(settings.settings.maxVideos).toBe(500);
     expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
     expect(new PlusStore(settings).continueSelection()).toBe(false);

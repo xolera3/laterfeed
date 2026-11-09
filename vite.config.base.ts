@@ -5,12 +5,18 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import manifest from './manifest.json' with { type: 'json' };
 import devManifest from './manifest.dev.json' with { type: 'json' };
 import pkg from './package.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
+import * as v from 'valibot';
+import { ReceiptKeySchema } from './src/shared/plusAccess';
 
 
 const isDev = process.env.__DEV__ === 'true';
 
 // Explicit opt-in for the development/testing identity server; no production default.
 const identityOrigin = process.env.LATERFEED_API_ORIGIN || null;
+const receiptKeyPath = process.env.LATERFEED_RECEIPT_PUBLIC_JWK;
+// Explicit public-only dev trust. Never load a signing private key into a client build.
+const receiptKey = receiptKeyPath ? v.parse(ReceiptKeySchema, JSON.parse(readFileSync(receiptKeyPath, 'utf8'))) : null;
 if (identityOrigin) {
   const url = new URL(identityOrigin);
   if (url.protocol !== 'https:' || url.origin !== identityOrigin) {
@@ -39,6 +45,7 @@ export default defineConfig({
   define: {
     __DEV__: JSON.stringify(isDev),
     __LATERFEED_API_ORIGIN__: JSON.stringify(identityOrigin),
+    __LATERFEED_RECEIPT_KEY__: JSON.stringify(receiptKey),
   },
   plugins: [
     svelte(),

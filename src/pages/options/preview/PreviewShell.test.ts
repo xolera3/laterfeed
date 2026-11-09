@@ -78,7 +78,7 @@ describe('UI studio comparisons', () => {
     await fireEvent.change(screen.getByRole('combobox', { name: 'YouTube profile' }), {
       target: { value: PREVIEW_ACCOUNTS[1].id },
     });
-    await fireEvent.click(screen.getByRole('button', { name: 'Confirm purchase / restore' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Confirm purchase' }));
     const restored = readPreviewState();
     expect(restored.access).toBe('purchased');
     expect(restored.accountSettings).toEqual(ended.accountSettings);

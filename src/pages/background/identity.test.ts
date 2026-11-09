@@ -30,6 +30,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   saved = null;
   store = {
+    updatePlusIfCurrent: async (token, plus) => {
+      if (saved?.accessToken !== token) return false;
+      saved = { ...saved, plus };
+      return true;
+    },
     load: async () => structuredClone(saved),
     save: async session => { saved = structuredClone(session); },
     updateAccountIfCurrent: async (token, account) => {
@@ -107,7 +112,7 @@ describe('LaterFeed identity boundary', () => {
     expect((await service.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
     finish?.(response({ subjectId, account: { email: 'old@example.com' } }));
     expect(await check).toMatchObject({ ok: true, state: { account: { subjectId: replacement.subjectId, email: replacement.account.email } } });
-    expect(saved).toEqual(replacement);
+    expect(saved).toEqual({ ...replacement, plus: { activationPending: true, snapshot: null, checkout: null } });
   });
 
   it('stays signed out when login is cancelled after logout', async () => {
@@ -121,7 +126,7 @@ describe('LaterFeed identity boundary', () => {
   it('performs S256 handoff, persists the bearer and returns only public account data', async () => {
     const result = await service.handle('LATERFEED_SIGN_IN');
     expect(result).toEqual({ ok: true, state: { configured: true, busy: false, account: { subjectId, expiresAt: session().expiresAt, email: session().account.email } } });
-    expect(saved).toEqual(session());
+    expect(saved).toEqual({ ...session(), plus: { activationPending: true, snapshot: null, checkout: null } });
     const attemptCall = request.mock.calls[0];
     const input: unknown = JSON.parse(String(attemptCall[1]?.body));
     const verifier = v.parse(v.object({ codeVerifier: v.string() }), JSON.parse(String(request.mock.calls[1][1]?.body))).codeVerifier;

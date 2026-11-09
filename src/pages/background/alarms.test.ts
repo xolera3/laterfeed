@@ -413,7 +413,9 @@ describe('setupAlarms', () => {
 
     await setupAlarms();
 
-    expect(mockAlarmClearAll).toHaveBeenCalledTimes(1);
+    expect(mockAlarmClearAll).not.toHaveBeenCalled();
+    expect(mockAlarmClear).toHaveBeenCalledWith('yt-wl-quick-sync');
+    expect(mockAlarmClear).not.toHaveBeenCalledWith('laterfeed-plus-expiry');
     expect(mockAlarmCreate).not.toHaveBeenCalled();
     expect(bgLogger.info).toHaveBeenCalledWith('Alarms', 'Extension is disabled, sync alarms cleared.');
   });
@@ -484,7 +486,9 @@ describe('syncAlarmsOnSettingsChange', () => {
   it('clears all alarms when extension is disabled', async () => {
     const updated = { ...baseSettings, enabled: false };
     await syncAlarmsOnSettingsChange(baseSettings, updated);
-    expect(mockAlarmClearAll).toHaveBeenCalledTimes(1);
+    expect(mockAlarmClearAll).not.toHaveBeenCalled();
+    expect(mockAlarmClear).toHaveBeenCalledWith('yt-wl-quick-sync');
+    expect(mockAlarmClear).not.toHaveBeenCalledWith('laterfeed-plus-expiry');
     expect(mockAlarmCreate).not.toHaveBeenCalled();
   });
 

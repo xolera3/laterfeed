@@ -4,20 +4,20 @@ The UI studio is the default workflow for extension UI changes. It runs the actu
 
 ## Accepted baseline — 2026-11-04
 
-Continue UI work in the studio from these accepted defaults. They are the comparison baseline for future candidates. The live extension now uses the same UI with its own controller and explicit purchase/restore placeholders; the studio retains simulated scenarios.
+Continue UI work in the studio from these accepted defaults. They are the comparison baseline for future candidates. The live extension now uses the same UI with its own controller and real worker-owned sign-in, access and checkout integration; the studio retains simulated scenarios.
 
 | Area | Accepted default |
 | --- | --- |
 | Plus marker | Golden outline Sparkles; no Pro/Plus badge. Full Feed uses a 14px marker with a 1px upward optical adjustment. |
 | Playlist edit | Combined: pencil with the larger golden sparkle at the upper left. With Plus access, use the ordinary pencil. |
-| Full Feed | Without access, show its marker and open the contextual Plus offer on selection; keep the current setting. |
-| Scrollable Top Row | Plus feature (owner update, 2026-11-08). Enabling opens the contextual offer without saving; disabling remains available without access. |
+| Full Feed | Without access, show its marker and open the common Plus offer on selection; keep the current setting. |
+| Scrollable Top Row | Plus feature (owner update, 2026-11-08). Enabling opens the common offer without saving; disabling remains available without access. |
 | Full Sync limit | Keep the setting label unmarked; group presets above 500 under LaterFeed Plus when access is required. Check custom input before saving. |
 | Navigation | LaterFeed Plus next to Help & FAQ. On the Plus page, place the back arrow in the wordmark/title row. |
 | Cancellation | Returning from an offer leaves settings unchanged. Free choices apply directly. |
 | Access ends | Across all profiles, reset Full Feed to default Top Row, Scrollable Top Row to off, custom playlist to Watch Later, and limits above 500 to 500. Preserve cache, `syncedPlaylistId` and other preferences; renewed access does not restore old paid choices. |
 
-The Full Feed toggle shortcut now does nothing without Plus access: no notification, offer, settings write or tab reload. Its normal toggle path remains behind the shared access boundary, which currently returns no verified access pending receipt integration. There is no production grant or background paywall yet.
+The Full Feed toggle shortcut now does nothing without Plus access: no notification, offer, settings write or tab reload. Its normal toggle path remains behind the shared access boundary, which currently verifies the configured server’s signed access. The live Full Feed shortcut and settings writes now consult verified signed access; see the Plus integration contract.
 
 The studio is isolated from installed extension credentials and YouTube operations. It does not establish real-browser behavior; record browser acceptance separately from automated tests and studio inspection.
 
@@ -29,30 +29,32 @@ Run `yarn preview:ui` and open `http://127.0.0.1:4173/src/pages/options/preview/
 - Choose the starting page: Settings or LaterFeed Plus.
 - Use Start from to reset to Free, Purchased preview, Trial with Plus settings, or Trial ended → Free. Trial/purchased fixtures enable all four paid settings in both synthetic YouTube profiles. Resetting also clears pending selections.
 - Use YouTube profile to inspect Personal (the simulated active cache owner) or Work. Both profiles are editable; only Personal has active sync controls, matching the production account rules.
-- End access applies the downgrade to the current scenario without resetting cache metadata. Confirm purchase / restore changes access only; Service unavailable and No purchase found change the simulated outcome without creating access. These controls stay outside the product UI.
-- Public offer selects Available, Loading or Unavailable independently of access. The available price/duration are labeled examples, not service data. In Unavailable, the product's Retry loading offer button restores those example terms without a network request. Trial activation is disabled in this slice; purchase/restore simulation remains controlled by the studio.
+- End access applies the downgrade to the current scenario without resetting cache metadata. Confirm purchase changes access only; Service unavailable change the simulated outcome without creating access. These controls stay outside the product UI.
+- Public offer selects Available, Loading or Unavailable independently of access. The available price/duration are labeled examples, not service data. In Unavailable, the product's Retry loading offer button restores those example terms without a network request. Continue with Google simulates trial access; purchase simulation remains controlled by the studio. Real account/payment testing uses the installed dev extension, not localhost.
 - Use the icon and playlist edit selectors to try design candidates. Sparkles and Combined are the accepted choices.
 - Enable Compare A/B to place the accepted design beside the candidate. Both use the same scenario and receive storage updates. Navigation and scrolling are independent; changing one pane can update the other pane's settings or access. This mode compares visual variants, not isolated accounts.
 - The studio address preserves surface, starting page, icon, edit composition, offer state, and comparison mode. Bookmark or copy that address to restore the review layout. Preview data remains in localStorage; the URL does not include account data, access grants, or a serialized scenario. Opening a review link does not reset that data.
-- Open standalone to inspect the candidate in a full tab. The purchase/restore handoff also preserves its visual variant.
+- Open standalone to inspect the candidate in a full tab. The purchase handoff also preserves its visual variant.
 
 On narrow windows, comparison panes remain their intended size and scroll horizontally. Full-page comparison needs a wide window or horizontal scrolling.
 
-## Current Plus prototype
+## Current Plus composition — 2026-11-09
 
-The current visual candidate removes the global LaterFeed/On-Off header on every Plus view; returning to settings restores it. The Plus back/wordmark row remains. Keep the existing dark palette, typography, spacing and blue button language. Google sign-in leads the offer, with an official Google mark bundled locally from the [Google branding assets](https://developers.google.com/identity/branding-guidelines). Restore is a visible account action directly below it. Features use a short list instead of nested cards or an illustration grid. The purchase action states that all future features are included; secondary terms use native disclosure. This composition remains under review.
+Plus omits the global settings header/footer. The back/wordmark row leads into one stable heading, a single-column capability list, trial/sign-in, one-time purchase and account actions. No feature-dependent title/order/highlight or Restore button remains. All future features are mentioned once beside the price. One Google sign-in handles eligible trial and existing access; account switching uses Sign out. The Google mark has no added white circular background. The active trial shows its end date (a labeled sample date in the studio); Buy Plus remains a prominent blue action, with settings navigation secondary during trial. Native disclosure contains secondary terms.
 
-The preview includes contextual offers for Full Feed, Scrollable Top Row, custom playlists, and Full Sync limits above 500. Above-limit options appear in a LaterFeed Plus group inside the native select; the setting label is unmarked. There is no legacy/grandfathered access because the extension has not been published.
+Use the installed dev extension to test the actual Google identity, signed trial/access and checkout APIs with the test service. Studio controls remain isolated design scenarios and never create service sessions or purchases. Setup and API/lifecycle limitations are in [Plus integration](plus-integration.md).
+
+The preview includes common offers for Full Feed, Scrollable Top Row, custom playlists, and Full Sync limits above 500. Above-limit options appear in a LaterFeed Plus group inside the native select; the setting label is unmarked. There is no legacy/grandfathered access because the extension has not been published.
 
 End access uses the shared `resetPaidAccountSettings` policy: every profile changes Full Feed to the default Top Row, Scrollable Top Row to off, a custom playlist to Watch Later, and limits above 500 to 500. Existing free values and unrelated preferences remain intact. Cached video count and `syncedPlaylistId` stay unchanged. No copy of old paid preferences is stored; restoring access does not restore those choices.
 
-To review the transition: select Trial with Plus settings, click End access, inspect both profiles, then Confirm purchase / restore. Personal shows Playlist changed and blocks Quick Sync while keeping Full Sync available. The studio summary still reports the old custom source and 1,200 cached videos. Sync buttons only show a preview notice; they do not simulate a successful YouTube fetch or replace real data. The actual runner's source checks and Full Sync replacement behavior are covered by the background tests.
+To review the transition: select Trial with Plus settings, click End access, inspect both profiles, then Confirm purchase. Personal shows Playlist changed and blocks Quick Sync while keeping Full Sync available. The studio summary still reports the old custom source and 1,200 cached videos. Sync buttons only show a preview notice; they do not simulate a successful YouTube fetch or replace real data. The actual runner's source checks and Full Sync replacement behavior are covered by the background tests.
 
 The accepted playlist edit marker combines a recognizable pencil and a larger golden sparkle at the upper left. The alternatives remain available for comparison. The Plus page uses an arrow beside its wordmark instead of a separate Settings row; all access and service states share that header.
 
-The ended-access explanation is reachable through the normal LaterFeed Plus navigation. A new feature request opens its contextual offer instead. Pending selections are bound to a profile and previous value; a profile switch or conflicting edit prevents applying them. A stale settings save after downgrade cannot restore the old access or paid choices.
+The ended-access explanation is reachable through the normal LaterFeed Plus navigation. A new feature request opens its common offer instead. Pending selections are bound to a profile and previous value; a profile switch or conflicting edit prevents applying them. A stale settings save after downgrade cannot restore the old access or paid choices.
 
-The live offer reads current price and trial duration from the anonymous public offer API. Production receipt verification, expiry triggers, trial issuance and payments are not connected. Live Plus UI is wired to real settings but blocks new paid selections with contextual offers and unavailable-yet service placeholders. The live service screens include opt-in development/testing Google identity integration; see [setup and browser acceptance](extension-identity.md). The ordinary Plus studio still simulates service outcomes. It never reads extension credentials, grants real access or resets existing stored settings. Full-tab links carry only the offer context, not a durable pending choice. A backend or Google error does not grant temporary access.
+The live offer reads current price/duration from the service. Google sign-in, trial processing, receipt verification, expiry handling and checkout now use the real worker-owned client. They require API/JWK build configuration and enabled test-service routes. The localhost studio remains independent of installed extension credentials. Service errors never grant temporary access. Live external Google/payment/browser acceptance is recorded separately from local UI and automated checks.
 
 Offer review links (use **Reset to Free** if an earlier preview has access):
 

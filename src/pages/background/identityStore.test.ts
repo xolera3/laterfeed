@@ -20,6 +20,16 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('LaterFeed session in local storage', () => {
+  it('preserves activation and checkout recovery when display data changes and rejects stale access writes', async () => {
+    const store = createIdentityStore(origin);
+    const plus = { activationPending: true, snapshot: null, checkout: { key: 'pending-key', attemptId: null } };
+    await store.save({ ...session, plus });
+    await store.updateAccountIfCurrent(session.accessToken, { email: 'updated@example.com' });
+    expect((await store.load())?.plus).toEqual(plus);
+    await store.save({ ...session, accessToken: 'new-token' });
+    expect(await store.updatePlusIfCurrent(session.accessToken, plus)).toBe(false);
+    expect((await store.load())?.plus).toBeUndefined();
+  });
   it('persists display changes and null without changing the bearer or unrelated data', async () => {
     const store = createIdentityStore(origin);
     await store.save(session);

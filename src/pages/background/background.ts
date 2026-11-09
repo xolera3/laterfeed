@@ -30,7 +30,7 @@ import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
 import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
-import { handleLaterFeedAuth } from './identity';
+import { handleLaterFeedAccount, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM } from './plusAccount';
 
 /**
  * Cooldown period between opportunistic sync attempts triggered by tab visibility changes.
@@ -109,6 +109,10 @@ async function handleInstalled(details: chrome.runtime.InstalledDetails): Promis
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   ensureStorageAccess().then(() => {
+  if (alarm.name === PLUS_EXPIRY_ALARM) {
+    void handleLaterFeedAccount('LATERFEED_PLUS_REFRESH').catch(() => logger.error('LaterFeed expiry check failed'));
+    return;
+  }
   if (alarm.name === QUICK_ALARM_NAME) {
     runSingleSync('quick', 'alarm-quick').catch((err) => {
       bgLogger.error('Alarms', 'Quick alarm sync failed unexpectedly', err);
@@ -205,12 +209,13 @@ function dispatchDomainMessage(
   sendResponse: (value?: unknown) => void,
 ): void {
 
-  if (validMessage.type === 'LATERFEED_AUTH_STATE' || validMessage.type === 'LATERFEED_SIGN_IN' || validMessage.type === 'LATERFEED_SIGN_OUT') {
+  if (validMessage.type === 'LATERFEED_AUTH_STATE' || validMessage.type === 'LATERFEED_SIGN_IN' || validMessage.type === 'LATERFEED_SIGN_OUT'
+    || validMessage.type === 'LATERFEED_PLUS_REFRESH' || validMessage.type === 'LATERFEED_CHECKOUT') {
     if (!isOptionsSender(sender)) {
       sendResponse({ ok: false, error: 'forbidden' });
       return;
     }
-    void handleLaterFeedAuth(validMessage.type).then(sendResponse).catch(() => {
+    void handleLaterFeedAccount(validMessage.type).then(sendResponse).catch(() => {
       logger.error('LaterFeed identity request failed');
       sendResponse({ ok: false, error: 'unavailable' });
     });
@@ -382,7 +387,10 @@ initCommands();
 
 // Listener registration is complete before asynchronous initialization starts.
 // Reconcile persisted alarms from the final migrated settings snapshot once.
-void initializeStorageWithBadge().then(() => reconcileAlarms()).catch((error: unknown) => {
+void initializeStorageWithBadge().then(async () => {
+  await reconcileAlarms();
+  await initializeLaterFeedAccess();
+}).catch((error: unknown) => {
   if (isStorageReady()) bgLogger.error('Alarms', 'Initial alarm reconciliation failed', error);
   // Storage failures stay console-only: bgLogger persists through the path that failed.
   else logger.error('Storage initialization failed:', error);

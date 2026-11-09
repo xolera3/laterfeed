@@ -3,13 +3,16 @@
 import { getSessionSyncBlockReason, isSameSession, isSessionAnonymous } from '../../shared/session';
 import { loadSessionInfo, loadSettings, resetAccountSession, resetFullSyncFailureCount, saveSettings } from '../../shared/storage';
 import type { AppSettings, SessionInfo, SessionReportResult } from '../../shared/types';
-import { clearAllAlarms, setupAlarms, syncAlarmsOnSettingsChange } from './alarms';
+import { clearAllAlarms, setupAlarms, syncAlarmsOnSettingsChange, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './alarms';
 import { bgLogger } from './backgroundLogger';
 import { cancelActiveSync, runSingleSync } from './syncRunner';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { runAccountOperation } from './accountOperations';
+import { hasVerifiedPlusAccess } from './plusAccount';
+import { FREE_SYNC_LIMIT } from '../../shared/plusSettings';
+import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
 
-export const SESSION_CHANGE_FULL_SYNC_ALARM_NAME = 'yt-wl-install-full-sync';
+export { SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './alarms';
 export const SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES = 0.5;
 
 export function handleSessionReport(
@@ -86,6 +89,8 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
 /** All preference writes go through the worker, including keyboard shortcuts. */
 export function saveAccountSettings(dataSyncId: string, settings: AppSettings): Promise<void> {
   return runAccountOperation(async () => {
+    if ((settings.displayMode === 'full-feed' || settings.horizontalTopRow || settings.playlistId !== DEFAULT_PLAYLIST_ID || settings.maxVideos > FREE_SYNC_LIMIT)
+      && !await hasVerifiedPlusAccess()) throw new Error('Plus access is required for this setting.');
     const session = await loadSessionInfo();
     const active = session.dataSyncId === dataSyncId;
     const previous = active ? await loadSettings() : null;

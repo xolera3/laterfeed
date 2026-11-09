@@ -37,6 +37,8 @@ export const ExtensionMessageSchema = v.variant('type', [
   v.object({ type: v.literal('LATERFEED_AUTH_STATE') }),
   v.object({ type: v.literal('LATERFEED_SIGN_IN') }),
   v.object({ type: v.literal('LATERFEED_SIGN_OUT') }),
+  v.object({ type: v.literal('LATERFEED_PLUS_REFRESH') }),
+  v.object({ type: v.literal('LATERFEED_CHECKOUT') }),
   v.object({ type: v.literal('GET_STORAGE_STATUS') }),
   v.object({ type: v.literal('RETRY_STORAGE_INITIALIZATION') }),
   v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema) }),

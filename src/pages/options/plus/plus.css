@@ -11,29 +11,29 @@
   outline: 2px solid var(--border-focus); outline-offset: 3px; border-radius: var(--radius-sm);
 }
 .plus-wordmark { display: flex; align-items: center; gap: 9px; color: var(--text-main); font-size: var(--text-md); font-weight: 500; }
-.plus-offer, .plus-access { gap: 22px; }
+.plus-offer { gap: 18px; }
+.plus-heading { display: flex; flex-direction: column; gap: 8px; }
+.plus-account { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 8px; border-top: 1px solid var(--border-color); }
+.plus-account > span { overflow-wrap: anywhere; min-width: 0; }
+.plus-account button { flex-shrink: 0; }
+.plus-small { font-size: var(--text-xs); }
 .plus-page h2 { font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -.4px; max-width: 23ch; }
 .plus-page h2:focus { outline: none; }
 .plus-description { color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; }
-.plus-purchase, .plus-sign-in, .plus-buy-section { display: flex; flex-direction: column; gap: 12px; }
+.plus-sign-in, .plus-buy-section { display: flex; flex-direction: column; gap: 12px; }
 .plus-sign-in { gap: 10px; }
 .plus-trial-lead { font-size: var(--text-lg); color: var(--text-light); }
 /* Google artwork: https://developers.google.com/identity/branding-guidelines */
 .plus-google-button {
   gap: 10px; margin-top: 6px;
 }
-.plus-google-logo { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: #fff; border-radius: 50%; flex-shrink: 0; }
-.plus-restore { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: var(--text-sm); }
-.plus-restore > span { color: var(--text-muted); }
-.plus-restore-button { padding: 10px 0; border: none; background: transparent; color: var(--accent-blue-hover); font: inherit; font-weight: 500; cursor: pointer; }
-.plus-restore-button:hover { color: var(--text-main); }
-.plus-features { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; padding: 20px 0; list-style: none; border-block: 1px solid var(--border-color); }
+.plus-google-logo { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex-shrink: 0; }
+.plus-features { display: flex; flex-direction: column; gap: 10px; padding: 0; list-style: none; }
 .plus-features li { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--text-light); }
 .plus-features svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--text-muted); }
-.plus-features li.highlighted, .plus-features li.highlighted svg { color: var(--accent-blue-hover); }
 .plus-main-action.plus-buy { justify-content: space-between; background: rgba(var(--accent-blue-rgb), .2); border-color: var(--accent-blue); }
 .plus-buy:hover { background: rgba(var(--accent-blue-rgb), .3); }
-.plus-google-button:focus-visible, .plus-buy:focus-visible, .plus-restore-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+.plus-google-button:focus-visible, .plus-buy:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
 .plus-purchase-promise { text-align: center; color: var(--text-light); font-size: var(--text-xs); }
 .plus-terms { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; }
 .plus-terms summary { cursor: pointer; width: fit-content; margin: 0 auto; padding: 5px; }
@@ -44,12 +44,9 @@
 .plus-main-action svg { flex-shrink: 0; }
 .plus-preview-note { font-size: var(--text-xs); line-height: 1.4; color: var(--text-muted); text-align: center; }
 .plus-expand { align-self: center; }
-.plus-included { display: flex; align-items: flex-start; gap: 10px; color: var(--text-light); font-size: var(--text-sm); }
-.plus-included > svg { width: 16px; height: 16px; margin-top: 3px; color: var(--text-muted); flex-shrink: 0; }
 .plus-error { color: var(--error-color); font-size: var(--text-sm); }
 @media (max-width: 600px) {
-  .plus-offer, .plus-access { gap: 18px; }
+  .plus-offer { gap: 16px; }
   .plus-page h2 { font-size: 22px; }
-  .plus-features { gap: 10px 12px; padding: 16px 0; }
-  .plus-features li { font-size: var(--text-xs); }
+  .plus-features { gap: 10px; }
 }

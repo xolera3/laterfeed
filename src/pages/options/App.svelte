@@ -121,6 +121,8 @@
   onMount(() => {
     store.setupListeners();
     void store.loadAll();
+    void plus.initialize();
+    const stopAccessListener = plus.setupAccessListener();
 
     function syncViewFromHash() {
       const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
@@ -142,6 +144,7 @@
     window.addEventListener('hashchange', syncViewFromHash);
 
     return () => {
+      stopAccessListener();
       store.destroy();
       window.removeEventListener('hashchange', syncViewFromHash);
     };
@@ -243,7 +246,7 @@
 
   <Toast />
 
-  <AppFooter />
+  {#if currentView !== 'plus'}<AppFooter />{/if}
 </div>
 
 <style>

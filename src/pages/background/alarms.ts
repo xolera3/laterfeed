@@ -9,6 +9,7 @@ export const QUICK_ALARM_NAME = 'yt-wl-quick-sync';
 // Modifying the periodic alarm's period on failure causes schedule inflation or infinite loops.
 export const FULL_ALARM_NAME = 'yt-wl-full-sync';
 export const FULL_SYNC_RETRY_ALARM_NAME = 'yt-wl-full-sync-retry';
+export const SESSION_CHANGE_FULL_SYNC_ALARM_NAME = 'yt-wl-install-full-sync';
 
 export const TRANSIENT_RETRY_DELAYS_MINUTES = [5, 15, 30] as const;
 export const MAX_TRANSIENT_RETRIES = TRANSIENT_RETRY_DELAYS_MINUTES.length;
@@ -136,7 +137,8 @@ export async function setupAlarms(options: { immediateQuick?: boolean; preserveE
 }
 
 export async function clearAllAlarms(): Promise<void> {
-  await chrome.alarms.clearAll();
+  // Sync lifecycle must leave the independent LaterFeed receipt-expiry alarm intact.
+  await Promise.all([QUICK_ALARM_NAME, FULL_ALARM_NAME, FULL_SYNC_RETRY_ALARM_NAME, SESSION_CHANGE_FULL_SYNC_ALARM_NAME].map(name => chrome.alarms.clear(name)));
   bgLogger.info('Alarms', 'All sync alarms cleared.');
 }
 

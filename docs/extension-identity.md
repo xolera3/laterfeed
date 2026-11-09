@@ -1,6 +1,6 @@
 # LaterFeed Account Integration
 
-This document covers the extension's client-side integration only. The extension consumes the configured LaterFeed API; server implementation details beyond the client-visible contract do not belong here. Sign-in is optional. The current client does not grant Plus access; automatic post-sign-in trial processing is planned below.
+This document covers the extension's client-side integration only. The extension consumes the configured LaterFeed API; server implementation details beyond the client-visible contract do not belong here. Sign-in is optional. The client verifies signed Plus access and automatically processes available trial after explicit sign-in; see the Plus integration contract below.
 
 ## Development configuration
 
@@ -8,11 +8,12 @@ Set `LATERFEED_API_ORIGIN` to an HTTPS origin without a path, credentials, query
 
 ```powershell
 $env:LATERFEED_API_ORIGIN = 'https://<api-origin>'
+$env:LATERFEED_RECEIPT_PUBLIC_JWK = 'C:\path\to\public.jwk.json'
 yarn dev:chrome
 # Or: yarn dev:firefox
 ```
 
-The build embeds the origin and adds its host permission plus the browser `identity` permission. Without the variable, sign-in is unavailable and those permissions are omitted. This configuration is for development/testing, not production deployment.
+The build embeds the origin and adds its host permission plus the browser `identity` permission. Without the variable, sign-in is unavailable and those permissions are omitted. This configuration is for development/testing, not production deployment. The public JWK is exported by the test service; for the sibling local server it is `.local/access-signing/public.jwk.json`. Use only its public file. Without this key, identity can work but Plus activation reports unavailable configuration. Rebuild/reload the dev extension after changing either build setting.
 
 For each browser installation, obtain the callback with `chrome.identity.getRedirectURL()` from extension background DevTools and register that exact URI with the API deployment. Do not construct it manually. A changed extension ID can change the callback.
 
@@ -40,7 +41,8 @@ The session is stored in the optional `storage.local.laterfeedSession` record:
     accessToken: string,
     expiresAt: string, // ISO 8601 timestamp
     subjectId: string,
-    account: { email: string | null }
+    account: { email: string | null },
+    plus?: { activationPending: boolean, snapshot: AccessSnapshot | null, checkout: { key: string, attemptId: string | null } | null }
   }
 }
 ```
@@ -49,9 +51,11 @@ The configured origin is recorded with the session; a session for another origin
 
 This is an unreleased optional key in the current storage schema. Missing data means signed out. Existing YouTube settings, profiles and video cache are unchanged; no global storage version bump or legacy development-format fallback is supported.
 
-## Planned Plus continuation
+## Plus continuation
 
-The live offer now shows the one-time price and trial terms from the anonymous public offer API before sign-in. Activation remains planned: every successful explicit Google sign-in will continue with a trial POST, so an eligible account receives trial automatically, an existing trial keeps its original dates, and paid/manual access is preserved without consuming trial. This applies to sign-in from purchase and restoration too; ordinary existing-session restoration remains read-only. Trial does not block purchase. A trial failure preserves successful sign-in. The plan adds a session-bound pending marker, one short transient retry and recovery on the next account-panel visit or explicit retry; it does not schedule periodic background retries. This marker is saved only with an obtained session, not unfinished browser authorization. Available public APIs and the background-owned implementation sequence are described in the [Plus integration plan](plus-integration.md). Access/trial processing is not connected to this client yet; the auth API itself carries no trial intent and needs no new parameter.
+One Google sign-in handles both new and returning accounts. The background saves a pending marker with the obtained session, calls the existing trial endpoint, verifies the signed result and saves access before clearing the marker. Paid/manual access is returned without consuming trial; used trial never restarts. There is no separate Restore action. Opening an ordinary saved session reads access without starting trial; a pending post-sign-in operation resumes on the next panel visit or explicit retry. A trial-service failure preserves successful authentication. Purchase continuation remains in the worker after popup closure.
+
+The optional `plus` member is a compatible extension: old sessions remain valid, missing data creates no access, display-email writes preserve new data, and stale writes cannot replace another session. Settings/cache/profile formats and the global storage version are unchanged. Signed receipts, recovery, expiry/downgrade and checkout behavior are defined in [Plus integration](plus-integration.md).
 
 ## Verification boundary
 

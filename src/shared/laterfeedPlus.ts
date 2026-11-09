@@ -1,0 +1,45 @@
+import * as v from 'valibot';
+
+const uuid = v.pipe(v.string(), v.uuid());
+const timestamp = v.pipe(v.string(), v.isoTimestamp());
+const versionNumber = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+export const AccessSnapshotSchema = v.object({
+  subjectId: uuid,
+  entitlementId: v.nullable(uuid),
+  version: v.nullable(v.object({ epoch: versionNumber, revision: versionNumber })),
+  plan: v.picklist(['free', 'plus']),
+  state: v.picklist(['none', 'active', 'revoked']),
+  reason: v.picklist(['entitled', 'no_entitlement', 'trial_expired', 'purchase_refunded', 'operator_revoked']),
+  basis: v.array(v.picklist(['trial', 'paid', 'manual'])),
+  checkedAt: timestamp,
+  trial: v.object({ eligible: v.boolean(), startedAt: v.nullable(timestamp), endsAt: v.nullable(timestamp), policyRevision: v.nullable(v.string()) }),
+  receipt: v.nullable(v.string()),
+});
+export type AccessSnapshot = v.InferOutput<typeof AccessSnapshotSchema>;
+
+export const CheckoutStatusSchema = v.object({
+  attemptId: uuid,
+  state: v.picklist(['Pending', 'Unknown', 'Ready']),
+  offer: v.object({ group: v.string(), amountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(1)), currency: v.literal('USD') }),
+  checkoutUrl: v.nullable(v.pipe(v.string(), v.url())),
+});
+
+/** Stored with the session: each field has a restart recovery consumer. */
+export const PlusSessionSchema = v.object({
+  activationPending: v.boolean(),
+  snapshot: v.nullable(AccessSnapshotSchema),
+  checkout: v.nullable(v.object({ key: v.string(), attemptId: v.nullable(uuid) })),
+});
+export type PlusSession = v.InferOutput<typeof PlusSessionSchema>;
+
+/** Extension-owned UI state. Neither credentials nor signed receipts leave the worker. */
+export interface LaterFeedPlusState {
+  access: 'free' | 'trial' | 'purchased';
+  trialEndsAt: string | null;
+  ended: boolean;
+  error: 'unconfigured' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | null;
+  checkout: 'none' | 'pending' | 'unknown' | 'ready';
+}
+
+export type LaterFeedPlusAction = 'LATERFEED_PLUS_REFRESH' | 'LATERFEED_CHECKOUT';
+export const EMPTY_PLUS_STATE: LaterFeedPlusState = { access: 'free', trialEndsAt: null, ended: false, error: null, checkout: 'none' };

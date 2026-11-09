@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { logger } from '../../shared/logger';
 import { StorageAccessError } from '../../shared/storageAccess';
 import { LATERFEED_AUTH_CHANGED_KEY, type LaterFeedAuthAction, type LaterFeedAuthError, type LaterFeedAuthResult, type LaterFeedAuthState } from '../../shared/laterfeedAuth';
-import { createIdentityStore, IdentitySessionSchema, type IdentitySession, type IdentityStore } from './identityStore';
+import { IdentitySessionSchema, type IdentitySession, type IdentityStore } from './identityStore';
 
 const AttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
 const SessionStatusSchema = v.object({
@@ -165,7 +165,9 @@ export class LaterFeedIdentity {
       body: JSON.stringify({ code: codes[0], codeVerifier: verifier }),
     })));
     if (Date.parse(session.expiresAt) <= Date.now()) throw new IdentityError('expired');
-    await this.store.save(session);
+    const previous = await this.store.load();
+    const plus = previous?.subjectId === session.subjectId ? previous.plus : undefined;
+    await this.store.save({ ...session, plus: { activationPending: true, snapshot: plus?.snapshot ?? null, checkout: plus?.checkout ?? null } });
   }
 
   private async signOut(): Promise<void> {
@@ -177,11 +179,4 @@ export class LaterFeedIdentity {
     }
     await this.store.removeIfCurrent(session.accessToken);
   }
-}
-
-let service: LaterFeedIdentity | undefined;
-export function handleLaterFeedAuth(action: LaterFeedAuthAction): Promise<LaterFeedAuthResult> {
-  const origin = __LATERFEED_API_ORIGIN__;
-  service ??= new LaterFeedIdentity(origin, createIdentityStore(origin ?? ''), chrome.identity);
-  return service.handle(action);
 }

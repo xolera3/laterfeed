@@ -49,7 +49,7 @@ describe('LaterFeed sign-in UI', () => {
     expect(request).toHaveBeenCalledExactlyOnceWith('LATERFEED_AUTH_STATE');
     await fireEvent.click(button);
     expect(await screen.findByText(account.email)).toBeVisible();
-    expect(screen.getByText(/Sign-in alone doesn’t activate Plus/)).toBeVisible();
+    expect(screen.getByText(/This account is separate from your YouTube profile/)).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeVisible();
     expect(request.mock.calls.map(([action]) => action)).toEqual(['LATERFEED_AUTH_STATE', 'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT']);

@@ -6,7 +6,7 @@ import * as storage from '../../shared/storage';
 import * as sessionCoordinator from './sessionCoordinator';
 import * as innertubeCache from './innertubeCache';
 import * as commands from './commands';
-import * as identity from './identity';
+import * as identity from './plusAccount';
 import * as storageAccess from '../../shared/storageAccess';
 import * as storageMigrations from './storageMigrations';
 import { bgLogger } from './backgroundLogger';
@@ -91,7 +91,7 @@ vi.mock('./innertubeCache', () => ({
 vi.mock('./commands', () => ({
   initCommands: vi.fn(),
 }));
-vi.mock('./identity', () => ({ handleLaterFeedAuth: vi.fn(async () => ({ ok: true, state: { configured: true, account: null, busy: false } })) }));
+vi.mock('./plusAccount', () => ({ initializeLaterFeedAccess: vi.fn(async () => {}), PLUS_EXPIRY_ALARM: 'laterfeed-plus-expiry', handleLaterFeedAccount: vi.fn(async () => ({ ok: true, state: { configured: true, account: null, busy: false } })) }));
 
 vi.mock('../../shared/storageAccess', async importOriginal => ({
   ...await importOriginal<typeof import('../../shared/storageAccess')>(),
@@ -195,7 +195,7 @@ describe('background service worker', () => {
   });
 
   describe('chrome.runtime.onMessage', () => {
-    it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT'])('rejects page-derived %s even with our extension ID', async type => {
+    it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT'])('rejects page-derived %s even with our extension ID', async type => {
       for (const sender of [
         { id: 'laterfeed', url: 'https://www.youtube.com/', tab: { id: 4 } },
         { id: 'laterfeed', url: 'chrome-extension://laterfeed/other.html' },
@@ -206,13 +206,13 @@ describe('background service worker', () => {
         messageListener({ type }, sender, reply);
         await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: false, error: 'forbidden' }));
       }
-      expect(identity.handleLaterFeedAuth).not.toHaveBeenCalled();
+      expect(identity.handleLaterFeedAccount).not.toHaveBeenCalled();
     });
 
     it('accepts auth only from the actual extension options surface', async () => {
       const reply = vi.fn();
       messageListener({ type: 'LATERFEED_SIGN_IN' }, { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html?plusAction=restore#plus' }, reply);
-      await vi.waitFor(() => expect(identity.handleLaterFeedAuth).toHaveBeenCalledWith('LATERFEED_SIGN_IN'));
+      await vi.waitFor(() => expect(identity.handleLaterFeedAccount).toHaveBeenCalledWith('LATERFEED_SIGN_IN'));
       await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ ok: true })));
     });
     it('serves the readiness status without waiting on domain storage access', async () => {

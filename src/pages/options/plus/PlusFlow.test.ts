@@ -45,7 +45,7 @@ describe('Plus interactions in the real settings UI', () => {
   it('applies a pending Scrollable Top Row choice after access returns, then clears it on downgrade', async () => {
     renderPreview();
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
-    expect(await screen.findByRole('heading', { name: 'Scroll through your saved videos.' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(preview.settings.horizontalTopRow).toBe(false);
     await act(() => preview.simulateAccess('trial'));
     await fireEvent.click(screen.getByRole('button', { name: 'Continue with my selection' }));
@@ -62,7 +62,7 @@ describe('Plus interactions in the real settings UI', () => {
   it('opens an offer, cancels without saving, then applies Full Feed after access is restored', async () => {
     renderPreview();
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
-    expect(await screen.findByRole('heading', { name: 'Only the videos you saved.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeInTheDocument();
     const personalKey = accountSettingsKey(PREVIEW_ACCOUNTS[0].id);
     expect(readPreviewState().accountSettings.profiles[personalKey].settings.displayMode)
       .toBe(DEFAULT_SETTINGS.displayMode);
@@ -72,7 +72,7 @@ describe('Plus interactions in the real settings UI', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
     await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     await act(() => preview.simulateAccess('purchased'));
-    expect(screen.getByRole('heading', { name: 'Plus preview is active' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You have LaterFeed Plus' })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Continue with my selection' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: /^Full Feed/ })).toBeChecked());
     expect(readPreviewState().accountSettings.profiles[personalKey].settings.displayMode).toBe('full-feed');
@@ -86,7 +86,7 @@ describe('Plus interactions in the real settings UI', () => {
     expect(paidLimits).toContainElement(screen.getByRole('option', { name: '1000 videos' }));
     expect(paidLimits).not.toContainElement(screen.getByRole('option', { name: '500 videos (Default)' }));
     await fireEvent.change(screen.getByRole('combobox', { name: 'Videos to cache' }), { target: { value: '1000' } });
-    expect(await screen.findByRole('heading', { name: 'Bring more of your library.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeInTheDocument();
     expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.maxVideos)
       .toBe(DEFAULT_SETTINGS.maxVideos);
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
@@ -96,7 +96,7 @@ describe('Plus interactions in the real settings UI', () => {
     const input = screen.getByRole('spinbutton', { name: 'Custom Videos to cache' });
     await fireEvent.input(input, { target: { value: '1500' } });
     await fireEvent.change(input, { target: { value: '1500' } });
-    expect(await screen.findByRole('heading', { name: 'Bring more of your library.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeInTheDocument();
     expect(readPreviewState().pending?.change).toMatchObject({ key: 'maxVideos', value: 1500, previous: 500 });
   });
 
@@ -119,10 +119,10 @@ describe('Plus interactions in the real settings UI', () => {
     expect(screen.getByRole('button', { name: 'Full Sync' })).toBeEnabled();
 
     await fireEvent.click(screen.getByRole('button', { name: 'LaterFeed Plus' }));
-    expect(await screen.findByRole('heading', { name: 'You’re using LaterFeed Free' })).toBeInTheDocument();
-    await fireEvent.click(await screen.findByRole('button', { name: 'Restore Plus access' }));
+    expect(await screen.findByRole('heading', { name: 'Your Plus access has ended' })).toBeInTheDocument();
+    await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     await act(() => preview.simulateAccess('purchased'));
-    expect(screen.getByRole('heading', { name: 'Plus preview is active' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You have LaterFeed Plus' })).toBeInTheDocument();
     const backButtons = screen.getAllByRole('button', { name: 'Back to settings' });
     await fireEvent.click(backButtons[backButtons.length - 1]);
     await waitFor(expectDefaultDisplayModeSelected);
@@ -136,7 +136,7 @@ describe('Plus interactions in the real settings UI', () => {
   it('shows the playlist offer without changing Watch Later or starting sync', async () => {
     renderPreview();
     await fireEvent.click(screen.getByRole('button', { name: 'Edit playlist' }));
-    expect(await screen.findByRole('heading', { name: 'Give any playlist a home.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeInTheDocument();
     expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.playlistId)
       .toBe(DEFAULT_PLAYLIST_ID);
     expect(preview.isSyncing).toBe(false);

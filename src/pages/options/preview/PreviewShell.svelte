@@ -64,7 +64,7 @@
     if (account) saveState({ ...readPreviewState(), selectedAccountId: account.id });
   }
 
-  function simulateOutcome(outcome: 'purchased' | 'unavailable' | 'not-found') {
+  function simulateOutcome(outcome: 'purchased' | 'unavailable') {
     const preview = new PlusPreviewStore();
     if (outcome === 'purchased') preview.simulateAccess('purchased');
     else preview.setPhase(outcome);
@@ -138,9 +138,8 @@
   {#if page !== 'identity'}
   <div class="simulation-controls" role="group" aria-label="Simulate service outcome">
     <span>Service simulation</span>
-    <button type="button" onclick={() => simulateOutcome('purchased')}>Confirm purchase / restore</button>
+    <button type="button" onclick={() => simulateOutcome('purchased')}>Confirm purchase</button>
     <button type="button" onclick={() => simulateOutcome('unavailable')}>Service unavailable</button>
-    <button type="button" onclick={() => simulateOutcome('not-found')}>No purchase found</button>
     <p>Simulated cache for Personal: {snapshot.syncMeta.cachedVideoCount} videos · Source: {snapshot.syncMeta.syncedPlaylistId}. No YouTube sync is performed.</p>
   </div>
   {:else}
