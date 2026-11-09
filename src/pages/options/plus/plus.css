@@ -31,7 +31,7 @@
 .plus-features { display: flex; flex-direction: column; gap: 10px; padding: 0; list-style: none; }
 .plus-features li { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--text-light); }
 .plus-features svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--text-muted); }
-.plus-main-action.plus-buy { justify-content: space-between; background: rgba(var(--accent-blue-rgb), .2); border-color: var(--accent-blue); }
+.plus-main-action.plus-buy { justify-content: center; background: rgba(var(--accent-blue-rgb), .2); border-color: var(--accent-blue); }
 .plus-buy:hover { background: rgba(var(--accent-blue-rgb), .3); }
 .plus-google-button:focus-visible, .plus-buy:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
 .plus-purchase-promise { text-align: center; color: var(--text-light); font-size: var(--text-xs); }

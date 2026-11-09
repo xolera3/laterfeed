@@ -4,7 +4,7 @@ Status (2026-11-09): the extension now connects the real Google sign-in, automat
 
 ## User flow
 
-- One stable Plus page describes the four paid capabilities. Entry from a setting does not change its heading, feature order or highlighting. The in-memory pending setting still has profile/previous-value checks before applying it.
+- One stable Plus page describes the four paid capabilities. Entry from a setting does not change its heading, feature order or highlighting. No setting draft is saved. After obtaining access, the user returns with the back arrow and chooses the setting again.
 - Continue with Google handles new and returning accounts. After successful authentication, the worker calls the idempotent trial endpoint. Eligible accounts get their trial; existing paid/manual access is returned without consuming trial. There is no separate Restore button or registration screen.
 - Opening a saved account checks existing access. It starts trial only when a successful sign-in left a pending activation marker. Sign out revokes the session and returns settings to Free; choosing another Google account happens on the next explicit sign-in.
 - The anonymous offer supplies the price and trial duration before sign-in. All future features are included in the one-time purchase; this appears once beside the price. Trial needs no card and creates no automatic charge. Free needs no account.
@@ -26,7 +26,7 @@ Raw API responses are normalized with Valibot. Requests omit cookies, reject red
 
 ## Workflow and persistence
 
-`background/identity.ts` owns browser authorization and session lifecycle. `background/plusAccount.ts` owns account/access/checkout orchestration and serializes overlapping operations. `options/plus/plus.svelte.ts` renders worker outcomes and owns only in-memory navigation/pending setting state.
+`background/identity.ts` owns browser authorization and session lifecycle. `background/plusAccount.ts` owns account/access/checkout orchestration and serializes overlapping operations. `options/plus/plus.svelte.ts` renders worker outcomes and owns only the displayed account/operation and navigation state.
 
 The existing optional `laterfeedSession.session` gains an optional `plus` member:
 
@@ -60,7 +60,7 @@ Use the installed dev extension for the real browser identity flow; localhost st
 
 Existing server APIs support this account/trial/access flow; no registration or Restore endpoint is needed. Outstanding server work:
 
-1. Expose checkout payment lifecycle/expiry beyond `Pending`, `Unknown`, `Ready`, so the UI can distinguish expired/cancelled/completed payment sessions and offer an explicit new attempt when appropriate. Until then, the client preserves/rechecks the existing attempt and uses access GET as the authority for purchased Plus.
+1. Expose checkout payment lifecycle/expiry beyond `Pending`, `Unknown`, `Ready`, so the UI can distinguish expired/cancelled/completed payment sessions and offer an explicit new attempt when appropriate. The saved local key/attempt proves a requested or accepted attempt, not that its payment session remains usable. Unresolved no-ID Unknown attempts also need an explicit server recovery outcome; the client must not invent a TTL or automatically discard their key. Until then, the client preserves/rechecks the existing attempt and uses access GET as the authority for purchased Plus.
 2. Production signing trust, key rotation/recovery and deployment acceptance remain separate server release work. Current development issuer/audience must not be reused as production trust.
 3. If anonymous offer availability is needed while test checkout is disabled, separate those route switches. The current deployment must enable checkout for this offer screen.
 

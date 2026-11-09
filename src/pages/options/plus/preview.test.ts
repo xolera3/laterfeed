@@ -77,60 +77,6 @@ describe('Plus UI preview account and access transitions', () => {
     preview.destroy();
   });
 
-  it('keeps a contextual selection pending until access is restored', () => {
-    const preview = new PlusPreviewStore();
-    preview.onRequest = vi.fn();
-    preview.request({ key: 'displayMode', value: 'full-feed', previous: 'first-row' });
-    expect(preview.settings.displayMode).toBe('first-row');
-    preview.destroy();
-
-    const reopened = new PlusPreviewStore();
-    expect(reopened.pending).toEqual({
-      accountId: PREVIEW_ACCOUNTS[0].id,
-      change: { key: 'displayMode', value: 'full-feed', previous: 'first-row' },
-    });
-    expect(reopened.continueSelection()).toBe(false);
-    reopened.simulateAccess('purchased');
-    expect(reopened.settings.displayMode).toBe('first-row');
-    expect(reopened.continueSelection()).toBe(true);
-    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.displayMode)
-      .toBe('full-feed');
-    expect(readPreviewState().pending).toBeNull();
-    reopened.destroy();
-  });
-
-  it('rejects a pending selection if the selected profile changed', () => {
-    const preview = new PlusPreviewStore();
-    preview.onRequest = vi.fn();
-    preview.request({ key: 'maxVideos', value: 2000, previous: 500 });
-    const state = readPreviewState();
-    state.selectedAccountId = PREVIEW_ACCOUNTS[1].id;
-    writePreviewState(state);
-    preview.simulateAccess('purchased');
-
-    expect(preview.continueSelection()).toBe(false);
-    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[1].id)].settings.maxVideos)
-      .toBe(DEFAULT_SETTINGS.maxVideos);
-    expect(preview.error).toContain('profile changed');
-    preview.destroy();
-  });
-
-  it('rejects a pending selection if its current setting changed in another view', () => {
-    const preview = new PlusPreviewStore();
-    preview.onRequest = vi.fn();
-    preview.request({ key: 'maxVideos', value: 2000, previous: 500 });
-    const state = readPreviewState();
-    state.accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.maxVideos = 200;
-    writePreviewState(state);
-    preview.simulateAccess('purchased');
-
-    expect(preview.continueSelection()).toBe(false);
-    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.maxVideos)
-      .toBe(200);
-    expect(preview.error).toContain('settings changed');
-    preview.destroy();
-  });
-
   it('receives preview state updates from another view and removes the listener on teardown', () => {
     const popup = new PlusPreviewStore();
     popup.setupListeners();
@@ -160,16 +106,14 @@ describe('Plus UI preview account and access transitions', () => {
     preview.destroy();
   });
 
-  it('opens a reusable full view with profile context persisted and exposes blocked-window errors', () => {
+  it('opens a reusable full view without a setting draft and exposes blocked-window errors', () => {
     const preview = new PlusPreviewStore();
     preview.onRequest = vi.fn();
-    preview.request({ key: 'displayMode', value: 'full-feed', previous: 'first-row' });
+    preview.request();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     preview.openFullView('checkout');
     expect(open).toHaveBeenCalledWith(expect.stringContaining('surface=full#plus'), 'laterfeed-plus-preview');
     expect(readPreviewState().phase).toBe('checkout');
-    expect(readPreviewState().pending?.accountId).toBe(PREVIEW_ACCOUNTS[0].id);
-    expect(readPreviewState().pending?.change.key).toBe('displayMode');
     expect(preview.error).toContain('blocked');
     preview.destroy();
   });

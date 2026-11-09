@@ -3,8 +3,7 @@ import { logger } from '../../../shared/logger';
 import { withStorageVersion } from '../../../shared/storageAccess';
 import { LATERFEED_AUTH_CHANGED_KEY, type LaterFeedAuthAction, type LaterFeedAuthResult } from '../../../shared/laterfeedAuth';
 import type { LaterFeedPlusAction, LaterFeedPlusState } from '../../../shared/laterfeedPlus';
-import type { SettingsStore } from '../stores/settings.svelte';
-import { type PlusFlow, type PendingPlusChange } from './flow';
+import type { PlusFlow } from './flow';
 import { loadPlusOffer, type PlusOfferState } from './offer';
 
 const errors = {
@@ -25,7 +24,6 @@ export class PlusStore implements PlusFlow {
   configured = $state(false);
   trialEndsAt = $state<string | null>(null);
   phase = $state<PlusFlow['phase']>('offer');
-  pending = $state<PlusFlow['pending']>(null);
   error = $state('');
   offerState = $state<PlusOfferState>({ status: 'loading' });
   checkoutStatus = $state<LaterFeedPlusState['checkout']>('none');
@@ -34,7 +32,6 @@ export class PlusStore implements PlusFlow {
   private expires: ReturnType<typeof setTimeout> | undefined;
   private requestPending = false;
 
-  constructor(private readonly settings: SettingsStore) {}
 
   get hasAccess(): boolean { return this.access !== 'free'; }
   get canUseFullFeed(): boolean { return this.hasAccess; }
@@ -69,8 +66,7 @@ export class PlusStore implements PlusFlow {
     finally { this.offerRequest = undefined; }
   }
 
-  request(change?: PendingPlusChange): void {
-    this.pending = change && this.settings.selectedAccountId ? { accountId: this.settings.selectedAccountId, change } : null;
+  request(): void {
     this.setPhase('offer');
     window.location.hash = 'plus';
   }
@@ -92,7 +88,6 @@ export class PlusStore implements PlusFlow {
     if (this.requestPending) return;
     this.busy = true;
     this.requestPending = true;
-    let remoteBusy = false;
     this.error = '';
     this.checkoutStatus = 'none';
     try {
@@ -104,7 +99,6 @@ export class PlusStore implements PlusFlow {
       }
       const state = result.state;
       if (!state) return;
-      remoteBusy = state.busy;
       const previous = this.access;
       this.account = state.account;
       this.configured = state.configured;
@@ -127,7 +121,12 @@ export class PlusStore implements PlusFlow {
     } catch {
       logger.error('LaterFeed account request failed');
       this.error = 'The extension could not complete this request. Please try again.';
-    } finally { this.requestPending = false; this.busy = remoteBusy; }
+    } finally {
+      this.requestPending = false;
+      // Another panel's worker operation must not latch this UI disabled if its final notification is lost.
+      // The worker still serializes/rejects overlapping mutations.
+      this.busy = false;
+    }
   }
 
   openFullView(_phase: 'offer' | 'checkout'): void {
@@ -140,20 +139,4 @@ export class PlusStore implements PlusFlow {
     });
   }
 
-  continueSelection(): boolean {
-    if (!this.hasAccess) return false;
-    const pending = this.pending;
-    if (pending && (pending.accountId !== this.settings.selectedAccountId || this.settings.settings[pending.change.key] !== pending.change.previous)) {
-      this.error = 'Your profile or settings changed. Return to settings to choose again.';
-      return false;
-    }
-    const change = pending?.change;
-    if (change?.key === 'displayMode') this.settings.updateSetting('displayMode', change.value);
-    if (change?.key === 'horizontalTopRow') this.settings.updateSetting('horizontalTopRow', change.value);
-    if (change?.key === 'playlistId') this.settings.updateSetting('playlistId', change.value);
-    if (change?.key === 'maxVideos') this.settings.updateSetting('maxVideos', change.value);
-    if (change) void this.settings.save(); // SettingsStore owns its IPC failures and toast outcome.
-    this.pending = null;
-    return true;
-  }
 }

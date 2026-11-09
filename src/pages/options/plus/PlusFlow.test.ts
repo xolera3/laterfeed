@@ -42,14 +42,17 @@ function expectDefaultDisplayModeSelected() {
 }
 
 describe('Plus interactions in the real settings UI', () => {
-  it('applies a pending Scrollable Top Row choice after access returns, then clears it on downgrade', async () => {
+  it('requires a fresh Scrollable Top Row choice after access returns', async () => {
     renderPreview();
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
     expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(preview.settings.horizontalTopRow).toBe(false);
     await act(() => preview.simulateAccess('trial'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Continue with my selection' }));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Scrollable Top Row' })).toBeChecked());
+    expect(screen.queryByRole('button', { name: /Continue with my selection|Explore Plus settings/ })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Scrollable Top Row' })).not.toBeChecked());
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Scrollable Top Row' }));
+    expect(screen.getByRole('checkbox', { name: 'Scrollable Top Row' })).toBeChecked();
     const downgraded = downgradePreviewState(readPreviewState());
     writePreviewState(downgraded);
     await act(() => window.dispatchEvent(new StorageEvent('storage', { key: PREVIEW_STORAGE_KEY })));
@@ -73,8 +76,11 @@ describe('Plus interactions in the real settings UI', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     await act(() => preview.simulateAccess('purchased'));
     expect(screen.getByRole('heading', { name: 'You have LaterFeed Plus' })).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Continue with my selection' }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /^Full Feed/ })).toBeChecked());
+    expect(screen.queryByRole('button', { name: /Continue with my selection|Explore Plus settings/ })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^Full Feed/ })).not.toBeChecked());
+    await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
+    expect(screen.getByRole('radio', { name: /^Full Feed/ })).toBeChecked();
     expect(readPreviewState().accountSettings.profiles[personalKey].settings.displayMode).toBe('full-feed');
   });
 
@@ -97,7 +103,7 @@ describe('Plus interactions in the real settings UI', () => {
     await fireEvent.input(input, { target: { value: '1500' } });
     await fireEvent.change(input, { target: { value: '1500' } });
     expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeInTheDocument();
-    expect(readPreviewState().pending?.change).toMatchObject({ key: 'maxVideos', value: 1500, previous: 500 });
+    expect(readPreviewState().accountSettings.profiles[accountSettingsKey(PREVIEW_ACCOUNTS[0].id)].settings.maxVideos).toBe(500);
   });
 
   it('downgrades all paid choices without deleting cache, blocks Quick Sync, and does not restore choices when access returns', async () => {

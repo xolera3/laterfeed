@@ -24,7 +24,7 @@
   // Context services are fixed for the lifetime of this app instance.
   const store = untrack(() => settingsStore ?? new SettingsStore());
   setSettingsContext(store);
-  const plus = untrack(() => plusFlow ?? new PlusStore(store));
+  const plus = untrack(() => plusFlow ?? new PlusStore());
   setPlusContext(plus);
 
   let currentView = $state<'settings' | 'about' | 'plus'>('settings');

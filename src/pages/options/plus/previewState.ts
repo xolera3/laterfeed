@@ -1,6 +1,5 @@
 import * as v from 'valibot';
 import { AccountSettingsSchema, DEFAULT_SETTINGS } from '../../../shared/schemas';
-import { PendingPlusChangeSchema } from './flow';
 import { accountSettingsKey } from '../../../shared/storage';
 import { logger } from '../../../shared/logger';
 import type { SyncMeta } from '../../../shared/types';
@@ -28,7 +27,6 @@ const PreviewStateSchema = v.pipe(v.object({
   selectedAccountId: v.picklist(PREVIEW_ACCOUNTS.map(account => account.id)),
   syncMeta: PreviewSyncMetaSchema,
   access: v.picklist(['free', 'purchased', 'trial']),
-  pending: v.nullable(v.object({ accountId: v.string(), change: PendingPlusChangeSchema })),
   phase: v.picklist(['offer', 'checkout', 'complete', 'unavailable', 'ended']),
 }), v.check(state => PREVIEW_ACCOUNTS.every(account =>
   Object.hasOwn(state.accountSettings.profiles, accountSettingsKey(account.id))), 'Missing preview profile'));
@@ -50,14 +48,14 @@ export function createPreviewState(access: PlusPreviewState['access'] = 'free'):
     },
     selectedAccountId: PREVIEW_ACCOUNTS[0].id,
     syncMeta: { cachedVideoCount: PREVIEW_CACHED_COUNT, syncedPlaylistId: settings.playlistId },
-    access, pending: null, phase: 'offer',
+    access, phase: 'offer',
   };
 }
 
 export function downgradePreviewState(state: PlusPreviewState): PlusPreviewState {
   return {
     ...state, accountSettings: resetPaidAccountSettings(state.accountSettings),
-    access: 'free', pending: null, phase: 'ended',
+    access: 'free', phase: 'ended',
   };
 }
 

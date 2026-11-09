@@ -28,7 +28,6 @@
     await tick();
     root?.querySelector<HTMLElement>(flow.offerState.status === 'ready' ? 'h2' : '[data-offer-retry]')?.focus({ preventScroll: true });
   }
-  function continueSelection() { if (flow.continueSelection()) onBack(); }
 </script>
 
 <div class="plus-page" bind:this={root}>
@@ -44,7 +43,6 @@
         {#if trialEnd}<p class="plus-description">Trial ends {trialEnd}. No automatic charge.</p>{/if}
       </div>
       {@render features()}
-      <button class="btn plus-main-action" class:btn-primary={flow.access === 'purchased'} class:btn-secondary={flow.access === 'trial'} type="button" disabled={flow.busy} onclick={continueSelection}>{flow.pending ? 'Continue with my selection' : 'Explore Plus settings'}</button>
     {:else if flow.phase === 'checkout' && flow.isPreview}
       <h2 id="plus-title" tabindex="-1">Complete your purchase</h2>
       <p class="plus-description">Use the studio controls to preview the payment result.</p>
@@ -78,12 +76,12 @@
 
     {#if offer && flow.access !== 'purchased' && !(flow.phase === 'checkout' && flow.isPreview)}
       <div class="plus-buy-section">
-        <button class="btn btn-primary plus-buy plus-main-action" type="button" disabled={flow.busy} onclick={() => flow.startService('checkout', surface)}><span>Buy Plus</span><span>{price}</span></button>
+        <button class="btn btn-primary plus-buy plus-main-action" type="button" disabled={flow.busy} onclick={() => flow.startService('checkout', surface)}><span>Buy Plus —</span><span>{price}</span></button>
         <p class="plus-purchase-promise">One-time purchase · All future features included</p>
         <details class="plus-terms">
           <summary>Trial & purchase details</summary>
           <p>Trial is available once per account. Google sign-in starts it if eligible and also restores existing Plus access. After trial, you return to Free unless you’ve bought Plus. Free needs no account.</p>
-          <p>No subscription. You can buy during trial. Final total is shown before payment confirmation.</p>
+          <p>No subscription. You can buy during trial.</p>
         </details>
       </div>
     {/if}

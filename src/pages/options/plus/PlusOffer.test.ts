@@ -31,14 +31,14 @@ afterEach(() => {
 
 describe('Plus offer in the real component', () => {
   it.each(['popup', 'full'] as const)('shows server price and trial terms before sign-in in %s', async surface => {
-    const flow = new PlusStore(settings);
+    const flow = new PlusStore();
     render(PlusPage, { flow, surface, onBack: vi.fn() });
     expect(await screen.findByText('USD 12.34')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(screen.getByText('Try 14 days free')).toBeVisible();
     expect(screen.getByText('No card. No automatic charge.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Buy Plus USD\s+12.34/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Buy Plus — USD\s+12.34/ })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
     expect(screen.getByText('One-time purchase · All future features included')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Included with Plus' })).toHaveTextContent('Scrollable Top Row');
@@ -55,8 +55,8 @@ describe('Plus offer in the real component', () => {
     let resolve: (value: Response) => void = () => { throw new Error('Request has not started'); };
     request.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
     const before = { ...settings.settings };
-    const flow = new PlusStore(settings);
-    flow.request({ key: 'maxVideos', previous: 500, value: 1000 });
+    const flow = new PlusStore();
+    flow.request();
     const onBack = vi.fn();
     render(PlusPage, { flow, surface: 'full', onBack });
     expect(screen.getByRole('status')).toHaveTextContent('Loading current price');
@@ -73,13 +73,11 @@ describe('Plus offer in the real component', () => {
     expect(onBack).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledTimes(2);
     expect(settings.settings).toEqual(before);
-    expect(flow.pending?.change.value).toBe(1000);
-    expect(flow.continueSelection()).toBe(false);
   });
 
   it('shows an unconfigured build honestly without a futile retry', async () => {
     vi.stubGlobal('__LATERFEED_API_ORIGIN__', null);
-    render(PlusPage, { flow: new PlusStore(settings), surface: 'full', onBack: vi.fn() });
+    render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
     expect(await screen.findByRole('alert')).toHaveTextContent('isn’t available in this build');
     expect(screen.queryByRole('button', { name: 'Retry loading offer' })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();

@@ -5,7 +5,7 @@ import {
   PREVIEW_ACCOUNTS, PREVIEW_STORAGE_KEY, readPreviewState, writePreviewState,
   type PlusPreviewState,
 } from './previewState';
-import type { PendingPlusChange, PlusFlow } from './flow';
+import type { PlusFlow } from './flow';
 import type { PlusOfferState } from './offer';
 
 const PREVIEW_OFFER = {
@@ -17,7 +17,6 @@ const PREVIEW_OFFER = {
 export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   readonly isPreview = true;
   access = $state<PlusPreviewState['access']>('free');
-  pending = $state<PlusPreviewState['pending']>(null);
   account = $state<{ email: string | null } | null>(null);
   readonly busy = false;
   readonly configured = true;
@@ -56,7 +55,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.settings = state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings;
     this.syncMeta = this.selectedAccountIsActive ? state.syncMeta : { ...DEFAULT_SYNC_META };
     this.access = state.access;
-    this.pending = state.pending;
     this.account = state.access !== 'free' ? { email: 'alex@example.com' } : null;
     this.phase = state.phase;
   }
@@ -71,7 +69,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings = $state.snapshot(this.settings);
     const saved = writePreviewState({
       ...state, access: this.access,
-      pending: $state.snapshot(this.pending), phase: this.phase,
+      phase: this.phase,
     });
     if (!saved) this.refresh();
     this.error = saved ? '' : 'Changes could not be saved. Please try again.';
@@ -100,9 +98,8 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     super.destroy();
   }
 
-  request(change?: PendingPlusChange): void {
-    this.pending = change && this.selectedAccountId ? { accountId: this.selectedAccountId, change } : null;
-    const showEndedNotice = this.phase === 'ended' && !change;
+  request(): void {
+    const showEndedNotice = this.phase === 'ended';
     this.phase = showEndedNotice ? 'ended' : 'offer';
     if (!this.persist()) return;
     this.onRequest();
@@ -119,28 +116,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     const saved = writePreviewState({ ...state, access, phase: 'complete' });
     this.refresh();
     this.error = saved ? '' : 'Changes could not be saved. Please try again.';
-  }
-
-  continueSelection(): boolean {
-    this.refresh();
-    const pending = this.pending;
-    if (!this.hasAccess) return false;
-    if (pending && pending.accountId !== this.selectedAccountId) {
-      this.error = 'Your profile changed. Return to settings to choose again.';
-      return false;
-    }
-    const change = pending?.change;
-    if (change && this.settings[change.key] !== change.previous) {
-      this.error = 'Your settings changed in another view. Return to settings to choose again.';
-      return false;
-    }
-    if (change?.key === 'displayMode') this.settings.displayMode = change.value;
-    if (change?.key === 'horizontalTopRow') this.settings.horizontalTopRow = change.value;
-    if (change?.key === 'playlistId') this.settings.playlistId = change.value;
-    if (change?.key === 'maxVideos') this.settings.maxVideos = change.value;
-    this.pending = null;
-    this.phase = 'offer';
-    return this.persist();
   }
 
   async initialize(): Promise<void> { /* The studio owns its isolated scenario. */ }

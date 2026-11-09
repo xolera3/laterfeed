@@ -27,7 +27,7 @@ Run `yarn preview:ui` and open `http://127.0.0.1:4173/src/pages/options/preview/
 
 - Choose the popup (380px content at the production 90% scale, 342px visible width and a 600px height cap) or full-page surface. The preview uses the production layout initializer with an explicit surface and never reads Chrome zoom or identity APIs.
 - Choose the starting page: Settings or LaterFeed Plus.
-- Use Start from to reset to Free, Purchased preview, Trial with Plus settings, or Trial ended → Free. Trial/purchased fixtures enable all four paid settings in both synthetic YouTube profiles. Resetting also clears pending selections.
+- Use Start from to reset to Free, Purchased preview, Trial with Plus settings, or Trial ended → Free. Trial/purchased fixtures enable all four paid settings in both synthetic YouTube profiles.
 - Use YouTube profile to inspect Personal (the simulated active cache owner) or Work. Both profiles are editable; only Personal has active sync controls, matching the production account rules.
 - End access applies the downgrade to the current scenario without resetting cache metadata. Confirm purchase changes access only; Service unavailable change the simulated outcome without creating access. These controls stay outside the product UI.
 - Public offer selects Available, Loading or Unavailable independently of access. The available price/duration are labeled examples, not service data. In Unavailable, the product's Retry loading offer button restores those example terms without a network request. Continue with Google simulates trial access; purchase simulation remains controlled by the studio. Real account/payment testing uses the installed dev extension, not localhost.
@@ -52,7 +52,7 @@ To review the transition: select Trial with Plus settings, click End access, ins
 
 The accepted playlist edit marker combines a recognizable pencil and a larger golden sparkle at the upper left. The alternatives remain available for comparison. The Plus page uses an arrow beside its wordmark instead of a separate Settings row; all access and service states share that header.
 
-The ended-access explanation is reachable through the normal LaterFeed Plus navigation. A new feature request opens its common offer instead. Pending selections are bound to a profile and previous value; a profile switch or conflicting edit prevents applying them. A stale settings save after downgrade cannot restore the old access or paid choices.
+The ended-access explanation is reachable through the normal LaterFeed Plus navigation. A new feature request opens its common offer instead. No setting draft is retained or applied after obtaining access; the user returns with the back arrow and selects the setting again. A stale settings save after downgrade cannot restore the old access or paid choices.
 
 The live offer reads current price/duration from the service. Google sign-in, trial processing, receipt verification, expiry handling and checkout now use the real worker-owned client. They require API/JWK build configuration and enabled test-service routes. The localhost studio remains independent of installed extension credentials. Service errors never grant temporary access. Live external Google/payment/browser acceptance is recorded separately from local UI and automated checks.
 
@@ -76,7 +76,7 @@ Open `/src/pages/options/preview/identity.html?surface=popup` or `?surface=full`
 
 Use production components and design tokens rather than copying the UI into static mockups. Add scenarios at the preview boundary. Keep development controls outside the extension UI and keep preview persistence separate from chrome.storage.
 
-For each change, inspect the relevant surfaces and states, keyboard focus, hover hints, cancellation, and pending selections. Run checks according to AGENTS.md; a build is not required for routine UI work. If hot updates appear stale, reload; if necessary, restart the studio and verify the actual rendered variant.
+For each change, inspect the relevant surfaces and states, keyboard focus, hover hints, cancellation, and explicit setting changes. Run checks according to AGENTS.md; a build is not required for routine UI work. If hot updates appear stale, reload; if necessary, restart the studio and verify the actual rendered variant.
 
 ## Next improvements
 

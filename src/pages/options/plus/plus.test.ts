@@ -53,6 +53,14 @@ afterEach(() => {
 });
 
 describe('Plus in the extension settings', () => {
+  it('does not leave controls disabled after observing an operation owned by another panel', async () => {
+    sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: null, busy: true } });
+    const flow = new PlusStore();
+    await flow.initialize();
+    expect(flow.busy).toBe(false);
+    await flow.signIn();
+    expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LATERFEED_SIGN_IN' }));
+  });
   it('offers Plus before enabling Scrollable Top Row and leaves the preference unchanged', async () => {
     render(App, { settingsStore: settings });
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));
@@ -216,6 +224,5 @@ describe('Plus in the extension settings', () => {
     expect(await screen.findByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(settings.settings.maxVideos).toBe(500);
     expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE')).toBe(true);
-    expect(new PlusStore(settings).continueSelection()).toBe(false);
   });
 });

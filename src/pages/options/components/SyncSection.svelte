@@ -44,7 +44,7 @@
     const extracted = extractPlaylistId(raw);
     const finalVal = extracted === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
     if (finalVal !== store.settings.playlistId && finalVal !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
-      plus.request({ key: 'playlistId', value: finalVal, previous: store.settings.playlistId });
+      plus.request();
       return false;
     }
     localPlaylistId = finalVal === DEFAULT_PLAYLIST_ID ? '' : finalVal;

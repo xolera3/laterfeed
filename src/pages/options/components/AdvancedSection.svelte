@@ -29,7 +29,7 @@
 
   function handleMaxVideosChange(val: number) {
     if (val > FREE_SYNC_LIMIT && plus && !plus.canUseLargeSync) {
-      plus.request({ key: 'maxVideos', value: val, previous: store.settings.maxVideos });
+      plus.request();
       return;
     }
     store.updateSetting('maxVideos', val);

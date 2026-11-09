@@ -13,7 +13,7 @@
 
   function handleModeSelect(mode: DisplayMode) {
     if (mode === 'full-feed' && plus && !plus.canUseFullFeed) {
-      plus.request({ key: 'displayMode', value: mode, previous: store.settings.displayMode });
+      plus.request();
       return;
     }
     store.updateSetting('displayMode', mode);
@@ -30,7 +30,7 @@
     if (!(e.currentTarget instanceof HTMLInputElement)) return;
     if (e.currentTarget.checked && plus && !plus.canUseHorizontalTopRow) {
       e.currentTarget.checked = store.settings.horizontalTopRow;
-      plus.request({ key: 'horizontalTopRow', value: true, previous: store.settings.horizontalTopRow });
+      plus.request();
       return;
     }
     store.updateSetting('horizontalTopRow', e.currentTarget.checked);
