@@ -71,7 +71,7 @@ The Full Feed marker is 14px with a 1px upward optical adjustment. The shared Pl
 
 In the studio toolbar, choose **Start page → LaterFeed account**, then select **Account scenario**. The page/scenario selection is preserved in the studio URL; Popup, Full page and Open standalone use that selection. Account previews hide unrelated Plus simulation controls and disable A/B comparison. Start page also includes Help & FAQ.
 
-Open `/src/pages/options/preview/identity.html?surface=popup` or `?surface=full`. It renders the real account panel with fake HTTP/browser boundaries and isolated preview localStorage, separate from installed extension storage. No Google, backend or extension API is called.
+Open `/src/pages/options/preview/identity.html?surface=popup` or `?surface=full`. It renders the real account panel with typed API/browser stubs and isolated preview localStorage, separate from installed extension storage. No Google, backend or extension API is called.
 
 `scenario=signed-in`, `no-email`, `long-email`, `cancelled`, `unavailable`, `session-unavailable` and `busy` cover account display, nullable/long email, browser cancellation, service failure, a saved account with a failed session check, and a pending browser window. The default starts signed out; Continue with Google simulates success, and Sign out simulates revocation. `scenario=resume` preserves the existing preview document to verify persistence across page loads. Scenario parameters belong only to this preview entry and are not recognized by the live identity controller.
 

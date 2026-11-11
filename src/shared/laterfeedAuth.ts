@@ -1,6 +1,15 @@
+import * as v from 'valibot';
 import type { LaterFeedPlusState } from './laterfeedPlus';
 import type { LaterFeedAccountAction } from './laterfeedMessages';
 export type { LaterFeedAuthAction } from './laterfeedMessages';
+
+/** The same session fields are normalized on exchange and at the storage boundary. */
+export const LaterFeedSessionSchema = v.object({
+  accessToken: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
+  expiresAt: v.pipe(v.string(), v.isoTimestamp()),
+  subjectId: v.pipe(v.string(), v.uuid()),
+  account: v.object({ email: v.nullable(v.string()) }),
+});
 /** Public identity IPC state. The stored bearer is never included in UI/bridge replies. */
 export interface LaterFeedAuthState {
   configured: boolean;

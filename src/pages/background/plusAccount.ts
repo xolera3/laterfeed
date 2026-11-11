@@ -1,5 +1,6 @@
 import * as v from 'valibot';
-import { AccessSnapshotSchema, CheckoutStatusSchema, EMPTY_PLUS_STATE, type AccessSnapshot, type LaterFeedPlusState, type PlusSession } from '../../shared/laterfeedPlus';
+import { EMPTY_PLUS_STATE, type AccessSnapshot, type LaterFeedPlusState, type PlusSession } from '../../shared/laterfeedPlus';
+import { LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
 import type { LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
 import { canReplaceReceipt, receiptHasAccess, receiptMatchesSnapshot, verifyPlusReceipt, type ReceiptClaims, type ReceiptKey } from '../../shared/plusAccess';
@@ -11,6 +12,7 @@ import { resetPlusSettings } from './plusSettings';
 
 export const PLUS_EXPIRY_ALARM = 'laterfeed-plus-expiry';
 type Action = LaterFeedAccountAction;
+type AccountApi = Pick<LaterFeedApi, 'getAccess' | 'activateTrial' | 'createCheckout' | 'getCheckout'>;
 type PlusError = NonNullable<LaterFeedPlusState['error']>;
 class AccessError extends Error {
   constructor(readonly code: PlusError, readonly transient = false) { super(code); }
@@ -27,11 +29,10 @@ export class LaterFeedAccount {
   private lastResult: LaterFeedAuthResult | null = null;
   private changedDuringOperation = false;
   constructor(
-    private readonly origin: string | null,
+    private readonly api: AccountApi | null,
     private readonly key: ReceiptKey | null,
     private readonly store: IdentityStore,
     private readonly identity: Pick<LaterFeedIdentity, 'handle'>,
-    private readonly request: typeof fetch = (...args) => fetch(...args),
     private readonly openCheckout: (url: string) => Promise<void> = async url => { await chrome.tabs.create({ url }); },
     private readonly accessChanged: (claims: ReceiptClaims | null, downgrade: boolean) => Promise<void> = async () => {},
     private readonly notify: () => Promise<void> = async () => {
@@ -93,7 +94,7 @@ export class LaterFeedAccount {
           trialEndsAt: claims.basis[0] === 'trial' && claims.exp !== undefined ? new Date(claims.exp * 1000).toISOString() : null };
       }
     }
-    return { configured: this.origin !== null, account, busy: false, plus };
+    return { configured: this.api !== null, account, busy: false, plus };
   }
 
   private async claims(session: IdentitySession): Promise<ReceiptClaims | null> {
@@ -158,11 +159,11 @@ export class LaterFeedAccount {
       }
       return { ok: true, state: await this.state() };
     }
-    if (!this.origin || !this.key) return { ok: true, state: await this.state('unconfigured') };
+    if (!this.api || !this.key) return { ok: true, state: await this.state('unconfigured') };
     const sessionToken = session.accessToken;
     try {
       // Reading a saved account never starts a trial unless a successful sign-in left this marker.
-      try { if (action !== 'LATERFEED_CHECKOUT_STATE') await this.refresh(session); }
+      try { if (action !== 'LATERFEED_CHECKOUT_STATE') await this.refresh(this.api, session); }
       catch (error) {
         // An authenticated purchase does not depend on trial activation succeeding.
         // A stale/invalid signature still stops checkout; an unavailable activation can be recovered later.
@@ -174,7 +175,7 @@ export class LaterFeedAccount {
       if (purchasing || action === 'LATERFEED_CHECKOUT_STATE') {
         // Trial is access, not a purchase; it must not prevent checkout.
         if (purchasing && claims && receiptHasAccess(claims) && claims.basis[0] !== 'trial') return { ok: true, state: await this.state() };
-        const checkout = await this.checkout(session, action === 'LATERFEED_CHECKOUT_RESTART' ? 'restart' : purchasing ? 'open' : 'read');
+        const checkout = await this.checkout(this.api, session, action === 'LATERFEED_CHECKOUT_RESTART' ? 'restart' : purchasing ? 'open' : 'read');
         return { ok: true, state: await this.state(null, checkout) };
       }
       return { ok: true, state: await this.state() };
@@ -200,44 +201,31 @@ export class LaterFeedAccount {
     }
   }
 
-  private async http(session: IdentitySession, path: string, init: RequestInit = {}, options: { checkout?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
-    let response: Response;
-    const deadline = AbortSignal.timeout(options.timeoutMs ?? 20_000);
-    try {
-      response = await this.request(`${this.origin}/v1/${path}`, {
-        ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
-        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: deadline,
-      });
-    } catch {
-      throw new AccessError(options.checkout ? deadline.aborted ? 'checkout-timeout' : 'checkout-unavailable' : 'unavailable', true);
-    }
-    if (response.status === 401) {
+  private async apiValue<T>(session: IdentitySession, result: ApiResult<T>, context: 'access' | 'checkout' = 'access'): Promise<T> {
+    if (result.ok) return result.value;
+    const { kind } = result.error;
+    if (kind === 'unauthorized') {
       await this.store.removeIfCurrent(session.accessToken);
       throw new AccessError('signed-out');
     }
-    if (response.status === 429) throw new AccessError('rate-limited');
-    if (options.checkout && response.status >= 400 && response.status < 500) throw new AccessError('checkout-rejected');
-    if (!response.ok) throw new AccessError(options.checkout ? 'checkout-unavailable' : 'unavailable', response.status >= 500);
-    try { return await response.json(); }
-    catch (error) {
-      if (options.checkout && deadline.aborted) throw new AccessError('checkout-timeout');
-      if (!(error instanceof SyntaxError)) throw new AccessError(options.checkout ? 'checkout-unavailable' : 'unavailable', true);
-      throw new AccessError('invalid-response');
-    }
+    if (kind === 'rate-limited' || kind === 'invalid-response') throw new AccessError(kind);
+    const transient = kind === 'network' || kind === 'timeout' || kind === 'server';
+    const code = context === 'access' ? 'unavailable' : kind === 'timeout' ? 'checkout-timeout'
+      : kind === 'rejected' ? 'checkout-rejected' : 'checkout-unavailable';
+    throw new AccessError(code, transient);
   }
 
-  private async refresh(session: IdentitySession): Promise<void> {
+  private async refresh(api: AccountApi, session: IdentitySession): Promise<void> {
     const plus = session.plus ?? freshPlus();
     const activating = plus.activationPending;
-    const read = () => this.http(session, activating ? 'trial' : 'access', activating ? { method: 'POST', body: '{}' } : {});
-    let raw: unknown;
-    try { raw = await read(); }
+    const read = async () => this.apiValue(session, await (activating ? api.activateTrial(session.accessToken) : api.getAccess(session.accessToken)));
+    let snapshot: AccessSnapshot;
+    try { snapshot = await read(); }
     catch (error) {
       if (!activating || !(error instanceof AccessError) || !error.transient) throw error;
       await new Promise(resolve => setTimeout(resolve, 500));
-      raw = await read();
+      snapshot = await read();
     }
-    const snapshot = v.parse(AccessSnapshotSchema, raw);
     if (snapshot.subjectId !== session.subjectId) throw new AccessError('invalid-response');
     const previous = await this.claims(session);
     let next: ReceiptClaims | null = null;
@@ -263,17 +251,17 @@ export class LaterFeedAccount {
     }
   }
 
-  private async checkout(session: IdentitySession, mode: 'read' | 'open' | 'restart'): Promise<LaterFeedPlusState['checkout']> {
+  private async checkout(api: AccountApi, session: IdentitySession, mode: 'read' | 'open' | 'restart'): Promise<LaterFeedPlusState['checkout']> {
     const plus = session.plus ?? freshPlus();
     const open = mode !== 'read';
     if (!plus.checkout && !open) return 'none';
     // Restart requires a server-confirmed terminal attempt and an explicit user action.
     if (mode === 'restart') {
       if (!plus.checkout) return 'none';
-      const current = await this.checkout(session, 'read');
+      const current = await this.checkout(api, session, 'read');
       if (current !== 'expired' && current !== 'failed') return current;
       if (!await this.store.updatePlusIfCurrent(session.accessToken, { ...plus, checkout: null })) throw new AccessError('signed-out');
-      return this.checkout({ ...session, plus: { ...plus, checkout: null } }, 'open');
+      return this.checkout(api, { ...session, plus: { ...plus, checkout: null } }, 'open');
     }
     let pending = plus.checkout ?? { key: crypto.randomUUID(), attemptId: null };
     // Persist before POST. Response loss/restart replays this key, never creates another purchase.
@@ -281,11 +269,11 @@ export class LaterFeedAccount {
     // Product choice: briefly follow preparation, never poll payment or repeat a provider create.
     const preparationDeadline = Date.now() + 8_000;
     const read = async () => {
-      const options = { checkout: true, timeoutMs: open ? Math.max(1, preparationDeadline - Date.now()) : 8_000 };
-      const raw = pending.attemptId
-        ? await this.http(session, `checkouts/${pending.attemptId}`, {}, options)
-        : await this.http(session, 'checkouts', { method: 'POST', body: JSON.stringify({ idempotencyKey: pending.key }) }, options);
-      const status = v.parse(CheckoutStatusSchema, raw);
+      const options = { timeoutMs: open ? Math.max(1, preparationDeadline - Date.now()) : 8_000 };
+      const result = pending.attemptId
+        ? await api.getCheckout(session.accessToken, pending.attemptId, options)
+        : await api.createCheckout(session.accessToken, pending.key, options);
+      const status = await this.apiValue(session, result, 'checkout');
       if (pending.attemptId && status.attemptId !== pending.attemptId) throw new AccessError('invalid-response');
       pending = { ...pending, attemptId: status.attemptId };
       if (!await this.store.updatePlusIfCurrent(session.accessToken, { ...plus, checkout: pending })) throw new AccessError('signed-out');
@@ -300,18 +288,15 @@ export class LaterFeedAccount {
     }
     if (status.paymentOutcome === 'Completed') {
       if (!await this.store.updatePlusIfCurrent(session.accessToken, { ...plus, checkout: null })) throw new AccessError('signed-out');
-      await this.refresh({ ...session, plus: { ...plus, checkout: null } });
+      await this.refresh(api, { ...session, plus: { ...plus, checkout: null } });
       return 'completed';
     }
     if (status.paymentOutcome === 'Expired') return 'expired';
     if (status.state === 'Failed') return 'failed';
     if (status.state !== 'Ready') return status.state === 'Unknown' ? 'unknown' : 'pending';
     if (!status.checkoutUrl) throw new AccessError('invalid-response');
-    const url = new URL(status.checkoutUrl);
-    // The provider returns a full URL. Do not construct checkout links from opaque IDs.
-    if (url.protocol !== 'https:' || url.username || url.password) throw new AccessError('invalid-response');
     if (!open) return 'ready';
-    try { await this.openCheckout(url.href); }
+    try { await this.openCheckout(status.checkoutUrl); }
     catch { throw new AccessError('checkout'); }
     return 'ready';
   }
@@ -319,10 +304,12 @@ export class LaterFeedAccount {
 
 let service: LaterFeedAccount | undefined;
 function account(): LaterFeedAccount {
+  if (service) return service;
   const origin = __LATERFEED_API_ORIGIN__;
+  const api = origin ? new LaterFeedApi(origin) : null;
   const store = createIdentityStore(origin ?? '');
-  service ??= new LaterFeedAccount(origin, __LATERFEED_RECEIPT_KEY__, store,
-    new LaterFeedIdentity(origin, store, chrome.identity), undefined, undefined, async (claims, downgrade) => {
+  service = new LaterFeedAccount(api, __LATERFEED_RECEIPT_KEY__, store,
+    new LaterFeedIdentity(api, store, chrome.identity), undefined, async (claims, downgrade) => {
       if (claims && receiptHasAccess(claims) && claims.exp !== undefined) {
         await chrome.alarms.create(PLUS_EXPIRY_ALARM, { when: claims.exp * 1000 });
       } else {

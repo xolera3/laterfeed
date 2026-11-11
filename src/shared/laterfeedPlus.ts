@@ -17,15 +17,6 @@ export const AccessSnapshotSchema = v.object({
 });
 export type AccessSnapshot = v.InferOutput<typeof AccessSnapshotSchema>;
 
-export const CheckoutStatusSchema = v.pipe(v.object({
-  attemptId: uuid,
-  state: v.picklist(['Pending', 'Unknown', 'Ready', 'Failed']),
-  offer: v.object({ group: v.string(), amountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(1)), currency: v.literal('USD') }),
-  checkoutUrl: v.nullable(v.pipe(v.string(), v.url())),
-  paymentOutcome: v.picklist(['Unconfirmed', 'Completed', 'Expired']),
-}), v.check(status => (status.state === 'Ready' && status.paymentOutcome === 'Unconfirmed')
-  ? status.checkoutUrl !== null : status.checkoutUrl === null, 'Checkout URL does not match payment state'));
-
 /** Stored with the session: each field has a restart recovery consumer. */
 export const PlusSessionSchema = v.object({
   activationPending: v.boolean(),

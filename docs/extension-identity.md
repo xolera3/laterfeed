@@ -40,6 +40,8 @@ These are the API facts consumed by this extension. Do not document server stora
 
 ## Client ownership and storage
 
+`shared/laterfeedApi.ts` owns HTTP serialization, response DTO validation and protocol errors. `LaterFeedIdentity` receives typed auth methods and owns browser authorization, callback validation, credential writes and sign-out recovery. API `unauthorized` outcomes are interpreted by that service; the client itself never removes credentials. The unchanged session field schema is shared by exchange validation and persisted-session loading.
+
 The background worker owns browser authorization, callback validation, API requests and session writes. PKCE verifier, state and unfinished login operations remain in memory; a worker restart interrupts the flow. The extension does not start sign-in automatically on panel load, session expiry or request failure.
 
 The session is stored in the optional `storage.local.laterfeedSession` record:

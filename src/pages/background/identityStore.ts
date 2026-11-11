@@ -1,17 +1,12 @@
 import * as v from 'valibot';
 import { readLocalStorage, writeLocalStorage, removeLocalStorage, StorageAccessError } from '../../shared/storageAccess';
 import { PlusSessionSchema, type PlusSession } from '../../shared/laterfeedPlus';
+import { LaterFeedSessionSchema } from '../../shared/laterfeedAuth';
 
 export const IDENTITY_STORAGE_KEY = 'laterfeedSession';
-export const IdentitySessionSchema = v.object({
-  accessToken: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
-  expiresAt: v.pipe(v.string(), v.isoTimestamp()),
-  subjectId: v.pipe(v.string(), v.uuid()),
-  account: v.object({ email: v.nullable(v.string()) }),
-});
-export type IdentitySession = v.InferOutput<typeof IdentitySessionSchema> & { plus?: PlusSession };
+export type IdentitySession = v.InferOutput<typeof LaterFeedSessionSchema> & { plus?: PlusSession };
 const StoredSessionSchema = v.object({
-  version: v.literal(1), origin: v.string(), session: v.object({ ...IdentitySessionSchema.entries, plus: v.optional(PlusSessionSchema) }),
+  version: v.literal(1), origin: v.string(), session: v.object({ ...LaterFeedSessionSchema.entries, plus: v.optional(PlusSessionSchema) }),
 });
 
 export interface IdentityStore {

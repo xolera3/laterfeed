@@ -1,0 +1,95 @@
+import * as v from 'valibot';
+import { LaterFeedSessionSchema } from './laterfeedAuth';
+import { AccessSnapshotSchema } from './laterfeedPlus';
+
+const AuthAttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
+const SessionStatusSchema = v.object({
+  subjectId: LaterFeedSessionSchema.entries.subjectId,
+  account: LaterFeedSessionSchema.entries.account,
+});
+const CheckoutStatusSchema = v.pipe(v.object({
+  attemptId: v.pipe(v.string(), v.uuid()),
+  state: v.picklist(['Pending', 'Unknown', 'Ready', 'Failed']),
+  offer: v.object({ group: v.string(), amountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(1)), currency: v.literal('USD') }),
+  checkoutUrl: v.nullable(v.pipe(v.string(), v.url(), v.check(value => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password;
+    } catch { return false; }
+  }, 'Checkout URL must be HTTPS without credentials'))),
+  paymentOutcome: v.picklist(['Unconfirmed', 'Completed', 'Expired']),
+}), v.check(status => (status.state === 'Ready' && status.paymentOutcome === 'Unconfirmed')
+  ? status.checkoutUrl !== null : status.checkoutUrl === null, 'Checkout URL does not match payment state'));
+export type CheckoutStatus = v.InferOutput<typeof CheckoutStatusSchema>;
+// PublicCheckoutOffer in the service's CheckoutHttpContracts.cs.
+const PlusOfferSchema = v.object({
+  group: v.pipe(v.string(), v.minLength(1)), plan: v.literal('plus'), billingType: v.literal('one_time'),
+  amountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(1)), currency: v.literal('USD'),
+  trialDurationDays: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+});
+export type PlusOffer = v.InferOutput<typeof PlusOfferSchema>;
+export type ApiError =
+  | { kind: 'network' | 'timeout' | 'invalid-response' }
+  | { kind: 'unauthorized' | 'rate-limited' | 'rejected' | 'server'; status: number };
+export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError };
+interface RequestOptions { token?: string; timeoutMs?: number }
+
+/** One request per call. Session changes, retries and UI outcomes belong to the caller. */
+export class LaterFeedApi {
+  constructor(readonly origin: string, private readonly fetcher: typeof fetch = (...args) => fetch(...args)) {}
+
+  private async send(path: string, init: RequestInit, options: RequestOptions, deadline = AbortSignal.timeout(options.timeoutMs ?? 20_000)): Promise<ApiResult<Response>> {
+    try {
+      const response = await this.fetcher(`${this.origin}/v1/${path}`, {
+        ...init,
+        headers: { ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}) },
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: deadline,
+      });
+      if (response.ok) return { ok: true, value: response };
+      const status = response.status;
+      if (status === 401) return { ok: false, error: { kind: 'unauthorized', status } };
+      if (status === 429) return { ok: false, error: { kind: 'rate-limited', status } };
+      if (status >= 500) return { ok: false, error: { kind: 'server', status } };
+      if (status >= 400) return { ok: false, error: { kind: 'rejected', status } };
+      return { ok: false, error: { kind: 'invalid-response' } };
+    } catch {
+      return { ok: false, error: { kind: deadline.aborted ? 'timeout' : 'network' } };
+    }
+  }
+
+  private async json<T>(path: string, schema: v.GenericSchema<unknown, T>, init: RequestInit = {}, options: RequestOptions = {}): Promise<ApiResult<T>> {
+    const deadline = AbortSignal.timeout(options.timeoutMs ?? 20_000);
+    const result = await this.send(path, init, options, deadline);
+    if (!result.ok) return result;
+    let raw: unknown;
+    try { raw = await result.value.json(); }
+    catch (error) {
+      return { ok: false, error: { kind: deadline.aborted ? 'timeout' : error instanceof SyntaxError ? 'invalid-response' : 'network' } };
+    }
+    const parsed = v.safeParse(schema, raw);
+    return parsed.success ? { ok: true, value: parsed.output } : { ok: false, error: { kind: 'invalid-response' } };
+  }
+
+  createAuthAttempt(input: { returnUri: string; codeChallenge: string; clientState: string }) {
+    return this.json('auth/attempts', AuthAttemptSchema, { method: 'POST', body: JSON.stringify(input) });
+  }
+  exchangeCode(input: { code: string; codeVerifier: string }) {
+    return this.json('auth/exchange', LaterFeedSessionSchema, { method: 'POST', body: JSON.stringify(input) });
+  }
+  getSession(token: string) { return this.json('auth/session', SessionStatusSchema, {}, { token }); }
+  async revokeSession(token: string): Promise<ApiResult<void>> {
+    const result = await this.send('auth/session', { method: 'DELETE' }, { token });
+    if (!result.ok) return result;
+    return result.value.status === 204 ? { ok: true, value: undefined } : { ok: false, error: { kind: 'invalid-response' } };
+  }
+  getOffer() { return this.json('checkouts/offer', PlusOfferSchema, { method: 'GET' }); }
+  getAccess(token: string) { return this.json('access', AccessSnapshotSchema, {}, { token }); }
+  activateTrial(token: string) { return this.json('trial', AccessSnapshotSchema, { method: 'POST', body: '{}' }, { token }); }
+  createCheckout(token: string, idempotencyKey: string, options: { timeoutMs: number }) {
+    return this.json('checkouts', CheckoutStatusSchema, { method: 'POST', body: JSON.stringify({ idempotencyKey }) }, { token, ...options });
+  }
+  getCheckout(token: string, attemptId: string, options: { timeoutMs: number }) {
+    return this.json(`checkouts/${encodeURIComponent(attemptId)}`, CheckoutStatusSchema, {}, { token, ...options });
+  }
+}

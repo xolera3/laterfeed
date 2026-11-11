@@ -2,19 +2,25 @@ import * as v from 'valibot';
 import { logger } from '../../shared/logger';
 import { StorageAccessError } from '../../shared/storageAccess';
 import { LATERFEED_AUTH_CHANGED_KEY, type LaterFeedAuthAction, type LaterFeedAuthError, type LaterFeedAuthResult, type LaterFeedAuthState } from '../../shared/laterfeedAuth';
-import { IdentitySessionSchema, type IdentitySession, type IdentityStore } from './identityStore';
+import type { IdentitySession, IdentityStore } from './identityStore';
+import type { ApiError, ApiResult, LaterFeedApi } from '../../shared/laterfeedApi';
 
-const AttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
-const SessionStatusSchema = v.object({
-  subjectId: IdentitySessionSchema.entries.subjectId,
-  account: IdentitySessionSchema.entries.account,
-});
+type IdentityApi = Pick<LaterFeedApi, 'origin' | 'createAuthAttempt' | 'exchangeCode' | 'getSession' | 'revokeSession'>;
 const CallbackParametersSchema = v.object({
   codes: v.strictTuple([v.pipe(v.string(), v.minLength(1), v.maxLength(4096))]),
   states: v.strictTuple([v.pipe(v.string(), v.minLength(1), v.maxLength(128))]),
 });
 class IdentityError extends Error {
   constructor(readonly code: LaterFeedAuthError) { super(code); }
+}
+function apiError(error: ApiError): IdentityError {
+  const code = error.kind === 'invalid-response' || error.kind === 'rate-limited' ? error.kind
+    : error.kind === 'rejected' && (error.status === 400 || error.status === 413) ? 'rejected' : 'unavailable';
+  return new IdentityError(code);
+}
+function apiValue<T>(result: ApiResult<T>): T {
+  if (!result.ok) throw apiError(result.error);
+  return result.value;
 }
 function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -33,10 +39,9 @@ interface IdentityBrowser {
 export class LaterFeedIdentity {
   private busy = false;
   constructor(
-    private readonly origin: string | null,
+    private readonly api: IdentityApi | null,
     private readonly store: IdentityStore,
     private readonly identity: IdentityBrowser,
-    private readonly request: typeof fetch = (...args) => fetch(...args),
     private readonly notify: () => Promise<void> = async () => {
       await chrome.storage.session.set({ [LATERFEED_AUTH_CHANGED_KEY]: crypto.randomUUID() });
     },
@@ -48,38 +53,22 @@ export class LaterFeedIdentity {
   }
 
   private publicState(session: IdentitySession | null): LaterFeedAuthState {
-    return { configured: this.origin !== null, busy: this.busy,
+    return { configured: this.api !== null, busy: this.busy,
       account: session ? { subjectId: session.subjectId, expiresAt: session.expiresAt, email: session.account.email } : null };
   }
 
-  private async http(path: string, init: RequestInit = {}): Promise<Response> {
-    try {
-      return await this.request(`${this.origin}/v1/auth/${path}`, {
-        ...init, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
-      });
-    } catch { throw new IdentityError('unavailable'); }
-  }
-
-  private async json(response: Response): Promise<unknown> {
-    if (response.status === 400 || response.status === 413) throw new IdentityError('rejected');
-    if (response.status === 429) throw new IdentityError('rate-limited');
-    if (!response.ok) throw new IdentityError('unavailable');
-    try { return await response.json(); }
-    catch { throw new IdentityError('invalid-response'); }
-  }
-
   async handle(action: LaterFeedAuthAction): Promise<LaterFeedAuthResult> {
-    if (!this.origin) return action === 'LATERFEED_AUTH_STATE'
+    if (!this.api) return action === 'LATERFEED_AUTH_STATE'
       ? { ok: true, state: this.publicState(null) } : { ok: false, error: 'unconfigured' };
     if (action === 'LATERFEED_AUTH_STATE') {
-      try { return await this.getState(); }
+      try { return await this.getState(this.api); }
       catch (error) { return this.failure(error); }
     }
     if (this.busy) return { ok: false, error: 'busy' };
     this.busy = true;
     try {
-      if (action === 'LATERFEED_SIGN_IN') await this.signIn();
-      else await this.signOut();
+      if (action === 'LATERFEED_SIGN_IN') await this.signIn(this.api);
+      else await this.signOut(this.api);
       return { ok: true, state: { ...this.publicState(await this.activeSession()), busy: false } };
     } catch (error) {
       return this.failure(error);
@@ -102,14 +91,14 @@ export class LaterFeedIdentity {
     return { ok: false, error: 'failed' };
   }
 
-  private async getState(): Promise<LaterFeedAuthResult> {
+  private async getState(api: IdentityApi): Promise<LaterFeedAuthResult> {
     const session = await this.activeSession();
     if (!session || this.busy) return { ok: true, state: this.publicState(session) };
     try {
-      const response = await this.http('session', { headers: { Authorization: `Bearer ${session.accessToken}` } });
-      if (response.status === 401) await this.store.removeIfCurrent(session.accessToken);
+      const result = await api.getSession(session.accessToken);
+      if (!result.ok && result.error.kind === 'unauthorized') await this.store.removeIfCurrent(session.accessToken);
       else {
-        const status = v.parse(SessionStatusSchema, await this.json(response));
+        const status = apiValue(result);
         if (status.subjectId !== session.subjectId) throw new IdentityError('invalid-response');
         await this.store.updateAccountIfCurrent(session.accessToken, status.account);
       }
@@ -146,17 +135,14 @@ export class LaterFeedIdentity {
     } finally { clearTimeout(deadline); }
   }
 
-  private async signIn(): Promise<void> {
+  private async signIn(api: IdentityApi): Promise<void> {
     const returnUri = this.identity.getRedirectURL();
     const verifier = secret();
     const state = secret();
     const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-    const attempt = v.parse(AttemptSchema, await this.json(await this.http('attempts', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ returnUri, codeChallenge: challenge, clientState: state }),
-    })));
+    const attempt = apiValue(await api.createAuthAttempt({ returnUri, codeChallenge: challenge, clientState: state }));
     const authorization = parseUrl(attempt.authorizationUrl);
-    if (authorization.origin !== this.origin || authorization.username || authorization.password || authorization.hash) {
+    if (authorization.origin !== api.origin || authorization.username || authorization.password || authorization.hash) {
       throw new IdentityError('invalid-response');
     }
     // Local waiting is bounded; do not reject a valid attempt because the server clock is ahead.
@@ -169,33 +155,24 @@ export class LaterFeedIdentity {
     });
     if (returned.origin !== expected.origin || returned.pathname !== expected.pathname || returned.hash
       || returned.username || returned.password || states[0] !== state) throw new IdentityError('invalid-response');
-    const session = v.parse(IdentitySessionSchema, await this.json(await this.http('exchange', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: codes[0], codeVerifier: verifier }),
-    })));
+    const session = apiValue(await api.exchangeCode({ code: codes[0], codeVerifier: verifier }));
     if (Date.parse(session.expiresAt) <= Date.now()) throw new IdentityError('expired');
     const previous = await this.store.load();
     const plus = previous?.subjectId === session.subjectId ? previous.plus : undefined;
     await this.store.save({ ...session, plus: { activationPending: true, snapshot: plus?.snapshot ?? null, checkout: plus?.checkout ?? null } });
   }
 
-  private async signOut(): Promise<void> {
+  private async signOut(api: IdentityApi): Promise<void> {
     const session = await this.store.load();
     if (!session) return;
     if (Date.parse(session.expiresAt) > Date.now()) {
-      try {
-        const response = await this.http('session', { method: 'DELETE', headers: { Authorization: `Bearer ${session.accessToken}` } });
-        if (response.status !== 204 && response.status !== 401) {
-          logger.warn('LaterFeed sign-out was not confirmed', { status: response.status });
-          const code = response.status === 429 ? 'rate-limited' : response.status >= 500 ? 'unavailable'
-            : response.status >= 400 ? 'rejected' : 'invalid-response';
-          throw new IdentityError(code);
-        }
-      } catch (error) {
-        if (!(error instanceof IdentityError) || error.code !== 'unavailable') throw error;
+      const result = await api.revokeSession(session.accessToken);
+      if (!result.ok && result.error.kind !== 'unauthorized') {
+        const failure = result.error.kind === 'rejected' ? new IdentityError('rejected') : apiError(result.error);
+        if (failure.code !== 'unavailable') throw failure;
         // DELETE may have committed before its reply was lost. One read can confirm revocation.
-        const status = await this.http('session', { headers: { Authorization: `Bearer ${session.accessToken}` } });
-        if (status.status !== 401) throw error;
+        const status = await api.getSession(session.accessToken);
+        if (status.ok || status.error.kind !== 'unauthorized') throw failure;
       }
     }
     await this.store.removeIfCurrent(session.accessToken);

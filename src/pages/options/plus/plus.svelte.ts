@@ -6,6 +6,7 @@ import { EMPTY_PLUS_STATE, type LaterFeedPlusState } from '../../../shared/later
 import type { LaterFeedAccountAction } from '../../../shared/laterfeedMessages';
 import type { PlusFlow } from './flow';
 import { loadPlusOffer, type PlusOfferState } from './offer';
+import { LaterFeedApi } from '../../../shared/laterfeedApi';
 
 const errors = {
   unconfigured: 'Plus isn’t configured in this build.',
@@ -83,7 +84,7 @@ export class PlusStore implements PlusFlow {
   }
   private async fetchOffer(): Promise<void> {
     this.offerState = { status: 'loading' };
-    try { this.offerState = await loadPlusOffer(__LATERFEED_API_ORIGIN__); }
+    try { this.offerState = await loadPlusOffer(__LATERFEED_API_ORIGIN__ ? new LaterFeedApi(__LATERFEED_API_ORIGIN__) : null); }
     catch {
       logger.error('Failed to load the LaterFeed Plus offer');
       this.offerState = { status: 'unavailable', reason: 'unavailable' };

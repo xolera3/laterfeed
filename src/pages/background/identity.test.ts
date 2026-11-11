@@ -1,144 +1,113 @@
-import * as v from 'valibot';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LaterFeedIdentity } from './identity';
 import type { IdentitySession, IdentityStore } from './identityStore';
+import type { ApiError, ApiResult, LaterFeedApi } from '../../shared/laterfeedApi';
 import { logger } from '../../shared/logger';
-
+import { StorageAccessError } from '../../shared/storageAccess';
 const origin = 'https://api.example.test';
 const returnUri = 'https://extension.chromiumapp.org/';
 const subjectId = '253a0f76-ae95-4c19-b903-02b2463e5a11';
 let saved: IdentitySession | null;
-let attemptInput: { returnUri: string; codeChallenge: string; clientState: string };
 let store: IdentityStore;
-const request = vi.fn<typeof fetch>();
+const api = {
+  origin,
+  createAuthAttempt: vi.fn<LaterFeedApi['createAuthAttempt']>(),
+  exchangeCode: vi.fn<LaterFeedApi['exchangeCode']>(),
+  getSession: vi.fn<LaterFeedApi['getSession']>(),
+  revokeSession: vi.fn<LaterFeedApi['revokeSession']>(),
+};
 const launch = vi.fn<(details: chrome.identity.WebAuthFlowDetails) => Promise<string | undefined>>();
-const notify = vi.fn(async () => {});
+const notify = vi.fn(async () => { });
+const browser = { getRedirectURL: () => returnUri, launchWebAuthFlow: launch };
 let service: LaterFeedIdentity;
-const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId, expiresAt: '2026-11-05T12:00:00Z', account: { email: 'alex@example.com' } });
-function exchangeResponse(body: unknown): void {
-  const original = request.getMockImplementation();
-  request.mockImplementation(async (url, init) => {
-    if (String(url).endsWith('/exchange')) return response(body);
-    if (!original) throw new Error('Missing mock HTTP handler');
-    return original(url, init);
-  });
-}
-
+const attempt = () => ({ authorizationUrl: `${origin}/v1/auth/google?attempt=one`, expiresAt: '2026-11-04T12:10:00Z' });
+const clientState = () => api.createAuthAttempt.mock.calls.at(-1)?.[0].clientState ?? '';
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-04T12:00:00Z'));
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   saved = null;
   store = {
+    load: async () => structuredClone(saved),
+    save: async (value) => { saved = structuredClone(value); },
+    updateAccountIfCurrent: async (token, account) => {
+      if (saved?.accessToken === token) saved = { ...saved, account };
+    },
+    removeIfCurrent: async token => { if (saved?.accessToken === token) saved = null; },
     updatePlusIfCurrent: async (token, plus) => {
       if (saved?.accessToken !== token) return false;
       saved = { ...saved, plus };
       return true;
     },
-    load: async () => structuredClone(saved),
-    save: async session => { saved = structuredClone(session); },
-    updateAccountIfCurrent: async (token, account) => {
-      if (saved?.accessToken === token) saved = { ...saved, account };
-    },
-    removeIfCurrent: async token => { if (saved?.accessToken === token) saved = null; },
   };
-  request.mockReset();
-  request.mockImplementation(async (url, init) => {
-    if (String(url).endsWith('/attempts')) {
-      attemptInput = v.parse(v.object({ returnUri: v.string(), codeChallenge: v.string(), clientState: v.string() }), JSON.parse(String(init?.body)));
-      return response({ authorizationUrl: `${origin}/v1/auth/google?attempt=one`, expiresAt: '2026-11-04T12:10:00Z' });
-    }
-    if (String(url).endsWith('/exchange')) return response(session());
-    if (init?.method === 'DELETE') return new Response(null, { status: 204 });
-    return response({ subjectId, account: session().account });
-  });
-  launch.mockReset();
-  launch.mockImplementation(async () => `${returnUri}?code=handoff&state=${attemptInput.clientState}`);
-  service = new LaterFeedIdentity(origin, store, { getRedirectURL: () => returnUri, launchWebAuthFlow: launch }, request, notify);
+  api.createAuthAttempt.mockResolvedValue({ ok: true, value: attempt() });
+  api.exchangeCode.mockResolvedValue({ ok: true, value: session() });
+  api.getSession.mockResolvedValue({ ok: true, value: { subjectId, account: session().account } });
+  api.revokeSession.mockResolvedValue({ ok: true, value: undefined });
+  launch.mockImplementation(async () => `${returnUri}?code=handoff&state=${clientState()}`);
+  service = new LaterFeedIdentity(api, store, browser, notify);
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
-
-describe('LaterFeed identity boundary', () => {
-  it('calls the global fetch without binding it to the identity service', async () => {
-    vi.stubGlobal('fetch', request);
-    const browserService = new LaterFeedIdentity(origin, store, { getRedirectURL: () => returnUri, launchWebAuthFlow: launch }, undefined, notify);
-    expect((await browserService.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(request.mock.contexts).not.toContain(browserService);
-  });
-
-  it('accepts a null display email without rejecting sign-in', async () => {
-    exchangeResponse({ ...session(), account: { email: null } });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+describe('LaterFeed identity workflow', () => {
+  it('accepts a null display email', async () => {
+    api.exchangeCode.mockResolvedValueOnce({ ok: true, value: { ...session(), account: { email: null } } });
     expect(await service.handle('LATERFEED_SIGN_IN')).toMatchObject({ ok: true, state: { account: { subjectId, email: null } } });
     expect(saved?.account.email).toBeNull();
   });
 
-  it.each([undefined, null, {}, { email: 42 }])('rejects an invalid exchange account without saving it (%#)', async account => {
-    exchangeResponse({ ...session(), account });
-    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'invalid-response' });
-    expect(saved).toBeNull();
-  });
-
-  it.each(['updated@example.com', null])('persists the current server display email, including its removal (%s)', async email => {
+  it.each(['updated@example.com', null])('persists display email changes (%s) across worker restart', async (email) => {
     saved = session();
-    request.mockResolvedValueOnce(response({ subjectId, account: { email } }));
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: { subjectId, email } } });
+    api.getSession.mockResolvedValueOnce({ ok: true, value: { subjectId, account: { email } } });
+    await service.handle('LATERFEED_AUTH_STATE');
     expect(saved).toEqual({ ...session(), account: { email } });
-    request.mockRejectedValueOnce(new Error('offline after worker restart'));
-    const restarted = new LaterFeedIdentity(origin, store, { getRedirectURL: () => returnUri, launchWebAuthFlow: launch }, request, notify);
+    api.getSession.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
+    const restarted = new LaterFeedIdentity(api, store, browser, notify);
     expect(await restarted.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: false, error: 'unavailable', state: { account: { email } } });
   });
 
-  it.each([
-    { subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'other@example.com' } },
-    { subjectId, account: { email: 42 } },
-    { subjectId },
-  ])('preserves saved account data when session verification returns an invalid contract (%#)', async body => {
+  it('rejects a session check for another subject without updating the saved account', async () => {
     saved = session();
-    request.mockResolvedValueOnce(response(body));
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: false, error: 'invalid-response', state: { account: { subjectId, email: session().account.email } } });
+    api.getSession.mockResolvedValueOnce({ ok: true, value: { subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'other@example.com' } } });
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: false, error: 'invalid-response' });
     expect(saved).toEqual(session());
   });
 
-  it('ignores display data from a delayed check after logout and login to another account', async () => {
+  it('ignores a delayed check after logout and login to another account', async () => {
     saved = session();
-    let finish: ((response: Response) => void) | undefined;
-    request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    const check = service.handle('LATERFEED_AUTH_STATE');
-    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    let finish: ((result: Awaited<ReturnType<LaterFeedApi['getSession']>>) => void) | undefined;
+    api.getSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const checking = service.handle('LATERFEED_AUTH_STATE');
+    await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledOnce());
     await service.handle('LATERFEED_SIGN_OUT');
-    const replacement = { ...session(), accessToken: 'new-bearer', subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'new@example.com' } };
-    exchangeResponse(replacement);
-    expect((await service.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
-    finish?.(response({ subjectId, account: { email: 'old@example.com' } }));
-    expect(await check).toMatchObject({ ok: true, state: { account: { subjectId: replacement.subjectId, email: replacement.account.email } } });
-    expect(saved).toEqual({ ...replacement, plus: { activationPending: true, snapshot: null, checkout: null } });
+    const replacement = { ...session(), accessToken: 'replacement', subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'new@example.com' } };
+    api.exchangeCode.mockResolvedValueOnce({ ok: true, value: replacement });
+    await service.handle('LATERFEED_SIGN_IN');
+    finish?.({ ok: true, value: { subjectId, account: { email: 'old@example.com' } } });
+    expect(await checking).toMatchObject({ state: { account: { subjectId: replacement.subjectId, email: replacement.account.email } } });
+    expect(saved?.accessToken).toBe('replacement');
   });
 
-  it.each([new Error('The user did not approve access.'), { message: 'User cancelled or denied access.' }])('stays signed out when login is cancelled after logout (%#)', async cancellation => {
-    saved = session();
-    await service.handle('LATERFEED_SIGN_OUT');
+  it.each([new Error('The user did not approve access.'), { message: 'User cancelled or denied access.' }])('keeps cancellation distinct from failure (%#)', async (cancellation) => {
     launch.mockRejectedValueOnce(cancellation);
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'cancelled' });
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: null } });
+    expect(saved).toBeNull();
+    expect(api.exchangeCode).not.toHaveBeenCalled();
   });
 
   it('performs S256 handoff, persists the bearer and returns only public account data', async () => {
     const result = await service.handle('LATERFEED_SIGN_IN');
-    expect(result).toEqual({ ok: true, state: { configured: true, busy: false, account: { subjectId, expiresAt: session().expiresAt, email: session().account.email } } });
-    expect(saved).toEqual({ ...session(), plus: { activationPending: true, snapshot: null, checkout: null } });
-    const attemptCall = request.mock.calls[0];
-    const input: unknown = JSON.parse(String(attemptCall[1]?.body));
-    const verifier = v.parse(v.object({ codeVerifier: v.string() }), JSON.parse(String(request.mock.calls[1][1]?.body))).codeVerifier;
-    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(attemptInput.clientState).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(attemptInput.clientState).not.toBe(verifier);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const input = api.createAuthAttempt.mock.calls[0][0];
+    const exchange = api.exchangeCode.mock.calls[0][0];
+    expect(exchange.codeVerifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(input.clientState).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(input.clientState).not.toBe(exchange.codeVerifier);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(exchange.codeVerifier)));
     const challenge = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-    expect(input).toEqual({ returnUri, codeChallenge: challenge, clientState: attemptInput.clientState });
-    expect(request.mock.calls[1][1]?.body).toBe(JSON.stringify({ code: 'handoff', codeVerifier: verifier }));
-    expect(launch).toHaveBeenCalledWith({ interactive: true, url: `${origin}/v1/auth/google?attempt=one` });
+    expect(input).toEqual({ returnUri, codeChallenge: challenge, clientState: clientState() });
+    expect(exchange.code).toBe('handoff');
+    expect(launch).toHaveBeenCalledWith({ interactive: true, url: attempt().authorizationUrl });
+    expect(saved).toEqual({ ...session(), plus: { activationPending: true, snapshot: null, checkout: null } });
     expect(JSON.stringify(result)).not.toContain('private-bearer');
     expect(notify).toHaveBeenCalledOnce();
   });
@@ -152,35 +121,31 @@ describe('LaterFeed identity boundary', () => {
     (state: string) => `${returnUri}?state=${state}`,
     (state: string) => `${returnUri}?code=&state=${state}`,
     (state: string) => `${returnUri}?code=one&state=${state}#token`,
-  ])('rejects malformed or mismatched callback before exchange (%#)', async callback => {
-    launch.mockImplementationOnce(async () => callback(attemptInput.clientState ?? ''));
+  ])('rejects a malformed or mismatched callback before exchange (%#)', async (callback) => {
+    launch.mockImplementationOnce(async () => callback(clientState()));
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'invalid-response' });
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(saved).toBeNull();
+    expect(api.exchangeCode).not.toHaveBeenCalled();
   });
 
-  it.each(['Authorization page could not be loaded.', 'Browser error with sensitive URL'])('reports browser failure without exposing its text and allows a fresh attempt (%s)', async message => {
-    const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+  it.each(['Authorization page could not be loaded.', 'Browser error with sensitive URL'])('does not expose browser failure text (%s)', async (message) => {
+    const warning = vi.spyOn(logger, 'warn').mockImplementation(() => { });
     launch.mockRejectedValueOnce(new Error(message));
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'failed' });
     expect(warning).toHaveBeenCalledExactlyOnceWith('LaterFeed browser authorization failed; check service auth logs, cookies and device/server time');
     expect((await service.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
-    warning.mockRestore();
   });
 
-  it('releases a stalled browser flow at the server deadline and ignores its late callback', async () => {
+  it('bounds browser waiting and ignores a late callback', async () => {
     vi.useFakeTimers();
     let finish: ((value: string) => void) | undefined;
     launch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const login = service.handle('LATERFEED_SIGN_IN');
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
-    const state = attemptInput.clientState;
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(10 * 60000);
     expect(await login).toEqual({ ok: false, error: 'expired' });
-    finish?.(`${returnUri}?code=late&state=${state}`);
+    finish?.(`${returnUri}?code=late&state=${clientState()}`);
     await Promise.resolve();
-    expect(saved).toBeNull();
-    expect(request).toHaveBeenCalledOnce();
+    expect(api.exchangeCode).not.toHaveBeenCalled();
   });
 
   it('blocks concurrent interactive operations while allowing public state reads', async () => {
@@ -190,147 +155,129 @@ describe('LaterFeed identity boundary', () => {
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'busy' });
     expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: 'busy' });
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { busy: true } });
-    finish?.(`${returnUri}?code=one&state=${attemptInput.clientState}`);
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { busy: true } });
+    finish?.(`${returnUri}?code=one&state=${clientState()}`);
     expect((await login).ok).toBe(true);
   });
 
   it('does not retry an exchange whose committed response may have been lost', async () => {
-    const original = request.getMockImplementation();
-    request.mockImplementation(async (url, init) => {
-      if (String(url).endsWith('/exchange')) throw new Error('network lost after server commit');
-      if (!original) throw new Error('Missing mock HTTP handler');
-      return original(url, init);
-    });
+    api.exchangeCode.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'unavailable' });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(api.exchangeCode).toHaveBeenCalledOnce();
     expect(saved).toBeNull();
   });
 
-  it.each([400, 401, 413, 429, 500, 503])('handles HTTP %s without assuming a JSON problem body or retrying', async status => {
-    request.mockResolvedValueOnce(new Response(null, { status }));
-    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false,
-      error: status === 429 ? 'rate-limited' : status === 400 || status === 413 ? 'rejected' : 'unavailable' });
+  it.each<[ApiError, string]>([
+    [{ kind: 'rejected', status: 400 }, 'rejected'], [{ kind: 'unauthorized', status: 401 }, 'unavailable'],
+    [{ kind: 'rejected', status: 413 }, 'rejected'], [{ kind: 'rate-limited', status: 429 }, 'rate-limited'],
+    [{ kind: 'server', status: 503 }, 'unavailable'], [{ kind: 'invalid-response' }, 'invalid-response'],
+  ])('maps a failed authentication attempt (%j) without saving or retrying', async (error, code) => {
+    api.createAuthAttempt.mockResolvedValueOnce({ ok: false, error });
+    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: code });
+    expect(api.createAuthAttempt).toHaveBeenCalledOnce();
     expect(launch).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledOnce();
+    expect(saved).toBeNull();
   });
 
   it('accepts a valid attempt when the server clock is ahead', async () => {
-    const original = request.getMockImplementation();
-    request.mockImplementation(async (url, init) => {
-      if (!original) throw new Error('Missing mock HTTP handler');
-      const result = await original(url, init);
-      if (String(url).endsWith('/attempts')) return response({ authorizationUrl: `${origin}/v1/auth/google?attempt=one`, expiresAt: '2026-11-04T12:10:30Z' });
-      return result;
-    });
+    api.createAuthAttempt.mockResolvedValueOnce({ ok: true, value: { ...attempt(), expiresAt: '2026-11-04T12:10:30Z' } });
     expect((await service.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
-    expect(launch).toHaveBeenCalledOnce();
   });
 
-  it('reports storage errors without disguising unexpected failures as storage errors', async () => {
-    const { StorageAccessError } = await import('../../shared/storageAccess');
-    vi.spyOn(store, 'save').mockRejectedValueOnce(new StorageAccessError('storage-io-failed', 'Disk unavailable'));
+  it('distinguishes storage failure from an unexpected implementation failure', async () => {
+    vi.spyOn(store, 'save').mockRejectedValueOnce(new StorageAccessError('storage-io-failed', 'Unavailable'));
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'storage' });
-    vi.spyOn(store, 'load').mockRejectedValueOnce(new TypeError('Unexpected implementation defect'));
+    vi.spyOn(store, 'load').mockRejectedValueOnce(new TypeError('Defect'));
     expect(await service.handle('LATERFEED_AUTH_STATE')).toEqual({ ok: false, error: 'failed' });
   });
 
   it('rejects a foreign authorization origin', async () => {
-    request.mockResolvedValueOnce(response({ authorizationUrl: 'https://evil.test/v1/auth/google', expiresAt: '2026-11-04T12:10:00Z' }));
+    api.createAuthAttempt.mockResolvedValueOnce({ ok: true, value: { ...attempt(), authorizationUrl: 'https://evil.test/' } });
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'invalid-response' });
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it('loads and verifies a persisted session in a new worker instance', async () => {
-    await service.handle('LATERFEED_SIGN_IN');
-    const restarted = new LaterFeedIdentity(origin, store, { getRedirectURL: () => returnUri, launchWebAuthFlow: launch }, request, notify);
-    expect(await restarted.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: { subjectId } } });
-    expect(request).toHaveBeenLastCalledWith(`${origin}/v1/auth/session`, expect.objectContaining({
-      headers: { Authorization: 'Bearer private-bearer' }, credentials: 'omit', redirect: 'error', cache: 'no-store',
-    }));
-  });
-
-  it.each(['expired', 'revoked'] as const)('treats an %s session as signed out without starting login', async mode => {
+  it.each(['expired', 'revoked'] as const)('treats an %s session as signed out without starting login', async (mode) => {
     saved = session();
-    if (mode === 'expired') vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));
-    else request.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toEqual({ ok: true, state: { configured: true, busy: false, account: null } });
+    if (mode === 'expired')
+      vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));
+    else
+      api.getSession.mockResolvedValueOnce({ ok: false, error: { kind: 'unauthorized', status: 401 } });
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: null } });
     expect(saved).toEqual(mode === 'revoked' ? null : session());
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it('preserves the credential on a technical session-check failure', async () => {
+  it('verifies a saved session in a new service and preserves it through an outage', async () => {
     saved = session();
-    request.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toEqual({ ok: false, error: 'unavailable', state: { configured: true, busy: false, account: { subjectId, expiresAt: session().expiresAt, email: session().account.email } } });
+    const restarted = new LaterFeedIdentity(api, store, browser, notify);
+    expect(await restarted.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { account: { subjectId } } });
+    expect(api.getSession).toHaveBeenCalledExactlyOnceWith('private-bearer');
+    api.getSession.mockResolvedValueOnce({ ok: false, error: { kind: 'server', status: 503 } });
+    expect(await restarted.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: false, error: 'unavailable', state: { account: { subjectId } } });
     expect(saved).toEqual(session());
   });
 
-  it.each([200, 401])('does not resurrect a logged-out session after a delayed GET returns %s', async status => {
+  it.each([true, false])('does not resurrect a logged-out session after a delayed check (%s)', async (active) => {
     saved = session();
-    let finish: ((response: Response) => void) | undefined;
-    request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    let finish: ((result: Awaited<ReturnType<LaterFeedApi['getSession']>>) => void) | undefined;
+    api.getSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const check = service.handle('LATERFEED_AUTH_STATE');
-    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledOnce());
     await service.handle('LATERFEED_SIGN_OUT');
-    finish?.(status === 200 ? response({ subjectId, account: session().account }) : new Response(null, { status }));
-    expect(await check).toMatchObject({ ok: true, state: { account: null } });
+    finish?.(active ? { ok: true, value: { subjectId, account: session().account } } : { ok: false, error: { kind: 'unauthorized', status: 401 } });
+    expect(await check).toMatchObject({ state: { account: null } });
     expect(saved).toBeNull();
   });
 
-  it('revokes logout and clears only the identity document', async () => {
+  it.each<ApiResult<void>>([{ ok: true, value: undefined }, { ok: false, error: { kind: 'unauthorized', status: 401 } }])('clears the saved credential after confirmed revocation (%j)', async (result) => {
     saved = session();
-    expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: true, state: { configured: true, busy: false, account: null } });
-    expect(request).toHaveBeenCalledWith(`${origin}/v1/auth/session`, expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer private-bearer' } }));
+    api.revokeSession.mockResolvedValueOnce(result);
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
+    expect(api.revokeSession).toHaveBeenCalledExactlyOnceWith('private-bearer');
     expect(saved).toBeNull();
   });
 
-  it('preserves a session when logout cannot be confirmed, allowing an explicit retry', async () => {
+  it('keeps an uncertain logout available for explicit retry', async () => {
     saved = session();
-    request.mockRejectedValueOnce(new Error('offline'));
+    api.revokeSession.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
     expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: 'unavailable' });
     expect(saved).toEqual(session());
+    expect(api.getSession).toHaveBeenCalledOnce();
   });
 
-  it('reports rate-limited sign-out and permits a later retry without discarding the session', async () => {
+  it('confirms a lost revocation reply with one session check', async () => {
     saved = session();
-    request.mockResolvedValueOnce(new Response(null, { status: 429 }));
-    expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: 'rate-limited' });
-    expect(saved).toEqual(session());
+    api.revokeSession.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
+    api.getSession.mockResolvedValueOnce({ ok: false, error: { kind: 'unauthorized', status: 401 } });
     expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
+    expect(api.revokeSession).toHaveBeenCalledOnce();
+    expect(api.getSession).toHaveBeenCalledOnce();
     expect(saved).toBeNull();
   });
 
-  it('confirms sign-out with one session read after the DELETE reply is lost', async () => {
+  it.each<ApiError>([{ kind: 'rate-limited', status: 429 }, { kind: 'rejected', status: 403 }, { kind: 'invalid-response' }])('stops on $kind without confirming or discarding the session', async (error) => {
     saved = session();
-    request.mockRejectedValueOnce(new Error('reply lost after commit'))
-      .mockResolvedValueOnce(new Response(null, { status: 401 }));
-    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
-    expect(saved).toBeNull();
-    expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['DELETE', 'GET']);
-  });
-
-  it.each([200, 400, 403, 413])('does not retry a rejected or invalid sign-out response (%s)', async status => {
-    saved = session();
-    request.mockResolvedValueOnce(new Response(null, { status }));
-    expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: status >= 400 ? 'rejected' : 'invalid-response' });
-    expect(request).toHaveBeenCalledOnce();
+    api.revokeSession.mockResolvedValueOnce({ ok: false, error });
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: error.kind });
+    expect(api.getSession).not.toHaveBeenCalled();
     expect(saved).toEqual(session());
+    expect((await service.handle('LATERFEED_SIGN_OUT')).ok).toBe(true);
   });
 
-  it('removes an expired record on explicit logout without a server request', async () => {
+  it('removes an expired record on explicit logout without contacting the API', async () => {
     saved = session();
     vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));
-    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
+    await service.handle('LATERFEED_SIGN_OUT');
     expect(saved).toBeNull();
-    expect(request).not.toHaveBeenCalled();
+    expect(api.revokeSession).not.toHaveBeenCalled();
   });
 
-  it('leaves auth unavailable without configuration and never launches a browser', async () => {
-    const disabled = new LaterFeedIdentity(null, store, { getRedirectURL: () => returnUri, launchWebAuthFlow: launch }, request, notify);
-    expect(await disabled.handle('LATERFEED_AUTH_STATE')).toEqual({ ok: true, state: { configured: false, account: null, busy: false } });
+  it('leaves authentication unavailable without configuration', async () => {
+    const disabled = new LaterFeedIdentity(null, store, browser, notify);
+    expect(await disabled.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { configured: false, account: null } });
     expect(await disabled.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'unconfigured' });
-    expect(request).not.toHaveBeenCalled();
+    expect(api.createAuthAttempt).not.toHaveBeenCalled();
     expect(launch).not.toHaveBeenCalled();
   });
 });

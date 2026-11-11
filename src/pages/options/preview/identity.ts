@@ -4,9 +4,9 @@ import '../plus/plus.css';
 import { initializeOptionsLayout } from '../layout';
 import { LaterFeedIdentity } from '../../background/identity';
 import * as v from 'valibot';
-import { IdentitySessionSchema, type IdentityStore } from '../../background/identityStore';
+import type { IdentityStore } from '../../background/identityStore';
 import { logger } from '../../../shared/logger';
-import type { LaterFeedAuthAction } from '../../../shared/laterfeedAuth';
+import { LaterFeedSessionSchema, type LaterFeedAuthAction } from '../../../shared/laterfeedAuth';
 
 /** Isolated preview origin and fake credentials; never calls extension APIs or a service. */
 async function start() {
@@ -24,7 +24,7 @@ async function start() {
     },
     load: async () => {
       const raw = localStorage.getItem(key);
-      return raw ? v.parse(IdentitySessionSchema, JSON.parse(raw)) : null;
+      return raw ? v.parse(LaterFeedSessionSchema, JSON.parse(raw)) : null;
     },
     save: async session => { localStorage.setItem(key, JSON.stringify(session)); },
     updateAccountIfCurrent: async (token, account) => {
@@ -45,26 +45,29 @@ async function start() {
     localStorage.removeItem(key);
     if (['signed-in', 'session-unavailable', 'no-email', 'long-email'].includes(scenario ?? '')) await store.save(session);
   }
-  const service = new LaterFeedIdentity('https://identity-preview.invalid', store, {
+  const service = new LaterFeedIdentity({
+    origin: 'https://identity-preview.invalid',
+    createAuthAttempt: async input => {
+      if (scenario === 'unavailable') return { ok: false, error: { kind: 'server', status: 503 } };
+      clientState = input.clientState;
+      return { ok: true, value: {
+        authorizationUrl: 'https://identity-preview.invalid/v1/auth/google?attempt=preview',
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      } };
+    },
+    exchangeCode: async () => ({ ok: true, value: session }),
+    getSession: async () => scenario === 'unavailable' || scenario === 'session-unavailable'
+      ? { ok: false, error: { kind: 'server', status: 503 } }
+      : { ok: true, value: { subjectId: session.subjectId, account: session.account } },
+    revokeSession: async () => scenario === 'unavailable'
+      ? { ok: false, error: { kind: 'server', status: 503 } } : { ok: true, value: undefined },
+  }, store, {
     getRedirectURL: () => 'https://preview.invalid/',
     launchWebAuthFlow: async () => {
-      if (scenario === 'cancelled') throw new Error('Simulated browser cancellation');
+      if (scenario === 'cancelled') throw new Error('The user did not approve access.');
       if (scenario === 'busy') return new Promise<string>(() => {});
       return `https://preview.invalid/?code=preview-code&state=${clientState}`;
     },
-  }, async (url, init) => {
-    if (scenario === 'unavailable') return new Response(null, { status: 503 });
-    if (scenario === 'session-unavailable' && !init?.method) return new Response(null, { status: 503 });
-    if (String(url).endsWith('/attempts')) {
-      clientState = v.parse(v.object({ clientState: v.string() }), JSON.parse(String(init?.body))).clientState;
-      return Response.json({
-        authorizationUrl: 'https://identity-preview.invalid/v1/auth/google?attempt=preview',
-        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
-      });
-    }
-    if (String(url).endsWith('/exchange')) return Response.json(session);
-    if (init?.method === 'DELETE') return new Response(null, { status: 204 });
-    return Response.json({ subjectId: session.subjectId, account: session.account });
   }, async () => {});
   mount(IdentityPanel, { target, props: {
     request: (action: LaterFeedAuthAction) => service.handle(action), subscribe: () => () => {},
