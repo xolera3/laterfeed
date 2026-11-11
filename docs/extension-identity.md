@@ -6,6 +6,17 @@ This document covers the extension's client-side integration only. The extension
 
 Set `LATERFEED_API_ORIGIN` to an HTTPS origin without a path, credentials, query or trailing slash before starting a development build:
 
+For repeatable local development, put these values in the gitignored `.env.development.local` at the project root:
+
+```dotenv
+LATERFEED_API_ORIGIN=https://<api-origin>
+LATERFEED_RECEIPT_PUBLIC_JWK=C:/path/to/public.jwk.json
+```
+
+Vite loads the environment for the dev/production build mode; explicit process environment values take precedence. The development-local file is not loaded for production builds. Both dev watchers watch the local environment files; restart an already-running watcher once after updating its watch configuration. Reload the installed extension after rebuilding so its updated permissions and configured origin take effect.
+
+Alternatively, pass the values in the shell that starts the watcher:
+
 ```powershell
 $env:LATERFEED_API_ORIGIN = 'https://<api-origin>'
 $env:LATERFEED_RECEIPT_PUBLIC_JWK = 'C:\path\to\public.jwk.json'
@@ -23,7 +34,7 @@ For each browser installation, obtain the callback with `chrome.identity.getRedi
 - The extension starts an interactive browser authorization flow, validates the callback origin/path and a single matching `state`, then exchanges the returned code with the configured API.
 - A session response exposes `accessToken`, `expiresAt`, `subjectId` and `account.email` (`string | null`). `subjectId` is the account key; email is display-only.
 - Reopening the account panel checks the saved session through `GET /v1/auth/session`. A matching valid response may update the display email. A `401` removes the checked credential; transport or response-validation failures preserve it and surface an error.
-- Sign-out revokes the session. If revocation fails technically, the session remains available for an explicit retry.
+- Sign-out revokes the session. After a technical DELETE failure, one session GET can confirm revocation through 401; otherwise the saved credential remains available for explicit retry. Rate limits are reported separately and stop immediately. Completed sign-out stays visible even if the subsequent Plus-settings update fails; the UI offers an explicit retry. Anonymous panel reads do not reset settings; observing removal of a previously saved Plus session still triggers downgrade. See [Plus lifecycle](plus-integration.md#workflow-and-persistence).
 
 These are the API facts consumed by this extension. Do not document server storage, internal state transitions, deployment milestones or unexposed service behavior in this repository.
 

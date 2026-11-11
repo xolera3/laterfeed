@@ -292,6 +292,32 @@ describe('LaterFeed identity boundary', () => {
     expect(saved).toEqual(session());
   });
 
+  it('reports rate-limited sign-out and permits a later retry without discarding the session', async () => {
+    saved = session();
+    request.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: 'rate-limited' });
+    expect(saved).toEqual(session());
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
+    expect(saved).toBeNull();
+  });
+
+  it('confirms sign-out with one session read after the DELETE reply is lost', async () => {
+    saved = session();
+    request.mockRejectedValueOnce(new Error('reply lost after commit'))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
+    expect(saved).toBeNull();
+    expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['DELETE', 'GET']);
+  });
+
+  it.each([200, 400, 403, 413])('does not retry a rejected or invalid sign-out response (%s)', async status => {
+    saved = session();
+    request.mockResolvedValueOnce(new Response(null, { status }));
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: status >= 400 ? 'rejected' : 'invalid-response' });
+    expect(request).toHaveBeenCalledOnce();
+    expect(saved).toEqual(session());
+  });
+
   it('removes an expired record on explicit logout without a server request', async () => {
     saved = session();
     vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));

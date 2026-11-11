@@ -106,12 +106,12 @@ describe('Plus UI preview account and access transitions', () => {
     preview.destroy();
   });
 
-  it('opens a reusable full view without a setting draft and exposes blocked-window errors', () => {
+  it('opens a reusable full view without a setting draft and exposes blocked-window errors', async () => {
     const preview = new PlusPreviewStore();
     preview.onRequest = vi.fn();
     preview.request();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    preview.openFullView('checkout');
+    await preview.checkout('popup');
     expect(open).toHaveBeenCalledWith(expect.stringContaining('surface=full#plus'), 'laterfeed-plus-preview');
     expect(readPreviewState().phase).toBe('checkout');
     expect(preview.error).toContain('blocked');

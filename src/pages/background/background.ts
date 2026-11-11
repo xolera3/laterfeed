@@ -22,6 +22,7 @@ import {
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
 import * as v from 'valibot';
 import { ExtensionMessageSchema } from '../../shared/schemas';
+import { isLaterFeedAccountMessage } from '../../shared/laterfeedMessages';
 import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
 import { handleSessionReport, saveAccountSettings, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
@@ -209,13 +210,13 @@ function dispatchDomainMessage(
   sendResponse: (value?: unknown) => void,
 ): void {
 
-  if (validMessage.type === 'LATERFEED_AUTH_STATE' || validMessage.type === 'LATERFEED_SIGN_IN' || validMessage.type === 'LATERFEED_SIGN_OUT'
-    || validMessage.type === 'LATERFEED_PLUS_REFRESH' || validMessage.type === 'LATERFEED_CHECKOUT') {
+  if (isLaterFeedAccountMessage(validMessage)) {
     if (!isOptionsSender(sender)) {
       sendResponse({ ok: false, error: 'forbidden' });
       return;
     }
-    void handleLaterFeedAccount(validMessage.type).then(sendResponse).catch(() => {
+    const openFullView = 'openFullView' in validMessage && validMessage.openFullView === true;
+    void handleLaterFeedAccount(validMessage.type, openFullView).then(sendResponse).catch(() => {
       logger.error('LaterFeed identity request failed');
       sendResponse({ ok: false, error: 'unavailable' });
     });

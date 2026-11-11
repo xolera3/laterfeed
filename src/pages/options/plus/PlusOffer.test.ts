@@ -21,6 +21,7 @@ beforeEach(() => {
   request.mockReset().mockImplementation(async () => Response.json(offer));
   settings = new SettingsStore();
   settings.selectedAccountId = 'profile';
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ ok: true, state: { configured: false, account: null, busy: false } })) } });
 });
 
 afterEach(() => {
@@ -42,6 +43,7 @@ describe('Plus offer in the real component', () => {
     expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
     expect(screen.getByText('One-time purchase · All future features included')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Included with Plus' })).toHaveTextContent('Scrollable Top Row');
+    expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', 'mailto:contact.xolera@gmail.com');
     const details = screen.getByText('Trial & purchase details');
     expect(screen.getByText(/Sign in to start your available trial/)).toBeVisible();
     await fireEvent.click(details);
@@ -59,7 +61,7 @@ describe('Plus offer in the real component', () => {
     flow.request();
     const onBack = vi.fn();
     render(PlusPage, { flow, surface: 'full', onBack });
-    expect(screen.getByRole('status')).toHaveTextContent('Loading current price');
+    expect(screen.getByText('Loading current price and trial terms…')).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
     const overlapping = flow.loadOffer();
     expect(request).toHaveBeenCalledOnce();

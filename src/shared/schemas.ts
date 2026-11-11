@@ -1,6 +1,7 @@
 /** Runtime schemas for untrusted extension boundary data. */
 
 import * as v from 'valibot';
+import { LaterFeedAccountMessageSchema } from './laterfeedMessages';
 
 import { AppSettingsSchema, DataSyncIdSchema, SessionInfoSchema } from './storageSchemas/v1';
 export {
@@ -34,11 +35,7 @@ export const RemoteConfigSchema = v.looseObject({
 
 /** Internal message contract for chrome.runtime.sendMessage. */
 export const ExtensionMessageSchema = v.variant('type', [
-  v.object({ type: v.literal('LATERFEED_AUTH_STATE') }),
-  v.object({ type: v.literal('LATERFEED_SIGN_IN') }),
-  v.object({ type: v.literal('LATERFEED_SIGN_OUT') }),
-  v.object({ type: v.literal('LATERFEED_PLUS_REFRESH') }),
-  v.object({ type: v.literal('LATERFEED_CHECKOUT') }),
+  ...LaterFeedAccountMessageSchema.options,
   v.object({ type: v.literal('GET_STORAGE_STATUS') }),
   v.object({ type: v.literal('RETRY_STORAGE_INITIALIZATION') }),
   v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema) }),

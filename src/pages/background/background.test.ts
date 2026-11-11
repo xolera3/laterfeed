@@ -195,7 +195,7 @@ describe('background service worker', () => {
   });
 
   describe('chrome.runtime.onMessage', () => {
-    it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT'])('rejects page-derived %s even with our extension ID', async type => {
+    it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_CHECKOUT_RESTART', 'LATERFEED_ACCOUNT_UPDATE'])('rejects page-derived %s even with our extension ID', async type => {
       for (const sender of [
         { id: 'laterfeed', url: 'https://www.youtube.com/', tab: { id: 4 } },
         { id: 'laterfeed', url: 'chrome-extension://laterfeed/other.html' },
@@ -209,11 +209,17 @@ describe('background service worker', () => {
       expect(identity.handleLaterFeedAccount).not.toHaveBeenCalled();
     });
 
-    it('accepts auth only from the actual extension options surface', async () => {
+    it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_CHECKOUT_RESTART', 'LATERFEED_ACCOUNT_UPDATE'])('routes %s from the actual extension options surface', async type => {
       const reply = vi.fn();
-      messageListener({ type: 'LATERFEED_SIGN_IN' }, { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html?plusAction=restore#plus' }, reply);
-      await vi.waitFor(() => expect(identity.handleLaterFeedAccount).toHaveBeenCalledWith('LATERFEED_SIGN_IN'));
+      messageListener({ type }, { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html?plusAction=restore#plus' }, reply);
+      await vi.waitFor(() => expect(identity.handleLaterFeedAccount).toHaveBeenCalledWith(type, false));
       await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ ok: true })));
+    });
+
+    it.each(['LATERFEED_CHECKOUT', 'LATERFEED_CHECKOUT_RESTART'])('passes the explicit full-page choice to %s', async type => {
+      const reply = vi.fn();
+      messageListener({ type, openFullView: true }, { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html' }, reply);
+      await vi.waitFor(() => expect(identity.handleLaterFeedAccount).toHaveBeenCalledWith(type, true));
     });
     it('serves the readiness status without waiting on domain storage access', async () => {
       const status = { status: 'error', code: 'migration-failed', message: 'pending' } as const;

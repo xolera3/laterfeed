@@ -1,4 +1,6 @@
 import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
+import * as v from 'valibot';
+import type { LaterFeedPlusState } from '../../../shared/laterfeedPlus';
 import { accountSettingsKey, DEFAULT_SYNC_META } from '../../../shared/storage';
 import { SettingsStore } from '../stores/settings.svelte';
 import {
@@ -15,13 +17,15 @@ const PREVIEW_OFFER = {
 
 /** A UI-only service stub. It never reads or writes chrome.storage. */
 export class PlusPreviewStore extends SettingsStore implements PlusFlow {
+  readonly signOutCleanupPending = false;
+  readonly serviceBusy = false;
   readonly isPreview = true;
   access = $state<PlusPreviewState['access']>('free');
   account = $state<{ email: string | null } | null>(null);
   readonly busy = false;
   readonly configured = true;
   get trialEndsAt(): string | null { return this.access === 'trial' ? '2026-11-16T12:00:00Z' : null; }
-  readonly checkoutStatus = 'none';
+  checkoutStatus = $state<LaterFeedPlusState['checkout']>('none');
   phase = $state<PlusPreviewState['phase']>('offer');
   error = $state('');
   offerState = $state<PlusOfferState>({ status: 'ready', offer: PREVIEW_OFFER });
@@ -32,6 +36,8 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     super();
     this.activeAccountId = PREVIEW_ACCOUNTS[0].id;
     this.loaded = true;
+    const checkout = v.safeParse(v.picklist(['none', 'pending', 'unknown', 'ready', 'failed', 'expired', 'completed']), new SvelteURLSearchParams(window.location.search).get('checkout'));
+    if (checkout.success) this.checkoutStatus = checkout.output;
     this.refresh();
     const offer = new SvelteURLSearchParams(window.location.search).get('offer');
     if (offer === 'loading') this.offerState = { status: 'loading' };
@@ -55,7 +61,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.settings = state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings;
     this.syncMeta = this.selectedAccountIsActive ? state.syncMeta : { ...DEFAULT_SYNC_META };
     this.access = state.access;
-    this.account = state.access !== 'free' ? { email: 'alex@example.com' } : null;
+    this.account = state.access !== 'free' || this.checkoutStatus !== 'none' ? { email: 'alex@example.com' } : null;
     this.phase = state.phase;
   }
 
@@ -128,13 +134,18 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.setPhase('offer');
   }
   async refreshAccess(): Promise<void> { this.refresh(); }
+  async loadCheckout(): Promise<void> { /* Studio never reads service checkout attempts. */ }
+  async restartCheckout(): Promise<void> { this.checkoutStatus = 'ready'; }
 
-  startService(phase: 'checkout', surface: 'popup' | 'full'): void {
-    if (surface === 'popup') this.openFullView(phase);
-    else this.setPhase(phase);
+  async checkout(surface: 'popup' | 'full'): Promise<void> {
+    if (this.checkoutStatus !== 'none') { this.checkoutStatus = 'ready'; return; }
+    if (surface === 'popup') this.openPreview('checkout');
+    else this.setPhase('checkout');
   }
 
-  openFullView(phase: 'checkout' | 'offer'): void {
+  openFullView(): void { this.openPreview('offer'); }
+
+  private openPreview(phase: 'checkout' | 'offer'): void {
     this.setPhase(phase);
     if (this.error) return;
     const url = new SvelteURL('../preview/app.html', window.location.href);

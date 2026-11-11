@@ -1,5 +1,5 @@
 import { resolve } from 'path';
-import { defineConfig, type BuildOptions } from 'vite';
+import { defineConfig, loadEnv, type BuildOptions } from 'vite';
 import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins.ts';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import manifest from './manifest.json' with { type: 'json' };
@@ -11,10 +11,11 @@ import { ReceiptKeySchema } from './src/shared/plusAccess';
 
 
 const isDev = process.env.__DEV__ === 'true';
+const identityEnv = loadEnv(isDev ? 'development' : 'production', import.meta.dirname, 'LATERFEED_');
 
 // Explicit opt-in for the development/testing identity server; no production default.
-const identityOrigin = process.env.LATERFEED_API_ORIGIN || null;
-const receiptKeyPath = process.env.LATERFEED_RECEIPT_PUBLIC_JWK;
+const identityOrigin = identityEnv.LATERFEED_API_ORIGIN || null;
+const receiptKeyPath = identityEnv.LATERFEED_RECEIPT_PUBLIC_JWK;
 // Explicit public-only dev trust. Never load a signing private key into a client build.
 const receiptKey = receiptKeyPath ? v.parse(ReceiptKeySchema, JSON.parse(readFileSync(receiptKeyPath, 'utf8'))) : null;
 if (identityOrigin) {

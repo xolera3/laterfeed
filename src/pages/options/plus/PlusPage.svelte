@@ -5,6 +5,7 @@
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import PlusIcon from '../icons/PlusIcon.svelte';
   import googleLogo from '../icons/google-g.png';
+  import { SUPPORT_EMAIL } from '../constants';
   import type { PlusFlow } from './flow';
   import './plus.css';
 
@@ -14,7 +15,12 @@
   const trialEnd = $derived(flow.trialEndsAt ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(flow.trialEndsAt)) : null);
   let root: HTMLDivElement;
 
-  onMount(() => { if (!flow.isPreview) void flow.loadOffer(); });
+  onMount(() => {
+    if (!flow.isPreview) {
+      void flow.loadOffer();
+      void flow.loadCheckout();
+    }
+  });
   $effect(() => {
     const phase = flow.phase;
     const access = flow.access;
@@ -31,7 +37,7 @@
 </script>
 
 <div class="plus-page" bind:this={root}>
-  <section class="settings-group plus-offer" aria-labelledby="plus-title" aria-busy={flow.busy}>
+  <section class="settings-group plus-offer" aria-labelledby="plus-title" aria-busy={flow.busy || flow.serviceBusy}>
     <div class="plus-header">
       <button class="plus-back" type="button" onclick={onBack} aria-label="Back to settings" title="Back to settings"><ArrowLeftIcon size={16} /></button>
       <div class="plus-wordmark"><PlusIcon size={20} /><span>LaterFeed Plus</span></div>
@@ -46,7 +52,7 @@
     {:else if flow.phase === 'checkout' && flow.isPreview}
       <h2 id="plus-title" tabindex="-1">Complete your purchase</h2>
       <p class="plus-description">Use the studio controls to preview the payment result.</p>
-      <button class="plus-text-button" type="button" onclick={() => flow.setPhase('offer')}>Back to Plus</button>
+      <button class="plus-text-button" type="button" onclick={() => flow.request()}>Back to Plus</button>
     {:else}
       <div class="plus-heading">
         <h2 id="plus-title" tabindex="-1">{flow.phase === 'ended' ? 'Your Plus access has ended' : 'More ways to watch your saved videos.'}</h2>
@@ -57,7 +63,7 @@
         <div class="plus-sign-in">
           <p class="plus-trial-lead">Try {offer.trialDurationDays} days free</p>
           <p class="plus-description">No card. No automatic charge.</p>
-          <button class="btn btn-primary plus-google-button plus-main-action" type="button" disabled={flow.busy || !flow.configured} onclick={() => flow.signIn()}>
+          <button class="btn btn-primary plus-google-button plus-main-action" type="button" disabled={flow.busy || flow.serviceBusy || !flow.configured} onclick={() => flow.signIn()}>
             <span class="plus-google-logo"><img src={googleLogo} alt="" width="20" height="20" /></span>{flow.busy ? 'Signing in…' : 'Continue with Google'}
           </button>
           <p class="plus-description plus-small">Sign in to start your available trial or use your existing Plus access.</p>
@@ -74,9 +80,15 @@
       </div>
     {/if}
 
-    {#if offer && flow.access !== 'purchased' && !(flow.phase === 'checkout' && flow.isPreview)}
+    {#if (offer || ['saved', 'pending', 'unknown', 'ready'].includes(flow.checkoutStatus)) && flow.access !== 'purchased' && !(flow.phase === 'checkout' && flow.isPreview)}
       <div class="plus-buy-section">
-        <button class="btn btn-primary plus-buy plus-main-action" type="button" disabled={flow.busy} onclick={() => flow.startService('checkout', surface)}><span>Buy Plus —</span><span>{price}</span></button>
+        <button class="btn btn-primary plus-buy plus-main-action" type="button" disabled={flow.busy || flow.serviceBusy} onclick={() => flow.checkoutStatus === 'expired' || flow.checkoutStatus === 'failed' ? flow.restartCheckout(surface) : flow.checkout(surface)}>
+          {#if flow.checkoutStatus === 'expired'}Create new payment link
+          {:else if flow.checkoutStatus === 'failed'}Try payment again
+          {:else if flow.checkoutStatus === 'ready' || flow.checkoutStatus === 'saved'}Continue payment
+          {:else if flow.checkoutStatus === 'pending' || flow.checkoutStatus === 'unknown'}Check payment preparation
+          {:else}<span>Buy Plus —</span><span>{price}</span>{/if}
+        </button>
         <p class="plus-purchase-promise">One-time purchase · All future features included</p>
         <details class="plus-terms">
           <summary>Trial & purchase details</summary>
@@ -92,22 +104,34 @@
         <button class="plus-text-button" type="button" disabled={flow.busy} onclick={() => flow.signOut()}>Sign out</button>
       </div>
     {:else if flow.phase === 'ended' || flow.hasAccess || (!flow.isPreview && !offer)}
-      <button class="plus-text-button" type="button" disabled={flow.busy || !flow.configured} onclick={() => flow.signIn()}>Continue with Google</button>
+      <button class="plus-text-button" type="button" disabled={flow.busy || flow.serviceBusy || !flow.configured} onclick={() => flow.signIn()}>Continue with Google</button>
     {/if}
 
-    {#if !flow.isPreview && flow.account && (flow.error || flow.checkoutStatus !== 'none') && flow.access !== 'purchased'}
+    {#if flow.account && (flow.error || flow.checkoutStatus !== 'none') && flow.access !== 'purchased'}
       <button class="plus-text-button" type="button" disabled={flow.busy} onclick={() => flow.refreshAccess()}>{flow.error ? 'Try again' : 'Check payment'}</button>
     {/if}
-    {#if flow.checkoutStatus === 'pending'}<p class="plus-description" role="status">Preparing your payment page. Select Buy Plus again to check.</p>{/if}
-    {#if flow.checkoutStatus === 'unknown'}<p class="plus-description" role="status">Payment preparation is taking longer. Select Buy Plus to check the same purchase.</p>{/if}
-    {#if flow.checkoutStatus === 'ready'}<p class="plus-description" role="status">Payment page opened. After paying, check your access here.</p>{/if}
+    {#if flow.signOutCleanupPending}
+      <button class="plus-text-button" type="button" disabled={flow.busy} onclick={() => flow.signOut()}>Try again</button>
+    {/if}
+    {#if flow.serviceBusy}
+      <button class="plus-text-button" type="button" disabled={flow.busy} onclick={() => flow.refreshAccess()}>Check status</button>
+    {/if}
+    {#if flow.access !== 'purchased'}
+      {#if flow.checkoutStatus === 'pending'}<p class="plus-description" role="status">Your payment page is being prepared. Check again shortly.</p>{/if}
+      {#if flow.checkoutStatus === 'unknown'}<p class="plus-description" role="status">We couldn’t confirm whether your payment page was created. Check again or contact support. Don’t start another payment.</p>{/if}
+      {#if flow.checkoutStatus === 'ready'}<p class="plus-description" role="status">Your payment link is ready. After paying, select Check payment or reopen the extension.</p>{/if}
+      {#if flow.checkoutStatus === 'expired'}<p class="plus-description" role="status">Your payment link has expired. Create a new link to continue.</p>{/if}
+      {#if flow.checkoutStatus === 'failed'}<p class="plus-description" role="status">We couldn’t prepare your payment page. You can try again.</p>{/if}
+      {#if flow.checkoutStatus === 'completed'}<p class="plus-description" role="status">This payment attempt has ended. Your current access is shown above. A refunded purchase does not provide Plus.</p>{/if}
+    {/if}
+    <a class="plus-text-button" href={`mailto:${SUPPORT_EMAIL}`}>Contact support</a>
     {#if flow.error || flow.phase === 'unavailable'}
       <p class="plus-error" role="alert">{flow.error || 'We couldn’t check your access. Please try again.'}</p>
     {/if}
-    {#if flow.busy}<p class="plus-description" role="status">Completing your request…</p>{/if}
+    {#if flow.busy || flow.serviceBusy}<p class="plus-description" role="status">Completing your request…</p>{/if}
     {#if flow.isPreview}<p class="plus-preview-note">Design preview · Example offer · No real payments</p>{/if}
   </section>
-  {#if surface === 'popup'}<button class="plus-text-button plus-expand" type="button" onclick={() => flow.openFullView('offer')}>Open in a full tab <ExternalLinkIcon size={13} /></button>{/if}
+  {#if surface === 'popup'}<button class="plus-text-button plus-expand" type="button" onclick={() => flow.openFullView()}>Open in a full tab <ExternalLinkIcon size={13} /></button>{/if}
 </div>
 
 {#snippet features()}

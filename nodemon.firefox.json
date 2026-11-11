@@ -4,6 +4,10 @@
   },
   "watch": [
     "src",
+    ".env",
+    ".env.local",
+    ".env.development",
+    ".env.development.local",
     "vite.config.base.ts",
     "vite.config.firefox.ts",
     "custom-vite-plugins.ts",
@@ -12,7 +16,7 @@
     "manifest.dev.json",
     "manifest.firefox.json"
   ],
-  "ext": "ts,tsx,svelte,css,html,json",
+  "ext": "ts,tsx,svelte,css,html,json,env,local,development",
   "ignore": [
     "src/**/*.test.ts",
     "src/**/*.spec.ts"

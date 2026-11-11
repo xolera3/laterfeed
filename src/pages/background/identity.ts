@@ -183,8 +183,20 @@ export class LaterFeedIdentity {
     const session = await this.store.load();
     if (!session) return;
     if (Date.parse(session.expiresAt) > Date.now()) {
-      const response = await this.http('session', { method: 'DELETE', headers: { Authorization: `Bearer ${session.accessToken}` } });
-      if (response.status !== 204 && response.status !== 401) throw new IdentityError('unavailable');
+      try {
+        const response = await this.http('session', { method: 'DELETE', headers: { Authorization: `Bearer ${session.accessToken}` } });
+        if (response.status !== 204 && response.status !== 401) {
+          logger.warn('LaterFeed sign-out was not confirmed', { status: response.status });
+          const code = response.status === 429 ? 'rate-limited' : response.status >= 500 ? 'unavailable'
+            : response.status >= 400 ? 'rejected' : 'invalid-response';
+          throw new IdentityError(code);
+        }
+      } catch (error) {
+        if (!(error instanceof IdentityError) || error.code !== 'unavailable') throw error;
+        // DELETE may have committed before its reply was lost. One read can confirm revocation.
+        const status = await this.http('session', { headers: { Authorization: `Bearer ${session.accessToken}` } });
+        if (status.status !== 401) throw error;
+      }
     }
     await this.store.removeIfCurrent(session.accessToken);
   }

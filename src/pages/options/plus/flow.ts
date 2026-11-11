@@ -2,8 +2,7 @@ import { getContext, setContext } from 'svelte';
 import type { PlusOfferState } from './offer';
 import type { LaterFeedPlusState } from '../../../shared/laterfeedPlus';
 
-type PlusServicePhase = 'offer' | 'checkout';
-type PlusPhase = PlusServicePhase | 'complete' | 'unavailable' | 'ended';
+type PlusPhase = 'offer' | 'checkout' | 'complete' | 'unavailable' | 'ended';
 
 /** Shared UI contract; the studio owns simulated access and persistence separately. */
 export interface PlusFlow {
@@ -16,22 +15,25 @@ export interface PlusFlow {
   readonly canUseLargeSync: boolean;
   readonly account: { email: string | null } | null;
   readonly busy: boolean;
+  readonly serviceBusy: boolean;
   readonly configured: boolean;
   readonly trialEndsAt: string | null;
   readonly checkoutStatus: LaterFeedPlusState['checkout'];
   readonly phase: PlusPhase;
   readonly error: string;
+  readonly signOutCleanupPending: boolean;
   readonly offerState: PlusOfferState;
   loadOffer(): Promise<void>;
   request(): void;
-  setPhase(phase: PlusPhase): void;
-  startService(phase: 'checkout', surface: 'popup' | 'full'): void;
-  openFullView(phase: PlusServicePhase): void;
+  checkout(surface: 'popup' | 'full'): Promise<void>;
+  openFullView(): void;
   initialize(): Promise<void>;
   setupAccessListener(): () => void;
   signIn(): Promise<void>;
   signOut(): Promise<void>;
   refreshAccess(): Promise<void>;
+  loadCheckout(): Promise<void>;
+  restartCheckout(surface: 'popup' | 'full'): Promise<void>;
 }
 
 const PLUS_CONTEXT = Symbol('plus');

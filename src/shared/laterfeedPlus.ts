@@ -17,12 +17,14 @@ export const AccessSnapshotSchema = v.object({
 });
 export type AccessSnapshot = v.InferOutput<typeof AccessSnapshotSchema>;
 
-export const CheckoutStatusSchema = v.object({
+export const CheckoutStatusSchema = v.pipe(v.object({
   attemptId: uuid,
-  state: v.picklist(['Pending', 'Unknown', 'Ready']),
+  state: v.picklist(['Pending', 'Unknown', 'Ready', 'Failed']),
   offer: v.object({ group: v.string(), amountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(1)), currency: v.literal('USD') }),
   checkoutUrl: v.nullable(v.pipe(v.string(), v.url())),
-});
+  paymentOutcome: v.picklist(['Unconfirmed', 'Completed', 'Expired']),
+}), v.check(status => (status.state === 'Ready' && status.paymentOutcome === 'Unconfirmed')
+  ? status.checkoutUrl !== null : status.checkoutUrl === null, 'Checkout URL does not match payment state'));
 
 /** Stored with the session: each field has a restart recovery consumer. */
 export const PlusSessionSchema = v.object({
@@ -37,9 +39,8 @@ export interface LaterFeedPlusState {
   access: 'free' | 'trial' | 'purchased';
   trialEndsAt: string | null;
   ended: boolean;
-  error: 'unconfigured' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | null;
-  checkout: 'none' | 'pending' | 'unknown' | 'ready';
+  error: 'unconfigured' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | 'checkout-unavailable' | 'checkout-timeout' | 'checkout-rejected' | 'settings-reset' | null;
+  checkout: 'none' | 'saved' | 'pending' | 'unknown' | 'ready' | 'failed' | 'expired' | 'completed';
 }
 
-export type LaterFeedPlusAction = 'LATERFEED_PLUS_REFRESH' | 'LATERFEED_CHECKOUT';
 export const EMPTY_PLUS_STATE: LaterFeedPlusState = { access: 'free', trialEndsAt: null, ended: false, error: null, checkout: 'none' };
