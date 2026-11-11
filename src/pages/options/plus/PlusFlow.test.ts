@@ -42,6 +42,16 @@ function expectDefaultDisplayModeSelected() {
 }
 
 describe('Plus interactions in the real settings UI', () => {
+  it.each(['signed-in-free', 'signout-error', 'long-email'])('preserves the %s account fixture through app initialization', async scenario => {
+    history.replaceState(null, '', `?ui=${scenario}#plus`);
+    renderPreview();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
+    expect(screen.getByText(scenario === 'long-email' ? 'alex.with.a.very.long.account.address@example.com' : 'alex@example.com')).toBeVisible();
+    await act(() => preview.loadAll());
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  });
+
   it('requires a fresh Scrollable Top Row choice after access returns', async () => {
     renderPreview();
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Scrollable Top Row/ }));

@@ -20,12 +20,14 @@
   const offerQuery = $derived(offerScenario === 'ready' ? '' : `&offer=${offerScenario}`);
   let checkoutScenario = $state(params.get('checkout') ?? 'none');
   const checkoutQuery = $derived(checkoutScenario === 'none' ? '' : `&checkout=${encodeURIComponent(checkoutScenario)}`);
+  let uiScenario = $state(params.get('ui') ?? 'ready');
+  const uiQuery = $derived(uiScenario === 'ready' ? '' : `&ui=${encodeURIComponent(uiScenario)}`);
   let page = $state(['plus', 'about', 'identity'].includes(params.get('page') ?? '') ? (params.get('page') ?? 'settings') : 'settings');
   let identityScenario = $state(['signed-in', 'no-email', 'long-email', 'cancelled', 'unavailable', 'session-unavailable', 'busy', 'resume'].includes(params.get('identityScenario') ?? '') ? (params.get('identityScenario') ?? 'signed-out') : 'signed-out');
   const appUrl = $derived(page === 'identity'
     ? `./identity.html?surface=${surface}&scenario=${identityScenario}`
-    : `./app.html?surface=${surface}&icon=${icon}&edit=${edit}${offerQuery}${checkoutQuery}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
-  const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${offerQuery}${checkoutQuery}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
+    : `./app.html?surface=${surface}&icon=${icon}&edit=${edit}${offerQuery}${checkoutQuery}${uiQuery}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
+  const baselineUrl = $derived(`./app.html?surface=${surface}&icon=sparkles&edit=combined${offerQuery}${checkoutQuery}${uiQuery}${page === 'plus' ? '#plus' : page === 'about' ? '#about' : ''}`);
 
   onMount(() => {
     const refresh = (event: StorageEvent) => {
@@ -45,6 +47,8 @@
     url.searchParams.set('compare', compare ? '1' : '0');
     url.searchParams.set('offer', offerScenario);
     url.searchParams.set('checkout', checkoutScenario);
+    if (uiScenario !== 'ready') url.searchParams.set('ui', uiScenario);
+    else url.searchParams.delete('ui');
     try { window.history.replaceState(null, '', url); }
     catch (cause) { logger.error('Failed to preserve UI studio view in URL', cause); }
   });
@@ -136,11 +140,22 @@
     </label>
     <label>Checkout
       <select bind:value={checkoutScenario}>
-        <option value="none">None</option><option value="pending">Preparing</option>
+        <option value="none">None</option><option value="saved">Saved attempt</option><option value="pending">Preparing</option>
         <option value="unknown">Unknown · support</option><option value="ready">Ready to continue</option>
         <option value="failed">Failed · try again</option><option value="expired">Expired · new link</option><option value="completed">Completed · no paid access</option>
       </select>
     </label>
+    {#if page === 'plus'}
+      <label>Plus UI state
+        <select bind:value={uiScenario}>
+          <option value="ready">Default</option><option value="checking">Initial access check</option>
+          <option value="signing-in">Google window open</option><option value="worker-busy">Another panel is busy</option>
+          <option value="cancelled">Sign-in cancelled</option><option value="access-error">Access check failed</option>
+          <option value="signout-error">Sign-out failed</option><option value="signed-in-free">Signed in · Free</option>
+          <option value="long-email">Long account email</option>
+        </select>
+      </label>
+    {/if}
     <button type="button" disabled={snapshot.access === 'free'} onclick={() => saveState(downgradePreviewState(readPreviewState()))}>End access</button>
     <button type="button" onclick={() => resetScenario('free')}>Reset to Free</button>
     {/if}

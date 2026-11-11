@@ -6,7 +6,7 @@ import type { AccessSnapshot } from '../../shared/laterfeedPlus';
 import type { ApiError, ApiResult, CheckoutStatus, LaterFeedApi } from '../../shared/laterfeedApi';
 import type { IdentitySession, IdentityStore } from './identityStore';
 import { LaterFeedAccount } from './plusAccount';
-import type { LaterFeedAuthAction, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
+import type { LaterFeedAccountProgress, LaterFeedAuthAction, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
 const key = v.parse(ReceiptKeySchema, vectors.publicJwk);
 const checkedAt = new Date(vectors.verifyAt * 1000).toISOString();
 const endsAt = new Date(vectors.expiresAt * 1000).toISOString();
@@ -18,7 +18,7 @@ const api = {
 };
 const open = vi.fn(async (_url: string) => { });
 const changed = vi.fn(async () => { });
-const notify = vi.fn(async () => { });
+const notify = vi.fn<(progress?: LaterFeedAccountProgress) => Promise<void>>(async () => { });
 const openPage = vi.fn(async () => { });
 const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', account: { email: 'alex@example.com' } });
 const identity = { handle: vi.fn<(action: LaterFeedAuthAction) => Promise<LaterFeedAuthResult>>() };
@@ -76,6 +76,42 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe('LaterFeed account workflow', () => {
+  it.each([
+    { action: 'LATERFEED_SIGN_IN', popup: false },
+    { action: 'LATERFEED_CHECKOUT', popup: false },
+    { action: 'LATERFEED_CHECKOUT', popup: true },
+  ] as const)('publishes the actual stage during $action (popup handoff: $popup)', async ({ action, popup }) => {
+    let finishAuth: (result: LaterFeedAuthResult) => void = () => { throw new Error('Sign-in did not start'); };
+    let finishAccess: (result: ApiResult<AccessSnapshot>) => void = () => { throw new Error('Access check did not start'); };
+    let finishCheckout: (result: ApiResult<CheckoutStatus>) => void = () => { throw new Error('Checkout did not start'); };
+    identity.handle.mockImplementationOnce(() => new Promise(resolve => { finishAuth = resolve; }));
+    api.activateTrial.mockImplementationOnce(() => new Promise(resolve => { finishAccess = resolve; }));
+    api.createCheckout.mockImplementationOnce(() => new Promise(resolve => { finishCheckout = resolve; }));
+    const service = account();
+    const pending = service.handle(action, popup);
+    await vi.waitFor(() => expect(identity.handle).toHaveBeenCalledWith('LATERFEED_SIGN_IN'));
+    for (const read of ['LATERFEED_AUTH_STATE', 'LATERFEED_ACCOUNT_UPDATE'] as const) {
+      expect(await service.handle(read)).toMatchObject({ state: { busy: true, progress: 'signing-in' } });
+    }
+    expect(api.createCheckout).not.toHaveBeenCalled();
+    if (popup) expect(openPage).toHaveBeenCalledOnce();
+    saved = { ...session(), plus: { activationPending: true, snapshot: null, checkout: null } };
+    finishAuth({ ok: true, state: { configured: true, busy: false, account: null } });
+    await vi.waitFor(() => expect(api.activateTrial).toHaveBeenCalledOnce());
+    expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({ state: { busy: true, progress: 'checking-access' } });
+    finishAccess({ ok: true, value: snapshot() });
+    if (action === 'LATERFEED_CHECKOUT') {
+      await vi.waitFor(() => expect(api.createCheckout).toHaveBeenCalledOnce());
+      expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { busy: true, progress: 'preparing-payment' } });
+      finishCheckout({ ok: true, value: checkoutStatus() });
+    }
+    await pending;
+    expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({ state: { busy: false } });
+    expect(notify.mock.calls).toEqual(action === 'LATERFEED_SIGN_IN'
+      ? [['signing-in'], ['checking-access'], []]
+      : [['signing-in'], ['checking-access'], ['preparing-payment'], []]);
+  });
+
   it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_ACCOUNT_UPDATE'] as const)('leaves an anonymous installation unchanged on %s', async (action) => {
     expect(await account().handle(action)).toMatchObject({ state: { account: null, plus: { access: 'free', error: null, checkout: 'none' } } });
     expect(changed).not.toHaveBeenCalled();
@@ -175,7 +211,7 @@ describe('LaterFeed account workflow', () => {
     expect(api.getCheckout).toHaveBeenCalledExactlyOnceWith('private-bearer', attemptId, { timeoutMs: 8000 });
     expect(api.createCheckout).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
-    expect(notify).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toEqual([['checking-payment'], []]);
   });
 
   it('recovers an unknown POST result using the saved key without opening payment', async () => {

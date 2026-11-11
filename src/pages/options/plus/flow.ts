@@ -1,6 +1,7 @@
 import { getContext, setContext } from 'svelte';
 import type { PlusOfferState } from './offer';
 import type { LaterFeedPlusState } from '../../../shared/laterfeedPlus';
+import type { LaterFeedAccountProgress } from '../../../shared/laterfeedAuth';
 
 type PlusPhase = 'offer' | 'checkout' | 'complete' | 'unavailable' | 'ended';
 
@@ -15,13 +16,15 @@ export interface PlusFlow {
   readonly canUseLargeSync: boolean;
   readonly account: { email: string | null } | null;
   readonly busy: boolean;
+  readonly initialized: boolean;
+  readonly cancelled: boolean;
   readonly serviceBusy: boolean;
+  readonly progress: LaterFeedAccountProgress | null;
   readonly configured: boolean;
   readonly trialEndsAt: string | null;
   readonly checkoutStatus: LaterFeedPlusState['checkout'];
   readonly phase: PlusPhase;
   readonly error: string;
-  readonly signOutCleanupPending: boolean;
   readonly offerState: PlusOfferState;
   loadOffer(): Promise<void>;
   request(): void;
@@ -32,6 +35,7 @@ export interface PlusFlow {
   signIn(): Promise<void>;
   signOut(): Promise<void>;
   refreshAccess(): Promise<void>;
+  retry(surface: 'popup' | 'full'): Promise<void>;
   loadCheckout(): Promise<void>;
   restartCheckout(surface: 'popup' | 'full'): Promise<void>;
 }

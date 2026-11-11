@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { EMPTY_PLUS_STATE, type AccessSnapshot, type LaterFeedPlusState, type PlusSession } from '../../shared/laterfeedPlus';
 import { LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
-import type { LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
+import type { LaterFeedAccountProgress, LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
 import { canReplaceReceipt, receiptHasAccess, receiptMatchesSnapshot, verifyPlusReceipt, type ReceiptClaims, type ReceiptKey } from '../../shared/plusAccess';
 import { LaterFeedIdentity } from './identity';
 import { createIdentityStore, type IdentitySession, type IdentityStore } from './identityStore';
@@ -25,7 +25,7 @@ function decision(snapshot: AccessSnapshot | null): string {
 
 /** Worker-owned account operations survive popup closure; activation and preparation reads are bounded. */
 export class LaterFeedAccount {
-  private operation: { action: Action; result: Promise<LaterFeedAuthResult> } | null = null;
+  private operation: { action: Action; progress: LaterFeedAccountProgress; result: Promise<LaterFeedAuthResult> } | null = null;
   private lastResult: LaterFeedAuthResult | null = null;
   private changedDuringOperation = false;
   constructor(
@@ -35,8 +35,9 @@ export class LaterFeedAccount {
     private readonly identity: Pick<LaterFeedIdentity, 'handle'>,
     private readonly openCheckout: (url: string) => Promise<void> = async url => { await chrome.tabs.create({ url }); },
     private readonly accessChanged: (claims: ReceiptClaims | null, downgrade: boolean) => Promise<void> = async () => {},
-    private readonly notify: () => Promise<void> = async () => {
-      await chrome.storage.session.set({ [LATERFEED_AUTH_CHANGED_KEY]: crypto.randomUUID() });
+    private readonly notify: (progress?: LaterFeedAccountProgress) => Promise<void> = async progress => {
+      const id = crypto.randomUUID();
+      await chrome.storage.session.set({ [LATERFEED_AUTH_CHANGED_KEY]: progress ? { id, progress } : id });
     },
     private readonly openPlusPage: () => Promise<void> = async () => {
       await chrome.tabs.create({ url: `${chrome.runtime.getURL('src/pages/options/index.html')}#plus` });
@@ -45,7 +46,7 @@ export class LaterFeedAccount {
 
   async handle(action: Action, openFullView = false): Promise<LaterFeedAuthResult> {
     if (action === 'LATERFEED_ACCOUNT_UPDATE') {
-      if (this.operation) return { ok: true, state: { ...await this.state(), busy: true } };
+      if (this.operation) return this.runningState();
       return this.lastResult ?? this.handle('LATERFEED_AUTH_STATE');
     }
     if (this.operation) {
@@ -56,11 +57,11 @@ export class LaterFeedAccount {
         return this.handle(action, openFullView);
       }
       if (action !== 'LATERFEED_AUTH_STATE') return { ok: false, error: 'busy' };
-      return { ok: true, state: { ...await this.state(), busy: true } };
+      return this.runningState();
     }
     this.changedDuringOperation = false;
     const operation = this.run(action, openFullView);
-    this.operation = { action, result: operation };
+    this.operation = { action, progress: 'checking-access', result: operation };
     let result: LaterFeedAuthResult | undefined;
     try { result = await operation; return result; }
     finally {
@@ -71,12 +72,27 @@ export class LaterFeedAccount {
         this.lastResult = result ? { ...result, action } : null;
       }
       try {
-        if (action !== 'LATERFEED_AUTH_STATE' && action !== 'LATERFEED_CHECKOUT_STATE' || this.changedDuringOperation) {
+        if (action !== 'LATERFEED_AUTH_STATE' || this.changedDuringOperation) {
           await this.notify();
         }
       }
       catch { logger.warn('Could not notify options pages about LaterFeed access changes'); }
     }
+  }
+
+  private async runningState(): Promise<LaterFeedAuthResult> {
+    const state = await this.state();
+    // The operation can finish while the saved account/receipt is being read.
+    return this.operation
+      ? { ok: true, state: { ...state, busy: true, progress: this.operation.progress } }
+      : this.lastResult ?? { ok: true, state };
+  }
+
+  private async setProgress(progress: LaterFeedAccountProgress): Promise<void> {
+    if (!this.operation || this.operation.progress === progress) return;
+    this.operation.progress = progress;
+    try { await this.notify(progress); }
+    catch { logger.warn('Could not notify options pages about LaterFeed progress'); }
   }
 
   private async state(error: LaterFeedPlusState['error'] = null, checkout: LaterFeedPlusState['checkout'] = 'none'): Promise<LaterFeedAuthState> {
@@ -118,6 +134,10 @@ export class LaterFeedAccount {
   private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE'>, openFullView: boolean): Promise<LaterFeedAuthResult> {
     const existing = await this.store.load();
     const purchasing = action === 'LATERFEED_CHECKOUT' || action === 'LATERFEED_CHECKOUT_RESTART';
+    const authAction = purchasing
+      ? existing && Date.parse(existing.expiresAt) > Date.now() ? 'LATERFEED_AUTH_STATE' : 'LATERFEED_SIGN_IN'
+      : action === 'LATERFEED_PLUS_REFRESH' || action === 'LATERFEED_CHECKOUT_STATE' ? 'LATERFEED_AUTH_STATE' : action;
+    await this.setProgress(authAction === 'LATERFEED_SIGN_IN' ? 'signing-in' : authAction === 'LATERFEED_SIGN_OUT' ? 'signing-out' : 'checking-access');
     if (openFullView && purchasing) {
       try { await this.openPlusPage(); }
       catch {
@@ -125,9 +145,6 @@ export class LaterFeedAccount {
         return { ok: true, state: await this.state('checkout') };
       }
     }
-    const authAction = purchasing
-      ? existing && Date.parse(existing.expiresAt) > Date.now() ? 'LATERFEED_AUTH_STATE' : 'LATERFEED_SIGN_IN'
-      : action === 'LATERFEED_PLUS_REFRESH' || action === 'LATERFEED_CHECKOUT_STATE' ? 'LATERFEED_AUTH_STATE' : action;
     const auth = await this.identity.handle(authAction);
     if (!auth.ok) {
       try {
@@ -144,6 +161,7 @@ export class LaterFeedAccount {
     if (action === 'LATERFEED_SIGN_OUT') {
       return this.signedOutState();
     }
+    await this.setProgress('checking-access');
     let session = await this.store.load();
     if (!session) {
       if (existing?.plus) {
@@ -175,6 +193,7 @@ export class LaterFeedAccount {
       if (purchasing || action === 'LATERFEED_CHECKOUT_STATE') {
         // Trial is access, not a purchase; it must not prevent checkout.
         if (purchasing && claims && receiptHasAccess(claims) && claims.basis[0] !== 'trial') return { ok: true, state: await this.state() };
+        await this.setProgress(purchasing ? 'preparing-payment' : 'checking-payment');
         const checkout = await this.checkout(this.api, session, action === 'LATERFEED_CHECKOUT_RESTART' ? 'restart' : purchasing ? 'open' : 'read');
         return { ok: true, state: await this.state(null, checkout) };
       }
@@ -288,6 +307,7 @@ export class LaterFeedAccount {
     }
     if (status.paymentOutcome === 'Completed') {
       if (!await this.store.updatePlusIfCurrent(session.accessToken, { ...plus, checkout: null })) throw new AccessError('signed-out');
+      await this.setProgress('checking-access');
       await this.refresh(api, { ...session, plus: { ...plus, checkout: null } });
       return 'completed';
     }

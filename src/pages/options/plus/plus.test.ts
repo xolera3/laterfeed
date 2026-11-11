@@ -53,6 +53,59 @@ afterEach(() => {
 });
 
 describe('Plus in the extension settings', () => {
+  it.each(['sign-in', 'popup checkout', 'full checkout'])('receives Google progress while its own %s IPC call is pending', async action => {
+    sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: false, account: null } });
+    const flow = new PlusStore();
+    await flow.initialize();
+    const dispose = flow.setupAccessListener();
+    let finish: (result: unknown) => void = () => { throw new Error('Request did not start'); };
+    sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = action === 'sign-in' ? flow.signIn() : flow.checkout(action === 'popup checkout' ? 'popup' : 'full');
+    const changed = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0][0];
+    changed({ laterfeedAuthChanged: { newValue: { id: 'progress', progress: 'signing-in' } } }, 'session');
+    expect(flow.busy).toBe(true);
+    expect(flow.progress).toBe('signing-in');
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    finish({ ok: false, error: 'cancelled' });
+    await pending;
+    expect(flow.cancelled).toBe(true);
+    expect(flow.progress).toBeNull();
+    expect(flow.serviceBusy).toBe(false);
+    dispose();
+  });
+
+  it('initializes another window with the current Google stage and follows subsequent stages to completion', async () => {
+    sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: true, progress: 'signing-in', account: null } });
+    const flow = new PlusStore();
+    const dispose = flow.setupAccessListener();
+    await flow.initialize();
+    expect(flow.progress).toBe('signing-in');
+    expect(flow.serviceBusy).toBe(true);
+    const changed = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0][0];
+    changed({ laterfeedAuthChanged: { newValue: { id: 'next', progress: 'checking-access' } } }, 'session');
+    expect(flow.progress).toBe('checking-access');
+    sendMessage.mockResolvedValueOnce({ ok: true, action: 'LATERFEED_SIGN_IN', state: {
+      configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'trial' },
+    } });
+    changed({ laterfeedAuthChanged: { newValue: 'finished' } }, 'session');
+    await waitFor(() => expect(flow.serviceBusy).toBe(false));
+    expect(flow.progress).toBeNull();
+    expect(flow.access).toBe('trial');
+    dispose();
+  });
+
+  it('does not replace an observed operation with a competing saved-checkout read on entering Plus', async () => {
+    sendMessage.mockResolvedValueOnce({ ok: true, state: {
+      configured: true, busy: true, progress: 'checking-access', account: { email: 'alex@example.com' },
+      plus: { access: 'trial', checkout: 'saved' },
+    } });
+    const flow = new PlusStore();
+    await flow.loadCheckout();
+    expect(flow.progress).toBe('checking-access');
+    expect(flow.serviceBusy).toBe(true);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'LATERFEED_AUTH_STATE' }));
+  });
+
   it('opens Plus for a new anonymous account without a sign-out recovery message or action', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: null, busy: false,
       plus: { access: 'free', error: null, checkout: 'none' } } });

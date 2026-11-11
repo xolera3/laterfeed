@@ -3,6 +3,11 @@ import type { LaterFeedPlusState } from './laterfeedPlus';
 import type { LaterFeedAccountAction } from './laterfeedMessages';
 export type { LaterFeedAuthAction } from './laterfeedMessages';
 
+const AccountProgressSchema = v.picklist(['signing-in', 'signing-out', 'checking-access', 'preparing-payment', 'checking-payment']);
+export type LaterFeedAccountProgress = v.InferOutput<typeof AccountProgressSchema>;
+/** Transient change-event metadata, not a saved operation or recovery record. */
+export const LaterFeedProgressSignalSchema = v.object({ progress: AccountProgressSchema });
+
 /** The same session fields are normalized on exchange and at the storage boundary. */
 export const LaterFeedSessionSchema = v.object({
   accessToken: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
@@ -15,6 +20,7 @@ export interface LaterFeedAuthState {
   configured: boolean;
   account: { subjectId: string; expiresAt: string; email: string | null } | null;
   busy: boolean;
+  progress?: LaterFeedAccountProgress;
   plus?: LaterFeedPlusState;
 }
 

@@ -17,12 +17,15 @@ const PREVIEW_OFFER = {
 
 /** A UI-only service stub. It never reads or writes chrome.storage. */
 export class PlusPreviewStore extends SettingsStore implements PlusFlow {
-  readonly signOutCleanupPending = false;
-  readonly serviceBusy = false;
+  serviceBusy = $state(false);
+  progress = $state<PlusFlow['progress']>(null);
   readonly isPreview = true;
+  initialized = $state(true);
+  private retrySignOut = false;
+  cancelled = $state(false);
   access = $state<PlusPreviewState['access']>('free');
-  account = $state<{ email: string | null } | null>(null);
-  readonly busy = false;
+  private accountEmail = $state<string | null>(null);
+  busy = $state(false);
   readonly configured = true;
   get trialEndsAt(): string | null { return this.access === 'trial' ? '2026-11-16T12:00:00Z' : null; }
   checkoutStatus = $state<LaterFeedPlusState['checkout']>('none');
@@ -36,15 +39,38 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     super();
     this.activeAccountId = PREVIEW_ACCOUNTS[0].id;
     this.loaded = true;
-    const checkout = v.safeParse(v.picklist(['none', 'pending', 'unknown', 'ready', 'failed', 'expired', 'completed']), new SvelteURLSearchParams(window.location.search).get('checkout'));
+    const checkout = v.safeParse(v.picklist(['none', 'saved', 'pending', 'unknown', 'ready', 'failed', 'expired', 'completed']), new SvelteURLSearchParams(window.location.search).get('checkout'));
     if (checkout.success) this.checkoutStatus = checkout.output;
     this.refresh();
     const offer = new SvelteURLSearchParams(window.location.search).get('offer');
     if (offer === 'loading') this.offerState = { status: 'loading' };
     if (offer === 'unavailable') this.offerState = { status: 'unavailable', reason: 'unavailable' };
+    switch (new SvelteURLSearchParams(window.location.search).get('ui')) {
+      case 'checking': this.initialized = false; break;
+      case 'signing-in': this.busy = true; this.progress = 'signing-in'; break;
+      case 'worker-busy': this.serviceBusy = true; this.progress = 'signing-in'; break;
+      case 'cancelled':
+        this.cancelled = true;
+        this.error = 'Sign-in was cancelled. You can try again.';
+        break;
+      case 'access-error':
+        this.error = 'We couldn’t check your access. Please try again.';
+        break;
+      case 'signout-error':
+        this.accountEmail = 'alex@example.com';
+        this.retrySignOut = true;
+        this.error = 'We couldn’t confirm sign-out. Your saved session is kept on this device so you can try again.';
+        break;
+      case 'signed-in-free': this.accountEmail = 'alex@example.com'; break;
+      case 'long-email': this.accountEmail = 'alex.with.a.very.long.account.address@example.com'; break;
+    }
   }
 
   get hasAccess(): boolean { return this.access !== 'free'; }
+  get account(): PlusFlow['account'] {
+    return this.accountEmail || this.hasAccess || this.checkoutStatus !== 'none'
+      ? { email: this.accountEmail ?? 'alex@example.com' } : null;
+  }
   get canUseFullFeed(): boolean { return this.hasAccess; }
   get canUseHorizontalTopRow(): boolean { return this.hasAccess; }
   get canUsePlaylist(): boolean { return this.hasAccess; }
@@ -61,7 +87,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.settings = state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings;
     this.syncMeta = this.selectedAccountIsActive ? state.syncMeta : { ...DEFAULT_SYNC_META };
     this.access = state.access;
-    this.account = state.access !== 'free' || this.checkoutStatus !== 'none' ? { email: 'alex@example.com' } : null;
     this.phase = state.phase;
   }
 
@@ -126,14 +151,35 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
 
   async initialize(): Promise<void> { /* The studio owns its isolated scenario. */ }
   setupAccessListener(): () => void { return () => {}; }
-  async signIn(): Promise<void> { this.simulateAccess('trial'); }
+  async signIn(): Promise<void> { this.error = ''; this.cancelled = false; this.simulateAccess('trial'); }
   async signOut(): Promise<void> {
+    this.error = '';
+    this.accountEmail = null;
+    this.checkoutStatus = 'none';
     const { downgradePreviewState } = await import('./previewState');
     writePreviewState(downgradePreviewState(readPreviewState()));
     this.refresh();
     this.setPhase('offer');
   }
-  async refreshAccess(): Promise<void> { this.refresh(); }
+  async refreshAccess(): Promise<void> {
+    this.error = '';
+    this.serviceBusy = false;
+    this.busy = true;
+    try {
+      if (this.checkoutStatus !== 'none') {
+        // Preview both real read phases so button progress and geometry can be inspected.
+        this.progress = 'checking-access';
+        await new Promise(resolve => setTimeout(resolve, 750));
+        this.progress = 'checking-payment';
+        await new Promise(resolve => setTimeout(resolve, 750));
+      }
+      this.refresh();
+    } finally { this.busy = false; this.progress = null; }
+  }
+  async retry(): Promise<void> {
+    if (this.retrySignOut) await this.signOut();
+    else await this.refreshAccess();
+  }
   async loadCheckout(): Promise<void> { /* Studio never reads service checkout attempts. */ }
   async restartCheckout(): Promise<void> { this.checkoutStatus = 'ready'; }
 
@@ -158,6 +204,9 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     if (edit === 'corner' || edit === 'inline') url.searchParams.set('edit', edit);
     const offer = params.get('offer');
     if (offer === 'loading' || offer === 'unavailable') url.searchParams.set('offer', offer);
+    if (this.checkoutStatus !== 'none') url.searchParams.set('checkout', this.checkoutStatus);
+    const ui = params.get('ui');
+    if (ui) url.searchParams.set('ui', ui);
     url.hash = 'plus';
     const opened = window.open(url.href, 'laterfeed-plus-preview');
     if (!opened) this.error = 'The new view was blocked. Allow pop-ups and try again.';
