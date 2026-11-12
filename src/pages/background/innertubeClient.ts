@@ -39,46 +39,6 @@ function applyInnertubeOverrides(clientVersion?: string): void {
 
 const innertubeCache = new InnertubeStorageCache();
 
-interface RequestAbortScope {
-  signal: AbortSignal;
-  timedOut(): boolean;
-  dispose(): void;
-}
-
-function createRequestAbortScope(
-  syncSignal: AbortSignal,
-  requestSignal: AbortSignal | null | undefined,
-): RequestAbortScope {
-  const controller = new AbortController();
-  const signals = requestSignal ? [syncSignal, requestSignal] : [syncSignal];
-  let timeoutTriggered = false;
-
-  const abort = () => controller.abort();
-  for (const signal of signals) {
-    if (signal.aborted) {
-      abort();
-      break;
-    }
-    signal.addEventListener('abort', abort, { once: true });
-  }
-
-  const timeoutId = setTimeout(() => {
-    timeoutTriggered = true;
-    abort();
-  }, NETWORK_TIMEOUT_MS);
-
-  return {
-    signal: controller.signal,
-    timedOut: () => timeoutTriggered,
-    dispose: () => {
-      clearTimeout(timeoutId);
-      for (const signal of signals) {
-        signal.removeEventListener('abort', abort);
-      }
-    },
-  };
-}
-
 function getRequestPath(input: RequestInfo | URL): string {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   try {
@@ -133,27 +93,26 @@ export async function createWatchLaterClient(
       headers.set('X-Youtube-Bootstrap-Logged-In', 'true');
 
       const requestSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      const abortScope = createRequestAbortScope(signal, requestSignal);
+      // Native composition remains connected while youtubei.js reads the body
+      // after fetch resolves at headers. No response buffering or early cleanup.
+      const requestAbortSignal = AbortSignal.any([
+        signal,
+        ...(requestSignal ? [requestSignal] : []),
+        AbortSignal.timeout(NETWORK_TIMEOUT_MS),
+      ]);
       const requestPath = getRequestPath(input);
 
       try {
-        const response = await fetch(input, { ...init, headers, signal: abortScope.signal });
+        const response = await fetch(input, { ...init, headers, signal: requestAbortSignal });
         if (!response.ok) {
           logger.warn(`API responded with ${response.status} ${response.statusText} for ${requestPath}`);
         }
         return response;
       } catch (err) {
-        if (abortScope.timedOut()) {
-          const timeoutError = new Error(`Network request timed out after ${NETWORK_TIMEOUT_MS}ms`);
-          logger.error(`Network timeout for ${requestPath}:`, timeoutError);
-          throw timeoutError;
-        }
         if (!signal.aborted) {
           logger.error(`Network error for ${requestPath}:`, err);
         }
         throw err;
-      } finally {
-        abortScope.dispose();
       }
     },
   });

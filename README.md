@@ -2,6 +2,8 @@
 
 A local-first browser extension for Google Chrome and Mozilla Firefox (Manifest V3) that seamlessly resurfaces videos from your **Watch Later** playlist directly into the YouTube homepage feed.
 
+Requires **Chrome 124+** or **Firefox 128+**. Chrome 124 provides native request deadlines with `TimeoutError` semantics; Firefox 128 provides manifest-declared MAIN-world content scripts. These are API requirements, not a claim of completed browser testing on those versions. See [browser requirements](docs/architecture.md#browser-requirements).
+
 It modifies YouTube's internal JSON payloads (*Kevlar*) before native rendering. An optional horizontal top row uses its own scroll viewport with native YouTube cards.
 
 ---

@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "124",
   "name": "LaterFeed – Watch Later Feed for YouTube™",
   "short_name": "LaterFeed",
   "description": "Brings your Watch Later videos and playlists directly to the YouTube homepage. Watch what you saved, exactly how you want.",

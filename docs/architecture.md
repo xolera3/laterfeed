@@ -2,6 +2,18 @@
 
 Technical architecture, data flows, storage schemas, and Kevlar injection mechanics for `yt-watchlater`.
 
+### Browser requirements
+
+The declared desktop minimum is Chrome 124 / Firefox 128. Required platform boundaries:
+
+| Contract | Chrome | Firefox |
+| --- | --- | --- |
+| Manifest `content_scripts.world: MAIN` | 111 | 128 |
+| `AbortSignal.any()` | 116 | 124 |
+| `AbortSignal.timeout()` with `TimeoutError` semantics | 124 | 100 |
+
+Sources: [MAIN-world compatibility](https://github.com/mdn/browser-compat-data/blob/main/webextensions/manifest/content_scripts.json), [abort signal compatibility](https://github.com/mdn/browser-compat-data/blob/main/api/AbortSignal.json). Chrome 103–123 implements timeout with `AbortError`; using 124 preserves the sync retry classifier's distinction between deadlines and user cancellation without compatibility code. Optional CSS wrapping improvements and guarded CSS `zoom`/`scrollend` do not raise these requirements. Installed Vite's default JS targets (Chrome 111 / Firefox 114 among others) and the MAIN script's Chrome 100 syntax target are below the declared minimum; build transforms do not supply missing runtime APIs. These requirements follow code and platform contracts; installation, session capture, homepage navigation and browser-specific rendering still require acceptance testing on the declared versions.
+
 ---
 
 ## 1. High-Level Flow Diagram
@@ -45,7 +57,7 @@ Handles authenticated background fetching, playlist pagination, cache reconcilia
 - **`sessionCoordinator.ts`**: Coordinates login, switch, logout and profile preference writes through `accountOperations.ts`. Cancels and awaits running syncs before changing account/cache ownership. Atomically commits canonical `sessionInfo`, profile preferences and the active settings projection. A different profile or logout clears the single video cache; reindexing the same authenticated `DATASYNC_ID` preserves it. Disabled/unidentified profiles have no initial sync or transition toast. Enabling an active profile starts quick sync and schedules full sync. Sync startup shares the operation queue, while network work runs outside it so transitions can cancel it; old progress cleanup finishes before cancellation resolves.
 - **`syncRunner.ts`**: Enforces single-execution mutex (`syncInFlight`) with full-over-quick sync preemption. Verifies guard checks (`canRunSync` skips periodic quick sync if no YouTube tab was active/audible in the last hour). Manages `AbortController` per run. Alarm rescheduling after a completed full sync is best-effort and logged separately: it cannot change the committed sync result or consume the fetch retry budget. Settings/session coordinators likewise retain a successful committed state transition when its subsequent alarm maintenance fails.
 - **`sync.ts`**: Orchestrates `syncWatchLaterQuick` (fetches 20 videos, runs ID-anchored merge) and `syncWatchLaterFull` (fetches up to `maxVideos`, replaces cache atomically). Maintains MV3 keepalive heartbeat (`chrome.runtime.getPlatformInfo`).
-- **`innertubeClient.ts`**: Uses `shared/authCookies.ts` to scan cookie candidates (`__Secure-3PAPISID`, `__Secure-1PAPISID`, `__Secure-PAPISID`, `SAPISID`, `APISID`) for `Authorization: SAPISIDHASH`; diagnostics uses the same selector and exports only availability. Configures MWEB client (selected over WEB because MWEB yields high-resolution thumbnails suitable for desktop homepage cards, despite 20-item batches) with custom headers (`Origin`, `Referer`, `X-Origin`, `X-Youtube-Bootstrap-Logged-In`) and a 30s timeout.
+- **`innertubeClient.ts`**: Uses `shared/authCookies.ts` to scan cookie candidates (`__Secure-3PAPISID`, `__Secure-1PAPISID`, `__Secure-PAPISID`, `SAPISID`, `APISID`) for `Authorization: SAPISIDHASH`; diagnostics uses the same selector and exports only availability. Configures MWEB client (selected over WEB because MWEB yields high-resolution thumbnails suitable for desktop homepage cards, despite 20-item batches) with custom headers (`Origin`, `Referer`, `X-Origin`, `X-Youtube-Bootstrap-Logged-In`). Native `AbortSignal.any()` combines sync cancellation, the request signal and a 30s `AbortSignal.timeout()` per HTTP request. The connection remains active through body consumption by youtubei.js, including session discovery and HTTP errors; the wrapper returns the original response at headers without buffering or early cleanup. A deadline's native `TimeoutError` propagates to sync retry classification; explicit sync cancellation is handled by the runner. Native timeout cannot be explicitly cleared on early completion and measures active time (suspended workers pause it), as specified by the platform.
 - **`innertubeCache.ts`**: Implements `ICache` (`InnertubeStorageCache`), caching InnerTube context tokens in `chrome.storage.local` (`innertube_context_cache`, 24h TTL).
 - **`playlistFetcher.ts`**: Async generator (`fetchPlaylistPages`) streaming playlist pages via `client.getPlaylist()` and `playlist.getContinuation()`.
 - **`cacheReconciliation.ts`**: ID-anchored reconciliation (`mergeByIdAnchor`). Anchors on the first matching video in `oldCache`, preserves the tail without duplicates, and falls back to positional merge on full reorders.
