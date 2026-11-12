@@ -8,7 +8,7 @@ type PlusPhase = 'offer' | 'checkout' | 'complete' | 'unavailable' | 'ended';
 /** Shared UI contract; the studio owns simulated access and persistence separately. */
 export interface PlusFlow {
   readonly isPreview: boolean;
-  readonly access: 'free' | 'purchased' | 'trial';
+  readonly access: LaterFeedPlusState['access'];
   readonly hasAccess: boolean;
   readonly canUseFullFeed: boolean;
   readonly canUseHorizontalTopRow: boolean;

@@ -8,7 +8,7 @@ import { bgLogger } from './backgroundLogger';
 import { cancelActiveSync, runSingleSync } from './syncRunner';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { runAccountOperation } from './accountOperations';
-import { hasVerifiedPlusAccess } from './plusAccount';
+import { hasPlusAccess } from './plusAccount';
 import { FREE_SYNC_LIMIT } from '../../shared/plusSettings';
 import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
 
@@ -90,7 +90,7 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
 export function saveAccountSettings(dataSyncId: string, settings: AppSettings): Promise<void> {
   return runAccountOperation(async () => {
     if ((settings.displayMode === 'full-feed' || settings.horizontalTopRow || settings.playlistId !== DEFAULT_PLAYLIST_ID || settings.maxVideos > FREE_SYNC_LIMIT)
-      && !await hasVerifiedPlusAccess()) throw new Error('Plus access is required for this setting.');
+      && !await hasPlusAccess()) throw new Error('Plus access is required for this setting.');
     const session = await loadSessionInfo();
     const active = session.dataSyncId === dataSyncId;
     const previous = active ? await loadSettings() : null;

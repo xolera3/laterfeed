@@ -25,7 +25,7 @@
     'checking-payment': 'Checking your payment…',
   };
   let root: HTMLDivElement;
-  let support: HTMLDetailsElement;
+  let support = $state<HTMLDetailsElement>();
   let copyState = $state<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   type Action = 'sign-in' | 'sign-out' | 'checkout' | 'check-payment' | 'retry';
   let pendingAction = $state<Action | null>(null);
@@ -98,6 +98,7 @@
     }
   }
   function openSupport() {
+    if (!support) return;
     support.open = true;
     support.querySelector('summary')?.focus();
     support.scrollIntoView({ block: 'nearest' });
@@ -131,6 +132,11 @@
             <span class="plus-eyebrow">Your Plus access</span>
             <p class="plus-description">Checking your Plus access…</p>
           {/if}
+        </div>
+      {:else if flow.access === 'development'}
+        <div class="plus-access-summary">
+          <h3 tabindex="-1">Plus enabled for development</h3>
+          <p class="plus-description">All Plus features are unlocked locally. No account or payment is required.</p>
         </div>
       {:else}
         {#if flow.hasAccess}
@@ -253,6 +259,7 @@
     </section>
   </div>
 
+  {#if flow.access !== 'development'}
   <footer class="plus-footer">
     <details class="plus-details">
       <summary>Trial & purchase details</summary>
@@ -267,6 +274,7 @@
       <a class="plus-text-button" href={`mailto:${SUPPORT_EMAIL}`}>Open email app <ExternalLinkIcon size={13} /></a>
     </details>
   </footer>
+  {/if}
   {#if flow.isPreview}<p class="plus-preview-note">Design preview · Example offer · No real payments</p>{/if}
 </div>
 

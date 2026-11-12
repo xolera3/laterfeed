@@ -41,6 +41,22 @@ afterEach(() => {
 });
 
 describe('Plus page scenarios', () => {
+  it.each(['popup', 'full'] as const)('shows local development access without account or payment actions on %s', async surface => {
+    sendMessage.mockResolvedValue({ ok: true, state: {
+      configured: false, busy: false, account: null, plus: { ...EMPTY_PLUS_STATE, access: 'development' },
+    } } satisfies LaterFeedAuthResult);
+    const flow = new PlusStore();
+    const onBack = vi.fn();
+    render(PlusPage, { flow, surface, onBack });
+    expect(await screen.findByRole('heading', { name: 'Plus enabled for development' })).toBeVisible();
+    expect(screen.getByText('All Plus features are unlocked locally. No account or payment is required.')).toBeVisible();
+    expect([flow.canUseFullFeed, flow.canUseHorizontalTopRow, flow.canUsePlaylist, flow.canUseLargeSync]).toEqual([true, true, true, true]);
+    expect(screen.queryByRole('button', { name: /Google|Buy Plus|Sign out|payment/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Trial & purchase details')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
   it('delays a slow initial check by 250ms and reveals the actual account as soon as it arrives', async () => {
     vi.useFakeTimers();
     let finish: (result: LaterFeedAuthResult) => void = () => { throw new Error('Read did not start'); };

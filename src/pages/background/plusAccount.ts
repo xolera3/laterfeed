@@ -42,9 +42,12 @@ export class LaterFeedAccount {
     private readonly openPlusPage: () => Promise<void> = async () => {
       await chrome.tabs.create({ url: `${chrome.runtime.getURL('src/pages/options/index.html')}#plus` });
     },
+    private readonly developmentAccess = false,
   ) {}
 
   async handle(action: Action, openFullView = false): Promise<LaterFeedAuthResult> {
+    // Local feature development never touches saved identity, checkout or downgrade lifecycle.
+    if (this.developmentAccess) return { ok: true, state: await this.state() };
     if (action === 'LATERFEED_ACCOUNT_UPDATE') {
       if (this.operation) return this.runningState();
       return this.lastResult ?? this.handle('LATERFEED_AUTH_STATE');
@@ -96,9 +99,21 @@ export class LaterFeedAccount {
   }
 
   private async state(error: LaterFeedPlusState['error'] = null, checkout: LaterFeedPlusState['checkout'] = 'none'): Promise<LaterFeedAuthState> {
-    const session = await this.store.load();
+    const session = this.developmentAccess ? null : await this.store.load();
     const account = session && Date.parse(session.expiresAt) > Date.now()
       ? { subjectId: session.subjectId, expiresAt: session.expiresAt, email: session.account.email } : null;
+    return { configured: this.api !== null, account, busy: false, plus: await this.plusState(session, error, checkout) };
+  }
+
+  /** The same local decision supplies UI snapshots and authorizes settings/shortcuts. */
+  async hasPlusAccess(): Promise<boolean> {
+    const session = this.developmentAccess ? null : await this.store.load();
+    try { return (await this.plusState(session)).access !== 'free'; }
+    catch { return false; } // Unverifiable cached access cannot authorize a paid setting.
+  }
+
+  private async plusState(session: IdentitySession | null, error: LaterFeedPlusState['error'] = null, checkout: LaterFeedPlusState['checkout'] = 'none'): Promise<LaterFeedPlusState> {
+    if (this.developmentAccess) return { ...EMPTY_PLUS_STATE, access: 'development' };
     let plus = { ...EMPTY_PLUS_STATE, error, checkout };
     if (session) {
       if (checkout === 'none' && session.plus?.checkout) plus.checkout = 'saved';
@@ -110,7 +125,7 @@ export class LaterFeedAccount {
           trialEndsAt: claims.basis[0] === 'trial' && claims.exp !== undefined ? new Date(claims.exp * 1000).toISOString() : null };
       }
     }
-    return { configured: this.api !== null, account, busy: false, plus };
+    return plus;
   }
 
   private async claims(session: IdentitySession): Promise<ReceiptClaims | null> {
@@ -345,7 +360,7 @@ function account(): LaterFeedAccount {
           await resetPlusSettings();
         }
       }
-    });
+    }, undefined, undefined, __LATERFEED_DEV_PLUS__);
   return service;
 }
 
@@ -354,19 +369,17 @@ export function handleLaterFeedAccount(action: Action, openFullView = false): Pr
 }
 
 export async function initializeLaterFeedAccess(): Promise<void> {
+  if (__LATERFEED_DEV_PLUS__) {
+    await chrome.alarms.clear(PLUS_EXPIRY_ALARM);
+    return;
+  }
   if (!__LATERFEED_API_ORIGIN__ || !__LATERFEED_RECEIPT_KEY__) return;
   const session = await createIdentityStore(__LATERFEED_API_ORIGIN__).load();
   // An unfinished activation resumes on a panel visit, not every worker activation.
   if (session && !session.plus?.activationPending) await handleLaterFeedAccount('LATERFEED_PLUS_REFRESH');
 }
 
-/** Local signature/expiry check for shortcuts; never opens Google or starts trial. */
-export async function hasVerifiedPlusAccess(): Promise<boolean> {
-  if (!__LATERFEED_API_ORIGIN__ || !__LATERFEED_RECEIPT_KEY__) return false;
-  const session = await createIdentityStore(__LATERFEED_API_ORIGIN__).load();
-  if (!session?.plus?.snapshot?.receipt) return false;
-  try {
-    const claims = await verifyPlusReceipt(session.plus.snapshot.receipt, session.subjectId, __LATERFEED_RECEIPT_KEY__);
-    return receiptMatchesSnapshot(claims, session.plus.snapshot) && receiptHasAccess(claims);
-  } catch { return false; }
+/** Local access decision; never refreshes the API, opens Google or starts trial. */
+export function hasPlusAccess(): Promise<boolean> {
+  return account().hasPlusAccess();
 }

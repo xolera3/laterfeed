@@ -12,10 +12,12 @@ import { ReceiptKeySchema } from './src/shared/plusAccess';
 
 const isDev = process.env.__DEV__ === 'true';
 const identityEnv = loadEnv(isDev ? 'development' : 'production', import.meta.dirname, 'LATERFEED_');
+const devPlus = identityEnv.LATERFEED_DEV_PLUS === 'true';
+if (devPlus && !isDev) throw new Error('LATERFEED_DEV_PLUS is only available in development builds');
 
 // Explicit opt-in for the development/testing identity server; no production default.
-const identityOrigin = identityEnv.LATERFEED_API_ORIGIN || null;
-const receiptKeyPath = identityEnv.LATERFEED_RECEIPT_PUBLIC_JWK;
+const identityOrigin = devPlus ? null : identityEnv.LATERFEED_API_ORIGIN || null;
+const receiptKeyPath = devPlus ? undefined : identityEnv.LATERFEED_RECEIPT_PUBLIC_JWK;
 // Explicit public-only dev trust. Never load a signing private key into a client build.
 const receiptKey = receiptKeyPath ? v.parse(ReceiptKeySchema, JSON.parse(readFileSync(receiptKeyPath, 'utf8'))) : null;
 if (identityOrigin) {
@@ -45,6 +47,7 @@ export const baseBuildOptions: BuildOptions = {
 export default defineConfig({
   define: {
     __DEV__: JSON.stringify(isDev),
+    __LATERFEED_DEV_PLUS__: JSON.stringify(devPlus),
     __LATERFEED_API_ORIGIN__: JSON.stringify(identityOrigin),
     __LATERFEED_RECEIPT_KEY__: JSON.stringify(receiptKey),
   },

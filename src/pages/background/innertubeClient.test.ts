@@ -40,7 +40,7 @@ vi.mock('./alarms', () => ({
   clearAllAlarms: vi.fn(), setupAlarms: vi.fn(), syncAlarmsOnSettingsChange: vi.fn(),
   SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'session-change-full-sync', MAX_TRANSIENT_RETRIES: 3,
 }));
-vi.mock('./plusAccount', () => ({ hasVerifiedPlusAccess: vi.fn(async () => true) }));
+vi.mock('./plusAccount', () => ({ hasPlusAccess: vi.fn(async () => true) }));
 
 const nativeFetch = globalThis.fetch;
 const createInnertube = Innertube.create.bind(Innertube);

@@ -17,7 +17,7 @@ Continue UI work in the studio from these accepted defaults. They are the compar
 | Cancellation | Returning from an offer leaves settings unchanged. Free choices apply directly. |
 | Access ends | Across all profiles, reset Full Feed to default Top Row, Scrollable Top Row to off, custom playlist to Watch Later, and limits above 500 to 500. Preserve cache, `syncedPlaylistId` and other preferences; renewed access does not restore old paid choices. |
 
-The Full Feed toggle shortcut now does nothing without Plus access: no notification, offer, settings write or tab reload. Its normal toggle path remains behind the shared access boundary, which currently verifies the configured server’s signed access. The live Full Feed shortcut and settings writes now consult verified signed access; see the Plus integration contract.
+The Full Feed toggle shortcut now does nothing without Plus access: no notification, offer, settings write or tab reload. Its normal toggle path and settings writes use the worker's shared access decision: verified signed access, or explicit local development access in an opted-in dev build; see the Plus integration contract and [development setup](extension-identity.md#development-configuration). The studio remains independent of that build flag.
 
 The studio is isolated from installed extension credentials and YouTube operations. It does not establish real-browser behavior; record browser acceptance separately from automated tests and studio inspection.
 

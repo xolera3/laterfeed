@@ -4,6 +4,16 @@ This document covers the extension's client-side integration only. The extension
 
 ## Development configuration
 
+For daily feature development without an API, Google sign-in or payments, add this to the gitignored `.env.development.local`:
+
+```dotenv
+LATERFEED_DEV_PLUS=true
+```
+
+Run `yarn dev:chrome` or `yarn dev:firefox`, then reload the installed extension. The worker grants local `development` access to all Plus settings and shortcuts; the Plus page labels this mode explicitly. API origin/key configuration is ignored in this mode. No account, receipt or development grant is written to storage, and saved sessions, checkouts and settings are left intact by account operations. Startup removes any previous Plus expiry alarm. Ordinary settings changes still persist normally.
+
+Set the flag to `false` and rebuild/reload to test real account/access/payment behavior using the configuration below. Turning the flag off removes local access; it does not restore previous preferences or immediately reset saved paid settings. Paid settings writes then require a verified receipt again, and the normal account downgrade lifecycle applies. Production builds reject an enabled flag; `.env.development.local` itself is not loaded by production builds.
+
 Set `LATERFEED_API_ORIGIN` to an HTTPS origin without a path, credentials, query or trailing slash before starting a development build:
 
 For repeatable local development, put these values in the gitignored `.env.development.local` at the project root:

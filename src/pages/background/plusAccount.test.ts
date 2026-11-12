@@ -6,7 +6,7 @@ import { ReceiptKeySchema, verifyPlusReceipt, type ReceiptClaims } from '../../s
 import type { AccessSnapshot } from '../../shared/laterfeedPlus';
 import type { ApiError, ApiResult, CheckoutStatus, LaterFeedApi } from '../../shared/laterfeedApi';
 import type { IdentitySession, IdentityStore } from './identityStore';
-import { LaterFeedAccount } from './plusAccount';
+import { hasPlusAccess, handleLaterFeedAccount, initializeLaterFeedAccess, LaterFeedAccount, PLUS_EXPIRY_ALARM } from './plusAccount';
 import type { LaterFeedAccountProgress, LaterFeedAuthAction, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
 const key = v.parse(ReceiptKeySchema, vectors.publicJwk);
 const checkedAt = new Date(vectors.verifyAt * 1000).toISOString();
@@ -75,8 +75,63 @@ beforeEach(() => {
   notify.mockResolvedValue(undefined);
   openPage.mockResolvedValue(undefined);
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('LaterFeed account workflow', () => {
+  it('wires the development build to IPC and authorization and clears an old expiry alarm on startup', async () => {
+    const clear = vi.fn(async () => true);
+    const get = vi.fn(async () => { throw new Error('Development access must not read identity storage'); });
+    vi.stubGlobal('__LATERFEED_DEV_PLUS__', true);
+    vi.stubGlobal('chrome', { alarms: { clear }, storage: { local: { get } } });
+    await initializeLaterFeedAccess();
+    expect(clear).toHaveBeenCalledExactlyOnceWith(PLUS_EXPIRY_ALARM);
+    expect(await hasPlusAccess()).toBe(true);
+    expect(await handleLaterFeedAccount('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'development' } } });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('grants development access without reading or changing a saved account, calling services or downgrading settings', async () => {
+    saved = { ...savedPlus(continuation), plus: { activationPending: false, snapshot: snapshot('revoked'), checkout: continuation } };
+    const previous = structuredClone(saved);
+    const load = vi.spyOn(store, 'load');
+    const service = new LaterFeedAccount(null, null, store, identity, open, changed, notify, openPage, true);
+    for (const action of ['LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_ACCOUNT_UPDATE', 'LATERFEED_CHECKOUT_STATE',
+      'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT', 'LATERFEED_CHECKOUT', 'LATERFEED_CHECKOUT_RESTART'] as const) {
+      expect(await service.handle(action, true)).toMatchObject({ ok: true, state: {
+        configured: false, busy: false, account: null,
+        plus: { access: 'development', ended: false, error: null, checkout: 'none', trialEndsAt: null },
+      } });
+      expect(await service.hasPlusAccess()).toBe(true);
+    }
+    expect(load).not.toHaveBeenCalled();
+    expect(saved).toEqual(previous);
+    expect(identity.handle).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(openPage).not.toHaveBeenCalled();
+    expectNoApiCalls();
+  });
+
+  it.each(['trial', 'paid', 'manual', 'revoked', 'expired', 'invalid', 'mismatched', 'anonymous'] as const)(
+    'uses the same cached %s access decision for UI and background authorization without API reads', async basis => {
+      if (basis !== 'anonymous') {
+        const access = snapshot(basis === 'paid' || basis === 'manual' || basis === 'revoked' ? basis : 'trial');
+        if (basis === 'expired') vi.setSystemTime(new Date(vectors.expiresAt * 1000));
+        if (basis === 'invalid') access.receipt = `${vectors.receipt}invalid`;
+        if (basis === 'mismatched') access.plan = 'free';
+        saved = { ...session(), plus: { activationPending: false, snapshot: access, checkout: null } };
+      }
+      const service = account();
+      const allowed = ['trial', 'paid', 'manual'].includes(basis);
+      expect(await service.hasPlusAccess()).toBe(allowed);
+      // Failed identity refresh preserves only locally verifiable access in the public result.
+      identity.handle.mockResolvedValueOnce({ ok: false, error: 'unavailable' });
+      const result = await service.handle('LATERFEED_AUTH_STATE');
+      expect(result.state?.plus?.access !== undefined && result.state.plus.access !== 'free').toBe(allowed);
+      expectNoApiCalls();
+    },
+  );
+
   it.each([
     { action: 'LATERFEED_SIGN_IN', popup: false },
     { action: 'LATERFEED_CHECKOUT', popup: false },

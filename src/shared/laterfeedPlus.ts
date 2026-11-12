@@ -27,7 +27,7 @@ export type PlusSession = v.InferOutput<typeof PlusSessionSchema>;
 
 /** Extension-owned UI state. Neither credentials nor signed receipts leave the worker. */
 export interface LaterFeedPlusState {
-  access: 'free' | 'trial' | 'purchased';
+  access: 'free' | 'trial' | 'purchased' | 'development';
   trialEndsAt: string | null;
   ended: boolean;
   error: 'unconfigured' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | 'checkout-unavailable' | 'checkout-timeout' | 'checkout-rejected' | 'settings-reset' | null;
