@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as v from 'valibot';
+import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import vectors from '../../shared/fixtures/access-vectors.json';
-import { ReceiptKeySchema } from '../../shared/plusAccess';
+import { ReceiptKeySchema, verifyPlusReceipt, type ReceiptClaims } from '../../shared/plusAccess';
 import type { AccessSnapshot } from '../../shared/laterfeedPlus';
 import type { ApiError, ApiResult, CheckoutStatus, LaterFeedApi } from '../../shared/laterfeedApi';
 import type { IdentitySession, IdentityStore } from './identityStore';
@@ -397,6 +398,91 @@ describe('LaterFeed account workflow', () => {
     vi.setSystemTime(new Date(vectors.expiresAt * 1000));
     expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', ended: true } } });
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ state: 'active' }), true);
+  });
+
+  it.each([
+    { action: 'LATERFEED_CHECKOUT_STATE', outcome: 'Unconfirmed', state: 'Ready', checkout: 'ready' },
+    { action: 'LATERFEED_CHECKOUT_STATE', outcome: 'Unconfirmed', state: 'Pending', checkout: 'pending' },
+    { action: 'LATERFEED_CHECKOUT_STATE', outcome: 'Unconfirmed', state: 'Unknown', checkout: 'unknown' },
+    { action: 'LATERFEED_CHECKOUT_STATE', outcome: 'Unconfirmed', state: 'Failed', checkout: 'failed' },
+    { action: 'LATERFEED_CHECKOUT_STATE', outcome: 'Expired', state: 'Ready', checkout: 'expired' },
+    { action: 'LATERFEED_CHECKOUT', outcome: 'Unconfirmed', state: 'Ready', checkout: 'ready' },
+    { action: 'LATERFEED_CHECKOUT_RESTART', outcome: 'Unconfirmed', state: 'Ready', checkout: 'ready' },
+  ] as const)('reconciles expiry during $action ending in $checkout without a panel retry', async ({ action, outcome, state, checkout }) => {
+    saved = savedPlus(continuation);
+    vi.setSystemTime(vectors.expiresAt * 1000 - 1000);
+    const service = account();
+    // Establish access/deadline before the checkout read, as on an initialized Settings page.
+    await service.handle('LATERFEED_AUTH_STATE');
+    let finish: (result: ApiResult<CheckoutStatus>) => void = () => { throw new Error('Checkout did not start'); };
+    const checkoutApi = action === 'LATERFEED_CHECKOUT_RESTART' ? api.createCheckout : api.getCheckout;
+    if (action === 'LATERFEED_CHECKOUT_RESTART') {
+      api.getCheckout.mockResolvedValueOnce({ ok: true, value: checkoutStatus('Expired') });
+    }
+    checkoutApi.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = service.handle(action);
+    await vi.waitFor(() => expect(checkoutApi).toHaveBeenCalledOnce());
+    changed.mockClear();
+    const accessCalls = api.getAccess.mock.calls.length;
+    vi.setSystemTime(vectors.expiresAt * 1000);
+    // The one-shot background alarm cannot enter the busy account service.
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toEqual({ ok: false, error: 'busy' });
+    finish({ ok: true, value: checkoutStatus(outcome, state) });
+    expect(await pending).toMatchObject({ state: { plus: { access: 'free', ended: true, checkout, error: null } } });
+    expect(changed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ exp: vectors.expiresAt }), true);
+    expect(api.getAccess).toHaveBeenCalledTimes(accessCalls);
+    expect(open).toHaveBeenCalledTimes(action === 'LATERFEED_CHECKOUT_STATE' ? 0 : 1);
+    expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({ action, state: { plus: { access: 'free', checkout } } });
+  });
+
+  it('does not downgrade unexpired access after reading a saved checkout', async () => {
+    saved = savedPlus(continuation);
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { access: 'trial', checkout: 'ready' } } });
+    expect(changed).not.toHaveBeenCalled();
+    expect(api.getAccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps newly purchased access when checkout completion crosses the trial deadline', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('ES256');
+    const receiptKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'expiry-test' });
+    const trialClaims = await verifyPlusReceipt(vectors.receipt, vectors.subjectId, key);
+    const sign = (claims: ReceiptClaims) => new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
+      .setProtectedHeader({ alg: 'ES256', typ: 'laterfeed-access+jwt', kid: receiptKey.kid }).sign(privateKey);
+    const trial = { ...snapshot(), receipt: await sign(trialClaims) };
+    const paid = { ...snapshot('paid'), version: { epoch: 1, revision: 2 },
+      receipt: await sign({ ...trialClaims, revision: 2, basis: ['paid'], exp: vectors.expiresAt + 60 }) };
+    saved = { ...session(), plus: { activationPending: false, snapshot: trial, checkout: continuation } };
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: trial }).mockResolvedValueOnce({ ok: true, value: paid });
+    vi.setSystemTime(vectors.expiresAt * 1000 - 1000);
+    const service = new LaterFeedAccount(api, receiptKey, store, identity, open, changed, notify, openPage);
+    await service.handle('LATERFEED_AUTH_STATE');
+    changed.mockClear();
+    let finish: (result: ApiResult<CheckoutStatus>) => void = () => { throw new Error('Checkout did not start'); };
+    api.getCheckout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = service.handle('LATERFEED_CHECKOUT_STATE');
+    await vi.waitFor(() => expect(api.getCheckout).toHaveBeenCalledOnce());
+    vi.setSystemTime(vectors.expiresAt * 1000);
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toEqual({ ok: false, error: 'busy' });
+    finish({ ok: true, value: checkoutStatus('Completed') });
+    expect(await pending).toMatchObject({ state: { plus: { access: 'purchased', ended: false, checkout: 'completed', error: null } } });
+    expect(changed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 2, basis: ['paid'] }), true);
+    expect(saved?.plus?.snapshot).toEqual(paid);
+    expect(saved?.plus?.checkout).toBeNull();
+  });
+
+  it('does not downgrade a replacement session when an expiring checkout finishes', async () => {
+    saved = savedPlus(continuation);
+    vi.setSystemTime(vectors.expiresAt * 1000 - 1000);
+    const replacement = { ...session(), accessToken: 'replacement',
+      plus: { activationPending: false, snapshot: snapshot('paid'), checkout: null } };
+    api.getCheckout.mockImplementationOnce(async () => {
+      vi.setSystemTime(vectors.expiresAt * 1000);
+      saved = replacement;
+      return { ok: true, value: checkoutStatus() };
+    });
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { access: 'purchased', error: 'signed-out' } } });
+    expect(saved).toEqual(replacement);
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it('does not apply delayed access to a replacement session', async () => {

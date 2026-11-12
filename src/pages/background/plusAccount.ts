@@ -195,6 +195,9 @@ export class LaterFeedAccount {
         if (purchasing && claims && receiptHasAccess(claims) && claims.basis[0] !== 'trial') return { ok: true, state: await this.state() };
         await this.setProgress(purchasing ? 'preparing-payment' : 'checking-payment');
         const checkout = await this.checkout(this.api, session, action === 'LATERFEED_CHECKOUT_RESTART' ? 'restart' : purchasing ? 'open' : 'read');
+        // A one-shot expiry alarm can be rejected as busy during checkout. Re-read the
+        // current receipt so expiry is applied without discarding freshly purchased access.
+        await this.reconcileAccessLoss(sessionToken, existing);
         return { ok: true, state: await this.state(null, checkout) };
       }
       return { ok: true, state: await this.state() };
@@ -202,21 +205,25 @@ export class LaterFeedAccount {
       // Authentication succeeded. An access or payment failure never reports Google sign-in as failed.
       const code = error instanceof AccessError ? error.code : 'invalid-response';
       try {
-        const current = await this.store.load();
-        if (!current && existing?.plus) {
-          this.changedDuringOperation = true;
-          await this.accessChanged(null, true);
-        }
-        if (current?.accessToken === sessionToken) {
-          const claims = await this.claims(current);
-          if (claims && !receiptHasAccess(claims)) await this.accessChanged(claims, true);
-        }
+        await this.reconcileAccessLoss(sessionToken, existing);
       } catch { logger.error('Could not reconcile expired LaterFeed access'); }
       if (!(error instanceof AccessError) && !(error instanceof v.ValiError)) logger.error('LaterFeed access operation failed', error instanceof Error ? error.name : typeof error);
       let state: LaterFeedAuthState;
       try { state = await this.state(code); }
       catch { state = { ...auth.state, plus: { ...EMPTY_PLUS_STATE, error: code } }; }
       return { ok: true, state };
+    }
+  }
+
+  private async reconcileAccessLoss(sessionToken: string, existing: IdentitySession | null): Promise<void> {
+    const current = await this.store.load();
+    if (!current && existing?.plus) {
+      this.changedDuringOperation = true;
+      await this.accessChanged(null, true);
+    }
+    if (current?.accessToken === sessionToken) {
+      const claims = await this.claims(current);
+      if (claims && !receiptHasAccess(claims)) await this.accessChanged(claims, true);
     }
   }
 

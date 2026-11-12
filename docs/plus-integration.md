@@ -70,6 +70,8 @@ The signed subject must match the stored session, and signed decision/version/ba
 
 A valid receipt remains usable through a technical service outage until its signed expiry, including when the stored session needs renewed authentication. No technical error creates access or extends that expiry. The independent `laterfeed-plus-expiry` alarm performs a bounded online recheck; worker startup restores the check/deadline. Sync disable/logout clears only sync alarms. The open UI also respects the trial deadline locally.
 
+Checkout operations reconcile access loss locally before publishing a successful result, using the same reconciliation as the failure path. This applies expiry even if the one-shot alarm was rejected as busy while checkout was pending, independently of whether a panel remains open. Reconciliation reloads the current session and verifies its current receipt: newly purchased access is preserved, and an old operation cannot downgrade a replacement credential. It adds no network request, polling or persisted recovery state.
+
 Without renewed access at expiry, on signed revocation or on sign-out, the background applies the shared all-profile downgrade: Full Feed → Top Row, Scrollable Top Row → off, custom playlist → Watch Later, limits above 500 → 500. Cache, synced source metadata and unrelated preferences are preserved. Paid preferences are not automatically restored later. Background settings writes verify current signed access before accepting paid values, preventing a stale UI save from undoing downgrade. See [ADR 0008](decisions.md#0008-plus-downgrade-reuses-playlist-source-separation).
 
 ## Dev testing and server follow-up
