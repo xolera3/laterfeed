@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import ArrowLeftIcon from '../icons/ArrowLeftIcon.svelte';
   import CheckIcon from '../icons/CheckIcon.svelte';
+  import CopyIcon from '../icons/CopyIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import PlusIcon from '../icons/PlusIcon.svelte';
   import googleLogo from '../icons/google-g.png';
@@ -231,7 +232,7 @@
                   {#if flow.offerState.status === 'unavailable' && flow.offerState.reason !== 'unconfigured'}
                     <button class="btn plus-main-action" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-offer-retry onclick={retryOffer}>Retry loading offer</button>
                   {:else}
-                    <button class="btn plus-main-action plus-buy" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-buy disabled={locked || !offer} onclick={() => perform('checkout', () => flow.checkout(surface))}><span>{offer ? 'Buy Plus —' : 'Buy Plus'}</span>{#if offer}<span class="plus-price">{price}</span>{/if}</button>
+                    <button class="btn btn-secondary plus-main-action plus-buy" type="button" data-buy disabled={locked || !offer} onclick={() => perform('checkout', () => flow.checkout(surface))}><span>{offer ? 'Buy Plus —' : 'Buy Plus'}</span>{#if offer}<span class="plus-price">{price}</span>{/if}</button>
                   {/if}
                 </div>
               {/if}
@@ -247,7 +248,6 @@
               <div><span class="plus-eyebrow">Google account</span><p class="plus-description">{flow.account.email ?? 'Signed in with Google'}</p></div>
               <button class="plus-text-button" type="button" disabled={locked} onclick={() => perform('sign-out', () => flow.signOut())}>{pendingAction === 'sign-out' && actionIndicator.visible ? 'Signing out…' : 'Sign out'}</button>
             </div>
-            <p class="plus-description plus-small plus-signout-note">Signing out turns off Plus on this device.</p>
           {/if}
         {/if}
       </div>
@@ -281,16 +281,25 @@
     <details class="plus-details plus-support" bind:this={support}>
       <summary>Contact support</summary>
       <p>For payment or account help, email us from the mail service you use. Include your account email and what went wrong.</p>
-      <div class="plus-support-address"><span>{SUPPORT_EMAIL}</span><button class="plus-text-button" type="button" aria-label={copyLabel} aria-disabled={copyState === 'copying'} onclick={copyEmail}><span aria-live="polite">{copyLabel}</span></button></div>
-      <p class="plus-copy-feedback" role="status">{copyState === 'failed' ? 'Couldn’t copy. Select and copy the address above.' : ''}</p>
-      <a class="plus-text-button" href={`mailto:${SUPPORT_EMAIL}`}>Open email app <ExternalLinkIcon size={13} /></a>
+      <div class="plus-support-address">
+        <span>{SUPPORT_EMAIL}</span>
+        <button class="plus-support-copy" class:is-copied={copyState === 'copied'} type="button" aria-label={copyLabel} title={copyLabel} aria-disabled={copyState === 'copying'} onclick={copyEmail}>
+          {#if copyState === 'copied'}
+            <CheckIcon size={15} />
+          {:else}
+            <CopyIcon size={15} />
+          {/if}
+          <span class="visually-hidden" aria-live="polite">{copyLabel}</span>
+        </button>
+      </div>
+      <p class="plus-copy-feedback" class:plus-feedback-error={copyState === 'failed'} role="status">{copyState === 'failed' ? 'Couldn’t copy. Select and copy the address above.' : ''}</p>
     </details>
   </footer>
   {/if}
 </div>
 
 {#snippet signInButton()}
-  <button class="btn btn-primary plus-google-button plus-main-action" type="button" disabled={locked} onclick={() => perform('sign-in', () => flow.signIn())}>
+  <button class="btn btn-secondary plus-google-button plus-main-action" type="button" disabled={locked} onclick={() => perform('sign-in', () => flow.signIn())}>
     <img src={googleLogo} alt="" width="20" height="20" />{signingIn || pendingAction === 'sign-in' && actionIndicator.visible ? 'Signing in…' : 'Continue with Google'}
   </button>
 {/snippet}

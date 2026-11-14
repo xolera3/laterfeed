@@ -38,6 +38,16 @@
 .plus-main-action[aria-disabled="true"] { opacity: .5; cursor: wait; }
 /* Google artwork: https://developers.google.com/identity/branding-guidelines */
 .plus-google-button { gap: 10px; }
+.plus-google-button.btn-secondary {
+  background-color: #1e1e1e;
+  border-color: #363636;
+  color: var(--text-main);
+}
+.plus-google-button.btn-secondary:hover:not(:disabled) {
+  background-color: #262626;
+  border-color: #4a4a4a;
+  color: #ffffff;
+}
 .plus-google-button img { flex-shrink: 0; }
 .plus-buy.btn-secondary {
   background-color: rgba(197, 166, 107, 0.1);
@@ -59,13 +69,12 @@
 .plus-account > div { min-width: 0; }
 .plus-account p { overflow-wrap: anywhere; color: var(--text-light); }
 .plus-account button { flex-shrink: 0; min-inline-size: 12ch; }
-.plus-signout-note { margin-top: -12px; }
 .plus-feedback { min-block-size: 3em; padding-inline: 2px; font-size: var(--text-sm); line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
 .plus-feedback-error { color: var(--error-color); }
 .plus-feedback .plus-text-button { display: inline; padding: 0; margin-left: 8px; color: var(--text-light); font-size: inherit; }
 /* Reserve two feedback lines in popup inside the layout gap so messages never shift the footer. */
 :where(html.is-popup) .plus-feedback {
-  margin-bottom: -10px;
+  margin-bottom: -14px;
   min-block-size: 2.8em;
   font-size: var(--text-xs);
   line-height: 1.4;
@@ -76,12 +85,23 @@
 .plus-details + .plus-details { border-top: 1px solid var(--border-color); }
 .plus-details summary { cursor: pointer; padding: 12px 0; width: 100%; }
 .plus-details summary:hover { color: var(--text-main); }
-.plus-details > p { padding-bottom: 12px; max-width: 65ch; }
-.plus-support-address { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-.plus-support-address > span { user-select: text; overflow-wrap: anywhere; min-width: 0; color: var(--text-main); }
-.plus-support-address button { min-inline-size: 10ch; flex-shrink: 0; }
-.plus-details > .plus-copy-feedback { min-block-size: calc(3.2em + 8px); padding: 8px 0 0; }
-.plus-support > a { margin-bottom: 10px; }
+.plus-details > p:not(.plus-copy-feedback) { padding-bottom: 10px; max-width: 65ch; }
+.plus-support-address {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 5px 5px 12px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+}
+.plus-support-address > span { user-select: text; overflow-wrap: anywhere; min-width: 0; color: var(--text-main); font-weight: 500; }
+.plus-support-copy {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; flex-shrink: 0; padding: 0;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.plus-support-copy:hover { background: var(--card-hover-bg); border-color: var(--border-color); color: var(--text-main); }
+.plus-support-copy.is-copied { color: var(--success-color); }
+.plus-support-copy:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.plus-details > .plus-copy-feedback { min-block-size: 1.6em; padding: 6px 0 6px; line-height: 1.45; }
 @media (max-width: 600px) {
   .plus-page { gap: 16px; }
   .plus-wordmark { font-size: 17px; }

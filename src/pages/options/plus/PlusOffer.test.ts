@@ -62,7 +62,7 @@ describe('Plus offer in the real component', () => {
     await fireEvent.click(screen.getByText('Contact support'));
     expect(screen.getByText('contact.xolera@gmail.com')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy email' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Open email app' })).toHaveAttribute('href', 'mailto:contact.xolera@gmail.com');
+    expect(screen.queryByRole('link', { name: 'Open email app' })).not.toBeInTheDocument();
     const details = screen.getByText('Trial & purchase details');
     expect(screen.getByText(/Already purchased/)).toBeVisible();
     await fireEvent.click(details);
