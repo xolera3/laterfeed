@@ -13,11 +13,13 @@
 
 ## Scope and decisions
 
-- Establish the expected behavior and inspect relevant code/tests before editing. Search all consumers before changing a shared contract, and update every affected consumer.
+- Establish the expected behavior and inspect relevant code/tests before editing. Identify the owner of the behavior and the source of truth for its state. Search all consumers before changing a shared contract, and update every affected consumer.
 - Before changing persisted data, classify compatibility and define preservation, conversion or invalidation behavior using [the storage migration developer workflow](docs/storage-migrations.md#developer-workflow-for-persisted-data-changes). Version 1 is initialized directly and the production migration registry is empty; do not add development-format compatibility promises. Keep the global `storageSchemaVersion` distinct from domain document versions, and preserve each production migration step after release.
 - Fix all manifestations of the same root cause within the task. Record unrelated findings separately; do not expand a fix into general cleanup.
 - Execute routine, reversible implementation choices autonomously. Present alternatives before consequential architectural decisions with meaningful trade-offs; touching several files alone does not require a proposal.
-- Prefer the smallest coherent change. Extract an abstraction when it clarifies a shared responsibility, not merely because two snippets look alike. File/function length and nesting are review signals, not quotas.
+- Prefer the smallest coherent change. Judge simplicity by ease of reading, changing and testing, not line count or number of abstractions. Extract an abstraction when it clarifies a shared responsibility, not merely because two snippets look alike. File/function length and nesting are review signals, not quotas.
+- Before adding a condition or state, check whether the problem comes from misplaced responsibility. Keep external-system interaction, product rules and presentation separate; place decisions with the code that owns their consequences.
+- Derive values from existing state instead of maintaining synchronized copies. Represent mutually exclusive modes explicitly rather than through combinations of flags. Derive types, validation and dispatch lists from a shared contract where practical instead of maintaining parallel definitions.
 
 ## Decision authority and proportionality
 
@@ -54,7 +56,7 @@ These requirements protect extension behavior. A necessary exception must have a
 ## Async errors
 
 - Every Promise must have an owner: await it, return it to a responsible caller, or handle rejection at the terminal event/task boundary. Helpers may propagate failures; a `try/catch` around every `await` is unnecessary.
-- Catch where recovery, useful context or a user-visible outcome can be provided. Avoid logging and rethrowing the same failure at every layer. Cover the whole Promise chain, including errors thrown by later `.then()` callbacks.
+- Catch where recovery, useful context or a user-visible outcome can be provided. Preserve the failure's cause until that decision point; do not collapse distinct failures into a generic outcome earlier. Avoid logging and rethrowing the same failure at every layer. Cover the whole Promise chain, including errors thrown by later `.then()` callbacks.
 - `void promise` marks intentional non-awaiting; it does not handle rejection. Use it only when the operation handles failures internally or the chain has a terminal rejection handler.
 - Do not silently discard unexpected errors. An intentional ignore, such as an already-handled abort, needs a local explanation.
 
@@ -86,6 +88,6 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 
 ## Completion
 
-- Review the final diff for correctness, scope, accidental type bypasses, unsupported fallbacks, missing error ownership and orphaned code.
+- Review the final diff for correctness, scope, accidental type bypasses, unsupported fallbacks, missing error ownership and orphaned code. Check for mixed responsibilities, duplicated state and parallel definitions that a future change could leave inconsistent.
 - Update only documentation affected by the change. Architecture, message, storage or configuration changes require the corresponding architecture documentation to match the verified implementation.
 - Report what changed, which checks actually ran and any remaining limitations. Do not claim browser behavior was verified from unit tests alone.
