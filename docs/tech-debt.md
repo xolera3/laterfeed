@@ -2,6 +2,13 @@
 
 Only unresolved work with a current code location belongs here. Move completed items into the relevant contract or remove them. Recheck each item against the current implementation before starting work.
 
+## DEBT-0006: Plus navigation test selectors
+
+- **Location:** `src/pages/options/plus/plus.test.ts` and `src/pages/options/plus/PlusFlow.test.ts`
+- **Status:** Existing test failures, reproduced on unchanged `562da8c` during Studio optimization (2026-11-14).
+
+Three tests query the exact button name `LaterFeed Plus`, while the rendered accessible name also includes its descriptive text. The full check reports 1,238 passing and these three failing tests after the Studio changes; the unchanged baseline reproduces the same three failures. Reconcile the intended accessible name and selectors in a separate accessibility/test change; do not change production navigation as part of the Studio layout work.
+
 ## DEBT-0002: LockupView playlist-entry identity
 
 - **Location:** `src/pages/background/videoMapper.ts` (`mapLockupView`)

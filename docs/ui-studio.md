@@ -4,7 +4,7 @@ The UI studio is the default workflow for extension UI changes. It runs the actu
 
 ## Accepted baseline — 2026-11-04
 
-Continue UI work in the studio from these accepted defaults. They are the comparison baseline for future candidates. The live extension now uses the same UI with its own controller and real worker-owned sign-in, access and checkout integration; the studio retains simulated scenarios.
+Continue UI work in the studio from these accepted defaults. Retired design alternatives have been removed; these are the current production visuals. The live extension now uses the same UI with its own controller and real worker-owned sign-in, access and checkout integration; the studio retains simulated scenarios.
 
 | Area | Accepted default |
 | --- | --- |
@@ -26,18 +26,43 @@ The studio is isolated from installed extension credentials and YouTube operatio
 Run `yarn preview:ui` and open `http://127.0.0.1:4173/src/pages/options/preview/index.html`.
 
 - Choose the popup (380px content at the production 90% scale, 342px visible width and a 600px height cap) or full-page surface. The preview uses the production layout initializer with an explicit surface and never reads Chrome zoom or identity APIs.
-- Choose the starting page: Settings or LaterFeed Plus.
+- Choose the starting page: Settings, LaterFeed Plus, Help & FAQ or LaterFeed account. Open **Scenarios & simulation** only when changing fixtures or simulating service outcomes; it is collapsed by default so the preview starts near the top of the viewport.
 - Use Start from to reset to Free, Purchased preview, Trial with Plus settings, or Trial ended → Free. Trial/purchased fixtures enable all four paid settings in both synthetic YouTube profiles.
 - Use YouTube profile to inspect Personal (the simulated active cache owner) or Work. Both profiles are editable; only Personal has active sync controls, matching the production account rules.
 - End access applies the downgrade to the current scenario without resetting cache metadata. Confirm purchase changes access only; Service unavailable change the simulated outcome without creating access. These controls stay outside the product UI.
 - Public offer selects Available, Loading or Unavailable independently of access. The available price/duration are labeled examples, not service data. In Unavailable, the product's Retry loading offer button restores those example terms without a network request. Continue with Google simulates trial access; purchase simulation remains controlled by the studio. Real account/payment testing uses the installed dev extension, not localhost.
 - Checkout selects Saved, Preparing, Unknown, Ready, Failed, Expired or Completed independently of the access fixture. Reset to Free to inspect Completed without paid access; trial access also remains compatible with an unfinished purchase. These states render the real payment controls/messages with a fake signed-in account, and never call the service. Failed retry and Expired new-link actions change only the local preview to Ready. The `checkout` query parameter preserves the review case.
-- Use the icon and playlist edit selectors to try design candidates. Sparkles and Combined are the accepted choices.
-- Enable Compare A/B to place the accepted design beside the candidate. Both use the same scenario and receive storage updates. Navigation and scrolling are independent; changing one pane can update the other pane's settings or access. This mode compares visual variants, not isolated accounts.
-- The studio address preserves surface, starting page, icon, edit composition, offer state, and comparison mode. Bookmark or copy that address to restore the review layout. Preview data remains in localStorage; the URL does not include account data, access grants, or a serialized scenario. Opening a review link does not reset that data.
-- Open standalone to inspect the candidate in a full tab. The purchase handoff also preserves its visual variant.
+- **Preview only ↗** opens the selected surface/page in a tab without Studio controls. It shares the existing preview data and does not reset it. To inspect a full tab, first select Full page.
+- The Studio address preserves the view options. `scenario` and `profile` explicitly configure initial preview data; their behavior is described below. No real credentials or access grants appear in review links.
 
-On narrow windows, comparison panes remain their intended size and scroll horizontally. Full-page comparison needs a wide window or horizontal scrolling.
+### Efficient agent workflow
+
+Prefer a single URL navigation to configuring selectors. Use `app.html` for product interaction/screenshots without the Studio toolbar or iframe; use `index.html` when simulation controls are needed. Both render the real components. The popup remains production-scaled and capped at 600px; scroll inside it for product overflow. Collapsing the Studio controls removes those controls from the accessibility tree as well as the screenshot.
+
+Base: `http://127.0.0.1:4173/src/pages/options/preview/`.
+
+| Parameter | Values / behavior |
+| --- | --- |
+| `surface` | `popup`, `full`; Studio defaults to popup, direct app defaults to full. |
+| `page` | Studio only: `settings` (default), `plus`, `about`, `identity`. Direct app uses `#plus` / `#about`, otherwise settings. |
+| `scenario` | `free`, `trial`, `purchased`, `ended`. Explicitly resets isolated preview data **on each page load**, including reload. Omit to continue the saved interactive session. |
+| `profile` | `personal`, `work`. Selects a synthetic YouTube profile; applied after scenario reset. Omit to preserve the saved profile (or Personal after reset). |
+| `offer` | `ready` (default), `loading`, `unavailable`. |
+| `checkout` | `none` (default), `saved`, `pending`, `unknown`, `ready`, `failed`, `expired`, `completed`. |
+| `ui` | `ready` (default), `checking`, `signing-in`, `worker-busy`, `cancelled`, `access-error`, `signout-error`, `signed-in-free`, `long-email`. |
+| `identityScenario` | Studio account page only; see Identity preview below. Direct `identity.html` uses its own `scenario` values. |
+
+Examples:
+
+- [Free Plus popup without Studio controls](http://127.0.0.1:4173/src/pages/options/preview/app.html?surface=popup&scenario=free#plus)
+- [Trial + Ready checkout, full page](http://127.0.0.1:4173/src/pages/options/preview/app.html?surface=full&scenario=trial&checkout=ready#plus)
+- [Ended access, Work profile, with simulation controls](http://127.0.0.1:4173/src/pages/options/preview/index.html?page=settings&scenario=ended&profile=work)
+
+A URL fixture is a repeatable **starting state**, not a serialization of all subsequent interactions. Without `scenario`, existing settings/access/cache remain untouched; invalid scenario/profile values are ignored. Only explicit Start from/Reset and profile selections update these initial-state parameters in the Studio address. Scenario resets select Personal; choosing Work afterward updates the URL accordingly. The iframe, Preview only link and purchase/full-tab handoff omit reset parameters so opening another view does not undo a flow in progress. Preview data is shared across tabs on the same origin; review cases run sequentially. There is no new persistence format or production migration.
+
+For token efficiency, navigate once to the needed fixture, inspect a focused accessibility snapshot for interactions, and take a screenshot when judging layout. Avoid repeatedly reading this full guide or expanding all scenario selectors. This reduces tool round trips and unrelated accessibility content; actual token savings depend on the agent/browser tooling and are not benchmarked here.
+
+Diamond, Corner, Inline and their A/B comparison are retired. Old visual parameters no longer affect rendering and are removed from the Studio address. No scenario catalog app, agent RPC or screenshot framework is added.
 
 ## Current Plus composition — 2026-11-11
 
@@ -69,7 +94,7 @@ End access uses the shared `resetPaidAccountSettings` policy: every profile chan
 
 To review the transition: select Trial with Plus settings, click End access, inspect both profiles, then Confirm purchase. Personal shows Playlist changed and blocks Quick Sync while keeping Full Sync available. The studio summary still reports the old custom source and 1,200 cached videos. Sync buttons only show a preview notice; they do not simulate a successful YouTube fetch or replace real data. The actual runner's source checks and Full Sync replacement behavior are covered by the background tests.
 
-The accepted playlist edit marker combines a recognizable pencil and a larger golden sparkle at the upper left. The alternatives remain available for comparison. The Plus page uses an arrow beside its wordmark instead of a separate Settings row; all access and service states share that header.
+The accepted playlist edit marker combines a recognizable pencil and a larger golden sparkle at the upper left. Retired alternatives are no longer shipped. The Plus page uses an arrow beside its wordmark instead of a separate Settings row; all access and service states share that header.
 
 The ended-access explanation is reachable through the normal LaterFeed Plus navigation. A new feature request opens its common offer instead. No setting draft is retained or applied after obtaining access; the user returns with the back arrow and selects the setting again. A stale settings save after downgrade cannot restore the old access or paid choices.
 
@@ -85,7 +110,7 @@ The Full Feed marker is 14px with a 1px upward optical adjustment. The shared Pl
 
 ## Identity preview
 
-In the studio toolbar, choose **Start page → LaterFeed account**, then select **Account scenario**. The page/scenario selection is preserved in the studio URL; Popup, Full page and Open standalone use that selection. Account previews hide unrelated Plus simulation controls and disable A/B comparison. Start page also includes Help & FAQ.
+In the studio toolbar, choose **Start page → LaterFeed account**, then expand **Scenarios & simulation** and select **Account scenario**. The page/scenario selection is preserved in the studio URL; Popup, Full page and Preview only use that selection. Account previews hide unrelated Plus simulation controls. Start page also includes Help & FAQ.
 
 Open `/src/pages/options/preview/identity.html?surface=popup` or `?surface=full`. It renders the real account panel with typed API/browser stubs and isolated preview localStorage, separate from installed extension storage. No Google, backend or extension API is called.
 
@@ -102,8 +127,7 @@ For each change, inspect the relevant surfaces and states, keyboard focus, hover
 These are future work, not features currently shipped:
 
 1. Extend named review cases with receipt/checking states as verified backend contracts become available; isolate independent review sessions when needed.
-2. Optional synchronized navigation and scrolling for A/B review; explicit independent scenarios when needed.
-3. Visual regression captures at stable viewport sizes, plus documented screenshot baselines for accepted designs.
-4. A compact state catalog for loading, empty, error, long text, and keyboard-only flows as those cases are introduced.
+2. Visual regression captures at stable viewport sizes, plus documented screenshot baselines for accepted designs.
+3. A compact state catalog for loading, empty, error, long text, and keyboard-only flows as those cases are introduced.
 
 Extend the studio in response to real UI tasks. Avoid building a parallel product or introducing backend dependencies for visual review.

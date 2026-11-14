@@ -19,51 +19,68 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('UI studio comparisons', () => {
+describe('UI studio', () => {
   it.each(['loading', 'unavailable'])('preserves the %s offer scenario in review and standalone URLs without changing preview data', async offer => {
     const state = readPreviewState();
     window.history.replaceState(null, '', `?page=plus&offer=${offer}`);
     render(PreviewShell);
+    await fireEvent.click(screen.getByText('Scenarios & simulation'));
     expect(screen.getByRole('combobox', { name: 'Public offer' })).toHaveValue(offer);
-    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', `./app.html?surface=popup&icon=sparkles&edit=combined&offer=${offer}#plus`);
-    expect(screen.getByRole('link', { name: 'Open standalone ↗' })).toHaveAttribute('href', `./app.html?surface=full&icon=sparkles&edit=combined&offer=${offer}#plus`);
+    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', `./app.html?surface=popup&offer=${offer}#plus`);
+    expect(screen.getByRole('link', { name: 'Preview only ↗' })).toHaveAttribute('href', `./app.html?surface=popup&offer=${offer}#plus`);
     await waitFor(() => expect(new URLSearchParams(location.search).get('offer')).toBe(offer));
     expect(readPreviewState()).toEqual(state);
   });
 
-  it('restores a linked comparison without resetting the saved preview scenario', async () => {
+  it('opens with collapsed controls and removes retired design options from old links', async () => {
     const state = createPreviewState('purchased');
     writePreviewState(state);
     window.history.replaceState(null, '', '?surface=full&icon=diamond&edit=inline&page=plus&compare=1');
-    render(PreviewShell);
+    const { container } = render(PreviewShell);
 
+    expect(container.querySelector('details')).not.toHaveAttribute('open');
     expect(screen.getByRole('button', { name: 'Full page' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('combobox', { name: 'Start from' })).toHaveValue('purchased');
-    expect(screen.getByTitle('Accepted LaterFeed preview')).toHaveAttribute('src', './app.html?surface=full&icon=sparkles&edit=combined#plus');
-    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', './app.html?surface=full&icon=diamond&edit=inline#plus');
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('compare')).toBe('1'));
+    expect(screen.getByRole('combobox', { name: 'Start from' })).not.toBeVisible();
+    expect(screen.getAllByTitle('LaterFeed extension preview')).toHaveLength(1);
+    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', './app.html?surface=full#plus');
+    await waitFor(() => {
+      for (const key of ['icon', 'edit', 'compare']) expect(new URLSearchParams(location.search).has(key)).toBe(false);
+    });
     expect(readPreviewState()).toEqual(state);
+    await fireEvent.click(screen.getByText('Scenarios & simulation'));
+    expect(screen.getByRole('combobox', { name: 'Start from' })).toHaveValue('purchased');
+    expect(screen.queryByRole('combobox', { name: 'Plus icon' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Playlist edit' })).not.toBeInTheDocument();
   });
 
-  it('adds the accepted variant beside a candidate and preserves the comparison on reload', async () => {
-    window.history.replaceState(null, '', '?edit=corner&page=plus');
+  it('applies a linked fixture before mounting the frame and never passes the reset into child navigation', async () => {
+    window.history.replaceState(null, '', '?page=plus&scenario=trial&profile=work&checkout=ready&ui=long-email');
     render(PreviewShell);
-    await fireEvent.click(screen.getByRole('button', { name: 'Compare A/B' }));
+    expect(readPreviewState()).toMatchObject({ access: 'trial', selectedAccountId: PREVIEW_ACCOUNTS[1].id });
+    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', './app.html?surface=popup&checkout=ready&ui=long-email#plus');
+    expect(screen.getByRole('link', { name: 'Preview only ↗' })).toHaveAttribute('href', './app.html?surface=popup&checkout=ready&ui=long-email#plus');
+    await fireEvent.click(screen.getByText('Scenarios & simulation'));
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Start from' }), { target: { value: 'free' } });
+    await waitFor(() => {
+      expect(new URLSearchParams(location.search).get('scenario')).toBe('free');
+      expect(new URLSearchParams(location.search).get('profile')).toBe('personal');
+    });
+  });
 
-    await waitFor(() => expect(screen.getByTitle('Accepted LaterFeed preview')).toHaveAttribute('src', './app.html?surface=popup&icon=sparkles&edit=combined#plus'));
-    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', './app.html?surface=popup&icon=sparkles&edit=corner#plus');
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('edit')).toBe('corner'));
-    cleanup();
+  it('keeps account scenarios available without unrelated simulation controls', async () => {
+    window.history.replaceState(null, '', '?page=identity&identityScenario=long-email&surface=full');
     render(PreviewShell);
-    expect(screen.getByRole('combobox', { name: 'Playlist edit' })).toHaveValue('corner');
-    expect(screen.getByRole('combobox', { name: 'Start page' })).toHaveValue('plus');
-    expect(screen.getByRole('button', { name: 'Compare A/B' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTitle('LaterFeed extension preview')).toHaveAttribute('src', './identity.html?surface=full&scenario=long-email');
+    await fireEvent.click(screen.getByText('Scenarios & simulation'));
+    expect(screen.getByRole('combobox', { name: 'Account scenario' })).toHaveValue('long-email');
+    expect(screen.queryByRole('button', { name: 'Confirm purchase' })).not.toBeInTheDocument();
   });
 
   it('ends access without resetting the cache, applies defaults to both profiles and restores access without old choices', async () => {
     writePreviewState(createPreviewState('trial'));
     const cachedMeta = readPreviewState().syncMeta;
     render(PreviewShell);
+    await fireEvent.click(screen.getByText('Scenarios & simulation'));
     await fireEvent.click(screen.getByRole('button', { name: 'End access' }));
 
     const ended = readPreviewState();
@@ -88,6 +105,7 @@ describe('UI studio comparisons', () => {
 
   it('provides a repeatable ended scenario and never grants access on a service failure', async () => {
     render(PreviewShell);
+    await fireEvent.click(screen.getByText('Scenarios & simulation'));
     await fireEvent.change(screen.getByRole('combobox', { name: 'Start from' }), { target: { value: 'ended' } });
     const state = readPreviewState();
     expect(state.access).toBe('free');

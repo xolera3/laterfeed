@@ -83,7 +83,9 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 
 - Use `yarn preview:ui` as the default workflow for extension UI work; see [UI studio](docs/ui-studio.md).
 - Render real Svelte components with isolated preview data. Keep extension settings, YouTube operations and payments untouched.
-- Compare candidates against the accepted design in the studio. Keep scenario controls outside the product UI.
+- For agent review, navigate directly to `/src/pages/options/preview/app.html?surface=popup&scenario=free#plus` (default origin `http://127.0.0.1:4173`). Use `surface=full` for desktop; omit the hash for settings or use `#about` for help. This avoids the Studio toolbar and iframe.
+- Set `scenario=free|trial|purchased|ended`, `profile=personal|work`, and optional `offer`, `checkout`, `ui` in the URL; see the [parameter reference](docs/ui-studio.md#efficient-agent-workflow). `scenario` resets preview data on each entry/reload; omit it to continue saved interactions. Tabs share preview data on the same origin, so review cases sequentially.
+- Use `index.html?page=plus` when service simulation controls are needed; expand **Scenarios & simulation** once. Keep those controls outside the product UI. Sparkles/Combined are the sole current visuals; old design variants and A/B are retired.
 - Inspect popup and full-page layouts, relevant states, keyboard navigation and hover/focus behavior. Preserve useful review views in URLs.
 
 ## Completion

@@ -197,11 +197,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     const url = new SvelteURL('../preview/app.html', window.location.href);
     const params = new SvelteURLSearchParams(window.location.search);
     url.searchParams.set('surface', 'full');
-    if (params.get('icon') === 'diamond') {
-      url.searchParams.set('icon', 'diamond');
-    }
-    const edit = params.get('edit');
-    if (edit === 'corner' || edit === 'inline') url.searchParams.set('edit', edit);
     const offer = params.get('offer');
     if (offer === 'loading' || offer === 'unavailable') url.searchParams.set('offer', offer);
     if (this.checkoutStatus !== 'none') url.searchParams.set('checkout', this.checkoutStatus);
