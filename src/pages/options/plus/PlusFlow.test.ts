@@ -85,7 +85,7 @@ describe('Plus interactions in the real settings UI', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /^Full Feed/ }));
     await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     await act(() => preview.simulateAccess('purchased'));
-    expect(screen.getByRole('heading', { name: 'You have LaterFeed Plus' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue with my selection|Explore Plus settings/ })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: /^Full Feed/ })).not.toBeChecked());
@@ -134,11 +134,11 @@ describe('Plus interactions in the real settings UI', () => {
     expect(screen.getByRole('button', { name: 'Quick Sync' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Full Sync' })).toBeEnabled();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'LaterFeed Plus' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     expect(await screen.findByRole('heading', { name: 'Your Plus access has ended' })).toBeInTheDocument();
     await fireEvent.click(await screen.findByRole('button', { name: /^Buy Plus/ }));
     await act(() => preview.simulateAccess('purchased'));
-    expect(screen.getByRole('heading', { name: 'You have LaterFeed Plus' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeInTheDocument();
     const backButtons = screen.getAllByRole('button', { name: 'Back to settings' });
     await fireEvent.click(backButtons[backButtons.length - 1]);
     await waitFor(expectDefaultDisplayModeSelected);

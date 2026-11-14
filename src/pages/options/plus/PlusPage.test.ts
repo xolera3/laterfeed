@@ -172,7 +172,7 @@ describe('Plus page scenarios', () => {
     const back = screen.getByRole('button', { name: 'Back to settings' });
     back.focus();
     await act(() => finish({ ok: true, state: { configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'purchased' } } }));
-    expect(await screen.findByRole('heading', { name: 'You have LaterFeed Plus' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Go to settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
     expect(back).toHaveFocus();

@@ -133,7 +133,7 @@
     </section>
 
     <section class="plus-panel" aria-busy={!flow.initialized} aria-label="Your Plus access">
-      <div class="plus-card">
+      <div class="plus-card" class:plus-card-purchased={flow.initialized && flow.access === 'purchased'}>
         {#if !flow.initialized}
           <div class="plus-initial-loading" role="status">
             {#if initialIndicator.visible}
@@ -148,9 +148,15 @@
           </div>
         {:else}
           {#if flow.hasAccess}
-            <div class="plus-access-summary">
-              <h3 tabindex="-1">{flow.access === 'trial' ? 'Your Plus trial is active' : 'You have LaterFeed Plus'}</h3>
+            <div class="plus-access-summary" class:plus-purchased-summary={flow.access === 'purchased'}>
+              {#if flow.access === 'purchased'}
+                <div class="plus-purchased-sparkles" aria-hidden="true"><PlusIcon size={38} /></div>
+              {/if}
+              <h3 tabindex="-1">{flow.access === 'trial' ? 'Your Plus trial is active' : 'Enjoy your LaterFeed Plus'}</h3>
               <p class="plus-description">{flow.access === 'trial' ? (trialEnd ? `Trial ends ${trialEnd}. No automatic charge.` : 'Your trial is active. No automatic charge.') : 'All Plus features are unlocked.'}</p>
+              {#if flow.access === 'purchased'}
+                <p class="plus-description plus-purchased-thanks">Thanks for supporting LaterFeed — it means a lot.</p>
+              {/if}
             </div>
           {:else if flow.phase === 'ended'}
             <div class="plus-access-summary">
@@ -226,7 +232,7 @@
               {:else}
                 <div class="plus-offer-terms">
                   <div>
-                    <h3>Buy once, keep forever</h3>
+                    <h3>Buy Plus, pay once</h3>
                     <p class="plus-description">One-time purchase · All future features included</p>
                   </div>
                   {#if flow.offerState.status === 'unavailable' && flow.offerState.reason !== 'unconfigured'}

@@ -124,7 +124,7 @@ describe('Plus in the extension settings', () => {
     expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LATERFEED_AUTH_STATE' }));
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: { email: 'alex@example.com' }, busy: false,
       plus: { access: 'trial', checkout: 'ready', error: null } } });
-    await fireEvent.click(screen.getByRole('button', { name: 'LaterFeed Plus' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue payment' })).toBeEnabled());
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE', 'LATERFEED_CHECKOUT_STATE']);
     const checkPayment = await screen.findByRole('button', { name: 'Check payment' });
@@ -157,7 +157,7 @@ describe('Plus in the extension settings', () => {
       plus: { access: 'purchased', checkout: 'saved', error: null } } });
     history.replaceState(null, '', '#plus');
     render(App, { settingsStore: settings });
-    expect(await screen.findByRole('heading', { name: 'You have LaterFeed Plus' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Buy Plus|Continue payment|Create new payment/ })).not.toBeInTheDocument();
   });
 
@@ -437,7 +437,7 @@ describe('Plus in the extension settings', () => {
   it('reports a failed tab open and allows retry without changing settings', async () => {
     createTab.mockRejectedValueOnce(new Error('Tab creation failed'));
     render(App, { settingsStore: settings, surface: 'popup' });
-    await fireEvent.click(screen.getByRole('button', { name: 'LaterFeed Plus' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Open in a full tab' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The full view could not be opened');
     await fireEvent.click(screen.getByRole('button', { name: 'Open in a full tab' }));

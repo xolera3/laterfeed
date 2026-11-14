@@ -32,6 +32,19 @@
 .plus-small { font-size: var(--text-xs); }
 .plus-eyebrow { color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
 .plus-access-summary, .plus-sign-in, .plus-purchase, .plus-offer-terms, .plus-checkout-status, .plus-initial-loading { display: flex; flex-direction: column; gap: 10px; }
+.plus-card-purchased {
+  border-color: color-mix(in srgb, var(--plus-gold) 32%, var(--border-color));
+  background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--plus-gold) 10%, transparent), transparent 75%), var(--card-bg);
+}
+.plus-purchased-summary { padding-block: 4px 6px; }
+.plus-purchased-sparkles {
+  display: flex; align-items: center; justify-content: center; align-self: flex-start;
+  width: 54px; height: 54px; margin-bottom: 6px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--plus-gold) 14%, transparent), transparent 72%);
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--plus-gold) 22%, transparent));
+}
+.plus-purchased-summary h3 { font-size: 20px; }
+.plus-purchased-thanks { color: var(--text-light); text-wrap: pretty; }
 .plus-sign-in > div, .plus-offer-terms > div { display: flex; flex-direction: column; gap: 5px; }
 .plus-main-action { justify-content: center; width: 100%; min-height: 42px; text-decoration: none; }
 .plus-main-action svg { flex-shrink: 0; }
@@ -109,6 +122,7 @@
   .plus-intro { gap: 14px; padding-top: 0; }
   .plus-page h2 { font-size: 20px; max-width: 25ch; }
   .plus-page h3 { font-size: 17px; }
+  .plus-purchased-summary h3 { font-size: 19px; }
   .plus-features { gap: 8px; }
   .plus-card { --plus-panel-gap: 14px; padding: 14px; }
   .plus-purchase-separated { padding-top: 14px; }
