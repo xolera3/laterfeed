@@ -207,13 +207,6 @@
         {/key}
       </fieldset>
 
-      <section class="settings-group nav-group">
-        <button type="button" class="nav-row-btn" onclick={() => plus.request()}>
-          <span class="nav-tile-title"><PlusIcon size={18} /> LaterFeed Plus</span>
-          <span class="nav-row-chevron" aria-hidden="true">›</span>
-        </button>
-      </section>
-
       <!-- Help & FAQ -->
       <section class="settings-group nav-group">
         <button
@@ -224,6 +217,29 @@
           <div class="setting-info">
             <span class="nav-tile-title">Help & FAQ</span>
             <span class="description">Playlist sorting rules, common questions, and support</span>
+          </div>
+          <svg
+            class="nav-row-chevron"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
+      </section>
+
+      <section class="settings-group nav-group">
+        <button type="button" class="nav-row-btn" aria-describedby="plus-nav-description" onclick={() => plus.request()}>
+          <div class="setting-info">
+            <span class="nav-tile-title"><PlusIcon size={18} /> LaterFeed Plus</span>
+            <span class="description" id="plus-nav-description">Sign in to your account to unlock more feed options with Plus.</span>
           </div>
           <svg
             class="nav-row-chevron"
