@@ -34,28 +34,28 @@ describe('Plus offer in the real component', () => {
   it('retains known terms and buttons when revalidating the offer on a return visit', async () => {
     const flow = new PlusStore();
     const view = render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
-    await screen.findByText('USD 12.34');
+    await screen.findByText('$12.34');
     view.unmount();
     let finish: (value: Response) => void = () => { throw new Error('Offer read did not start'); };
     request.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
     render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
-    expect(screen.getByText('USD 12.34')).toBeVisible();
-    expect(screen.getByRole('button', { name: /Buy Plus — USD\s+12.34/ })).toBeEnabled();
+    expect(screen.getByText('$12.34')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Buy Plus — \$12\.34/ })).toBeEnabled();
     expect(screen.queryByText('Loading current price and trial terms…')).not.toBeInTheDocument();
     await act(() => finish(Response.json({ ...offer, amountMinor: 1500 })));
-    expect(await screen.findByText('USD 15.00')).toBeVisible();
+    expect(await screen.findByText('$15')).toBeVisible();
     expect(request).toHaveBeenCalledTimes(2);
   });
 
   it.each(['popup', 'full'] as const)('shows server price and trial terms before sign-in in %s', async surface => {
     const flow = new PlusStore();
     render(PlusPage, { flow, surface, onBack: vi.fn() });
-    expect(await screen.findByText('USD 12.34')).toBeVisible();
+    expect(await screen.findByText('$12.34')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'More ways to watch your saved videos.' })).toBeVisible();
     expect(screen.getByText('Try 14 days free')).toBeVisible();
     expect(screen.getByText('No card. No automatic charge.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Buy Plus — USD\s+12.34/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Buy Plus — \$12\.34/ })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
     expect(screen.getByText('One-time purchase · All future features included')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Included with Plus' })).toHaveTextContent('Scrollable Top Row');
@@ -86,9 +86,9 @@ describe('Plus offer in the real component', () => {
     expect(request).toHaveBeenCalledOnce();
     await act(async () => { resolve(new Response(null, { status: 503 })); await overlapping; });
     expect(screen.getByRole('alert')).toHaveTextContent('couldn’t load the current price');
-    expect(screen.queryByText(/USD/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$12\.34/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
-    expect(await screen.findByText('USD 12.34')).toBeVisible();
+    expect(await screen.findByText('$12.34')).toBeVisible();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Buy Plus/ })).toHaveFocus());
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     expect(onBack).toHaveBeenCalledOnce();
@@ -110,8 +110,7 @@ describe('Plus offer in the real component', () => {
     render(PlusPage, { flow, surface: 'popup', onBack: vi.fn() });
     expect(screen.getByRole('alert')).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
-    expect(await screen.findByText('USD 10.00')).toBeVisible();
-    expect(screen.getByText('Design preview · Example offer · No real payments')).toBeVisible();
+    expect(await screen.findByText('$10')).toBeVisible();
     expect(request).not.toHaveBeenCalled();
     expect(flow.hasAccess).toBe(false);
     flow.destroy();

@@ -14,7 +14,13 @@
 
   const { flow, surface, onBack }: { flow: PlusFlow; surface: 'popup' | 'full'; onBack: () => void } = $props();
   const offer = $derived(flow.offerState.status === 'ready' ? flow.offerState.offer : null);
-  const price = $derived(offer ? new Intl.NumberFormat('en-US', { style: 'currency', currency: offer.currency, currencyDisplay: 'code' }).format(offer.amountMinor / 100) : '');
+  const price = $derived(offer ? new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: offer.currency,
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: offer.amountMinor % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(offer.amountMinor / 100) : '');
   const trialEnd = $derived(flow.trialEndsAt ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(flow.trialEndsAt)) : null);
   const hasCheckout = $derived(flow.checkoutStatus !== 'none' && flow.access !== 'purchased');
   const progressMessages: Record<LaterFeedAccountProgress, string> = {
@@ -126,113 +132,127 @@
     </section>
 
     <section class="plus-panel" aria-busy={!flow.initialized} aria-label="Your Plus access">
-      {#if !flow.initialized}
-        <div class="plus-initial-loading" role="status">
-          {#if initialIndicator.visible}
-            <span class="plus-eyebrow">Your Plus access</span>
-            <p class="plus-description">Checking your Plus access…</p>
-          {/if}
-        </div>
-      {:else if flow.access === 'development'}
-        <div class="plus-access-summary">
-          <h3 tabindex="-1">Plus enabled for development</h3>
-          <p class="plus-description">All Plus features are unlocked locally. No account or payment is required.</p>
-        </div>
-      {:else}
-        {#if flow.hasAccess}
-          <div class="plus-access-summary">
-            <h3 tabindex="-1">{flow.access === 'trial' ? 'Your Plus trial is active' : 'You have LaterFeed Plus'}</h3>
-            <p class="plus-description">{flow.access === 'trial' ? (trialEnd ? `Trial ends ${trialEnd}. No automatic charge.` : 'Your trial is active. No automatic charge.') : 'All Plus features are unlocked.'}</p>
-          </div>
-        {:else if flow.phase === 'ended'}
-          <div class="plus-access-summary">
-            <span class="plus-eyebrow">Free plan</span>
-            <h3>Your Plus access has ended</h3>
-            <p class="plus-description">Your saved videos are kept. Plus settings have returned to their free defaults.</p>
-            <button class="plus-text-button plus-inline-action" type="button" onclick={onBack}>Continue with Free</button>
-          </div>
-        {:else if flow.account && !hasCheckout}
-          <div class="plus-access-summary">
-            <span class="plus-eyebrow">Free plan</span>
-            <h3>Plus isn’t active for this account</h3>
-            <p class="plus-description">Buy Plus below, or sign out to use a different Google account.</p>
-          </div>
-        {/if}
-
-        {#if !flow.account && !flow.hasAccess && !hasCheckout && flow.phase !== 'checkout'}
-          <div class="plus-sign-in">
-            <div>
-              <h3>{flow.phase === 'ended' ? 'Sign in to Plus' : offer ? `Try ${offer.trialDurationDays} days free` : 'Try Plus free'}</h3>
-              <p class="plus-description">{flow.phase === 'ended' ? 'Use your Google account to check your trial or existing Plus access.' : 'No card. No automatic charge.'}</p>
-            </div>
-            {@render signInButton()}
-            <p class="plus-description plus-small">Already purchased? Sign in with the same Google account.</p>
-          </div>
-        {/if}
-
-        {#if flow.access !== 'purchased'}
-          <div class="plus-purchase" class:plus-purchase-separated={flow.hasAccess || !flow.account || flow.phase === 'ended'}>
-            {#if flow.phase === 'checkout' && flow.isPreview && !hasCheckout}
-              <h3>Complete your purchase</h3>
-              <p class="plus-description">Use the studio controls to preview the payment result.</p>
-              <button class="plus-text-button" type="button" onclick={() => flow.request()}>Back to Plus</button>
-            {:else if hasCheckout}
-              <div class="plus-checkout-status" role="status">
-                <span class="plus-eyebrow">Your purchase</span>
-                {#if flow.checkoutStatus === 'saved'}
-                  <h3>Continue your purchase</h3>
-                  <p class="plus-description">Your payment attempt is saved. Continue to open its payment page.</p>
-                {:else if flow.checkoutStatus === 'pending'}
-                  <h3>Preparing your payment page</h3>
-                  <p class="plus-description">Your payment page is being prepared. Check again shortly.</p>
-                {:else if flow.checkoutStatus === 'unknown'}
-                  <h3>Payment status is unconfirmed</h3>
-                  <p class="plus-description">We couldn’t confirm whether your payment page was created. Check again or contact support. Don’t start another payment.</p>
-                {:else if flow.checkoutStatus === 'ready'}
-                  <h3>Finish on the payment page</h3>
-                  <p class="plus-description">Your payment link is ready. After paying, select Check payment or reopen the extension.</p>
-                {:else if flow.checkoutStatus === 'expired'}
-                  <h3>Your payment link expired</h3>
-                  <p class="plus-description">Your payment link has expired. Create a new link to continue.</p>
-                {:else if flow.checkoutStatus === 'failed'}
-                  <h3>Payment page couldn’t be prepared</h3>
-                  <p class="plus-description">We couldn’t prepare your payment page. You can try again.</p>
-                {:else if flow.checkoutStatus === 'completed'}
-                  <h3>Payment attempt closed</h3>
-                  <p class="plus-description">This payment attempt has ended, but paid Plus access isn’t active. Check your access again or contact support if you paid. Refunded purchases don’t provide Plus.</p>
-                {/if}
-              </div>
-              {#if flow.checkoutStatus === 'pending' || flow.checkoutStatus === 'unknown'}
-                <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.checkout(surface))}>Check payment preparation</button>
-              {:else if flow.checkoutStatus === 'expired' || flow.checkoutStatus === 'failed'}
-                <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.restartCheckout(surface))}>{flow.checkoutStatus === 'expired' ? 'Create new payment link' : 'Try payment again'}</button>
-              {:else if flow.checkoutStatus !== 'completed'}
-                <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.checkout(surface))}>Continue payment <ExternalLinkIcon size={14} /></button>
-              {/if}
-              {#if flow.account && flow.checkoutStatus !== 'pending' && flow.checkoutStatus !== 'unknown'}
-                <button class="btn btn-secondary plus-main-action" type="button" aria-label={checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'} aria-disabled={locked} aria-busy={checkingPayment} onclick={() => perform('check-payment', () => flow.refreshAccess())}><span aria-live="polite">{checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'}</span></button>
-              {/if}
-              {#if flow.checkoutStatus === 'unknown' || flow.checkoutStatus === 'completed'}
-                <button class="plus-text-button" type="button" onclick={openSupport}>Get payment help</button>
-              {/if}
-            {:else}
-              <div class="plus-offer-terms">
-                {#if flow.offerState.status === 'unavailable' && flow.offerState.reason !== 'unconfigured'}
-                  <button class="btn plus-main-action" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-offer-retry onclick={retryOffer}>Retry loading offer</button>
-                {:else}
-                  <button class="btn plus-main-action plus-buy" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-buy disabled={locked || !offer} onclick={() => perform('checkout', () => flow.checkout(surface))}><span>{offer ? 'Buy Plus —' : 'Buy Plus'}</span>{#if offer}<span>{price}</span>{/if}</button>
-                {/if}
-                <p class="plus-purchase-promise">One-time purchase · All future features included</p>
-                {#if surface === 'popup'}<p class="plus-description plus-small">Payment continues in a full tab.</p>{/if}
-              </div>
+      <div class="plus-card">
+        {#if !flow.initialized}
+          <div class="plus-initial-loading" role="status">
+            {#if initialIndicator.visible}
+              <span class="plus-eyebrow">Your Plus access</span>
+              <p class="plus-description">Checking your Plus access…</p>
             {/if}
           </div>
-        {/if}
+        {:else if flow.access === 'development'}
+          <div class="plus-access-summary">
+            <h3 tabindex="-1">Plus enabled for development</h3>
+            <p class="plus-description">All Plus features are unlocked locally. No account or payment is required.</p>
+          </div>
+        {:else}
+          {#if flow.hasAccess}
+            <div class="plus-access-summary">
+              <h3 tabindex="-1">{flow.access === 'trial' ? 'Your Plus trial is active' : 'You have LaterFeed Plus'}</h3>
+              <p class="plus-description">{flow.access === 'trial' ? (trialEnd ? `Trial ends ${trialEnd}. No automatic charge.` : 'Your trial is active. No automatic charge.') : 'All Plus features are unlocked.'}</p>
+            </div>
+          {:else if flow.phase === 'ended'}
+            <div class="plus-access-summary">
+              <span class="plus-eyebrow">Free plan</span>
+              <h3>Your Plus access has ended</h3>
+              <p class="plus-description">Your saved videos are kept. Plus settings have returned to their free defaults.</p>
+              <button class="plus-text-button plus-inline-action" type="button" onclick={onBack}>Continue with Free</button>
+            </div>
+          {:else if flow.account && !hasCheckout}
+            <div class="plus-access-summary">
+              <span class="plus-eyebrow">Free plan</span>
+              <h3>Plus isn’t active for this account</h3>
+              <p class="plus-description">Buy Plus below, or sign out to use a different Google account.</p>
+            </div>
+          {/if}
 
-        {#if !flow.account && (flow.hasAccess || hasCheckout)}
-          {@render signInButton()}
-        {/if}
+          {#if !flow.account && !flow.hasAccess && !hasCheckout && flow.phase !== 'checkout'}
+            <div class="plus-sign-in">
+              <div>
+                <h3>{flow.phase === 'ended' ? 'Sign in to Plus' : offer ? `Try ${offer.trialDurationDays} days free` : 'Try Plus free'}</h3>
+                <p class="plus-description">{flow.phase === 'ended' ? 'Use your Google account to check your trial or existing Plus access.' : 'No card. No automatic charge.'}</p>
+              </div>
+              {@render signInButton()}
+              <p class="plus-description plus-small">Already purchased? Sign in with the same account.</p>
+            </div>
+          {/if}
 
+          {#if flow.access !== 'purchased'}
+            <div class="plus-purchase" class:plus-purchase-separated={flow.hasAccess || flow.phase === 'ended' || (!hasCheckout && flow.phase !== 'checkout')}>
+              {#if flow.phase === 'checkout' && flow.isPreview && !hasCheckout}
+                <h3>Complete your purchase</h3>
+                <p class="plus-description">Use the studio controls to preview the payment result.</p>
+                <button class="plus-text-button" type="button" onclick={() => flow.request()}>Back to Plus</button>
+              {:else if hasCheckout}
+                <div class="plus-checkout-status" role="status">
+                  <span class="plus-eyebrow">Your purchase</span>
+                  {#if flow.checkoutStatus === 'saved'}
+                    <h3>Continue your purchase</h3>
+                    <p class="plus-description">Your payment attempt is saved. Continue to open its payment page.</p>
+                  {:else if flow.checkoutStatus === 'pending'}
+                    <h3>Preparing your payment page</h3>
+                    <p class="plus-description">Your payment page is being prepared. Check again shortly.</p>
+                  {:else if flow.checkoutStatus === 'unknown'}
+                    <h3>Payment status is unconfirmed</h3>
+                    <p class="plus-description">We couldn’t confirm whether your payment page was created. Check again or contact support. Don’t start another payment.</p>
+                  {:else if flow.checkoutStatus === 'ready'}
+                    <h3>Finish on the payment page</h3>
+                    <p class="plus-description">Your payment link is ready. After paying, select Check payment or reopen the extension.</p>
+                  {:else if flow.checkoutStatus === 'expired'}
+                    <h3>Your payment link expired</h3>
+                    <p class="plus-description">Your payment link has expired. Create a new link to continue.</p>
+                  {:else if flow.checkoutStatus === 'failed'}
+                    <h3>Payment page couldn’t be prepared</h3>
+                    <p class="plus-description">We couldn’t prepare your payment page. You can try again.</p>
+                  {:else if flow.checkoutStatus === 'completed'}
+                    <h3>Payment attempt closed</h3>
+                    <p class="plus-description">This payment attempt has ended, but paid Plus access isn’t active. Check your access again or contact support if you paid. Refunded purchases don’t provide Plus.</p>
+                  {/if}
+                </div>
+                {#if flow.checkoutStatus === 'pending' || flow.checkoutStatus === 'unknown'}
+                  <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.checkout(surface))}>Check payment preparation</button>
+                {:else if flow.checkoutStatus === 'expired' || flow.checkoutStatus === 'failed'}
+                  <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.restartCheckout(surface))}>{flow.checkoutStatus === 'expired' ? 'Create new payment link' : 'Try payment again'}</button>
+                {:else if flow.checkoutStatus !== 'completed'}
+                  <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.checkout(surface))}>Continue payment <ExternalLinkIcon size={14} /></button>
+                {/if}
+                {#if flow.account && flow.checkoutStatus !== 'pending' && flow.checkoutStatus !== 'unknown'}
+                  <button class="btn btn-secondary plus-main-action" type="button" aria-label={checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'} aria-disabled={locked} aria-busy={checkingPayment} onclick={() => perform('check-payment', () => flow.refreshAccess())}><span aria-live="polite">{checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'}</span></button>
+                {/if}
+                {#if flow.checkoutStatus === 'unknown' || flow.checkoutStatus === 'completed'}
+                  <button class="plus-text-button" type="button" onclick={openSupport}>Get payment help</button>
+                {/if}
+              {:else}
+                <div class="plus-offer-terms">
+                  <div>
+                    <h3>Buy once, keep forever</h3>
+                    <p class="plus-description">One-time purchase · All future features included</p>
+                  </div>
+                  {#if flow.offerState.status === 'unavailable' && flow.offerState.reason !== 'unconfigured'}
+                    <button class="btn plus-main-action" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-offer-retry onclick={retryOffer}>Retry loading offer</button>
+                  {:else}
+                    <button class="btn plus-main-action plus-buy" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-buy disabled={locked || !offer} onclick={() => perform('checkout', () => flow.checkout(surface))}><span>{offer ? 'Buy Plus —' : 'Buy Plus'}</span>{#if offer}<span class="plus-price">{price}</span>{/if}</button>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          {#if !flow.account && (flow.hasAccess || hasCheckout)}
+            {@render signInButton()}
+          {/if}
+
+          {#if flow.account}
+            <div class="plus-account">
+              <div><span class="plus-eyebrow">Google account</span><p class="plus-description">{flow.account.email ?? 'Signed in with Google'}</p></div>
+              <button class="plus-text-button" type="button" disabled={locked} onclick={() => perform('sign-out', () => flow.signOut())}>{pendingAction === 'sign-out' && actionIndicator.visible ? 'Signing out…' : 'Sign out'}</button>
+            </div>
+            <p class="plus-description plus-small plus-signout-note">Signing out turns off Plus on this device.</p>
+          {/if}
+        {/if}
+      </div>
+
+      {#if flow.initialized && flow.access !== 'development'}
         <div class="plus-feedback">
           {#if feedbackError && pendingAction === null && !flow.busy && !flow.serviceBusy}
             <p class:plus-feedback-error={!flow.cancelled} role={flow.cancelled ? 'status' : 'alert'}>{feedbackError}
@@ -247,14 +267,6 @@
             </p>
           {/if}
         </div>
-
-        {#if flow.account}
-          <div class="plus-account">
-            <div><span class="plus-eyebrow">Google account</span><p class="plus-description">{flow.account.email ?? 'Signed in with Google'}</p></div>
-            <button class="plus-text-button" type="button" disabled={locked} onclick={() => perform('sign-out', () => flow.signOut())}>{pendingAction === 'sign-out' && actionIndicator.visible ? 'Signing out…' : 'Sign out'}</button>
-          </div>
-          <p class="plus-description plus-small plus-signout-note">Signing out turns off Plus on this device.</p>
-        {/if}
       {/if}
     </section>
   </div>
@@ -275,7 +287,6 @@
     </details>
   </footer>
   {/if}
-  {#if flow.isPreview}<p class="plus-preview-note">Design preview · Example offer · No real payments</p>{/if}
 </div>
 
 {#snippet signInButton()}

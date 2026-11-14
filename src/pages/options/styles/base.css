@@ -32,9 +32,6 @@ html {
     color-scheme: dark;
     min-height: 100vh;
     overflow-x: hidden;
-}
-
-html:where(:not(.is-compact)) {
     scrollbar-gutter: stable;
 }
 
