@@ -24,6 +24,7 @@
   }).format(offer.amountMinor / 100) : '');
   const trialEnd = $derived(flow.trialEndsAt ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(flow.trialEndsAt)) : null);
   const hasCheckout = $derived(flow.checkoutStatus !== 'none' && flow.access !== 'purchased');
+  const needsSignInAgain = $derived(!flow.account && (flow.hasAccess || hasCheckout));
   const progressMessages: Record<LaterFeedAccountProgress, string> = {
     'signing-in': 'Complete sign-in in the Google window.',
     'signing-out': 'Signing out…',
@@ -245,7 +246,10 @@
             </div>
           {/if}
 
-          {#if !flow.account && (flow.hasAccess || hasCheckout)}
+          {#if needsSignInAgain}
+            <p class="plus-description">{flow.hasAccess
+              ? 'Your session has ended. Your Plus access is still active. Sign in again to refresh your access.'
+              : 'Your session has ended. Sign in again to continue your saved purchase.'}</p>
             {@render signInButton()}
           {/if}
 
@@ -302,6 +306,6 @@
 
 {#snippet signInButton()}
   <button class="btn btn-secondary plus-google-button plus-main-action" type="button" disabled={locked} onclick={() => perform('sign-in', () => flow.signIn())}>
-    <img src={googleLogo} alt="" width="20" height="20" />{signingIn || pendingAction === 'sign-in' && actionIndicator.visible ? 'Signing in…' : 'Continue with Google'}
+    <img src={googleLogo} alt="" width="20" height="20" />{signingIn || pendingAction === 'sign-in' && actionIndicator.visible ? 'Signing in…' : needsSignInAgain ? 'Sign in again with Google' : 'Continue with Google'}
   </button>
 {/snippet}
