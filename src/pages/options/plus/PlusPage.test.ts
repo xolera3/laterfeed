@@ -144,15 +144,12 @@ describe('Plus page scenarios', () => {
     await act(() => finish());
   });
 
-  it('allows retry after an initial transport failure before configuration is known', async () => {
+  it('shows an initial transport failure without feedback actions', async () => {
     sendMessage.mockRejectedValueOnce(new Error('Worker unavailable'));
-    const flow = new PlusStore();
-    await flow.initialize();
-    render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
-    sendMessage.mockResolvedValue({ ok: true, state: { configured: true, busy: false, account: null } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(flow.configured).toBe(true));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not complete this request');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Get help' })).not.toBeInTheDocument();
   });
 
   it.each(['popup', 'full'] as const)('renders the worker Google stage on opening another %s window', async surface => {
@@ -200,20 +197,6 @@ describe('Plus page scenarios', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     expect(signIn).toHaveBeenCalledOnce();
     expect(screen.queryByText('Sign-in was cancelled. You can try again.')).not.toBeInTheDocument();
-  });
-
-  it('retries the failed sign-out instead of refreshing access', async () => {
-    history.replaceState(null, '', '?ui=signout-error');
-    preview.destroy();
-    preview = new PlusPreviewStore();
-    const signOut = vi.spyOn(preview, 'signOut');
-    const refresh = vi.spyOn(preview, 'refreshAccess');
-    render(PlusPage, { flow: preview, surface: 'full', onBack: vi.fn() });
-    expect(screen.getByRole('alert')).toHaveTextContent('confirm sign-out');
-    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(signOut).toHaveBeenCalledOnce();
-    expect(refresh).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument());
   });
 
   it.each(['pending', 'unknown'] as const)('keeps %s payment on the same attempt without a new-purchase action', async checkout => {

@@ -272,19 +272,14 @@ describe('Plus in the extension settings', () => {
     expect(flow.serviceBusy).toBe(false);
   });
 
-  it('offers cleanup retry while showing an already signed-out account accurately', async () => {
+  it('shows a cleanup error while reporting the signed-out account accurately', async () => {
     sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: false, account: null,
       plus: { access: 'free', error: 'settings-reset', checkout: 'none' } } });
     history.replaceState(null, '', '#plus');
     render(App, { settingsStore: settings });
-    const retry = await screen.findByRole('button', { name: 'Try again' });
-    expect(screen.getByRole('alert')).toHaveTextContent('You’re signed out');
+    expect(await screen.findByRole('alert')).toHaveTextContent('You’re signed out');
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
-    sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: false, account: null,
-      plus: { access: 'free', error: null, checkout: 'none' } } });
-    await fireEvent.click(retry);
-    await waitFor(() => expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LATERFEED_SIGN_OUT' })));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
   it('offers Plus before enabling Scrollable Top Row and leaves the preference unchanged', async () => {
     render(App, { settingsStore: settings });

@@ -45,7 +45,6 @@ export class PlusStore implements PlusFlow {
   account = $state<PlusFlow['account']>(null);
   busy = $state(false);
   initialized = $state(false);
-  private action: LaterFeedAccountAction | 'open-full-view' | null = null;
   cancelled = $state(false);
   serviceBusy = $state(false);
   progress = $state<LaterFeedAccountProgress | null>(null);
@@ -114,17 +113,6 @@ export class PlusStore implements PlusFlow {
     if (this.serviceBusy) await this.run('LATERFEED_ACCOUNT_UPDATE');
     else await this.run('LATERFEED_PLUS_REFRESH', { checkCheckout: true });
   }
-  async retry(surface: 'popup' | 'full'): Promise<void> {
-    if (this.plus.error === 'settings-reset') { await this.signOut(); return; }
-    switch (this.action) {
-      case 'LATERFEED_SIGN_OUT': await this.signOut(); break;
-      case 'LATERFEED_SIGN_IN': await this.signIn(); break;
-      case 'LATERFEED_CHECKOUT': await this.checkout(surface); break;
-      case 'LATERFEED_CHECKOUT_RESTART': await this.restartCheckout(surface); break;
-      case 'open-full-view': this.openFullView(); break;
-      default: await this.refreshAccess();
-    }
-  }
   async loadCheckout(): Promise<void> {
     await this.initialize();
     if (this.account && !this.serviceBusy && this.checkoutStatus !== 'none') await this.run('LATERFEED_CHECKOUT_STATE');
@@ -142,7 +130,6 @@ export class PlusStore implements PlusFlow {
     if (this.busy) return;
     this.busy = true;
     this.progress = null;
-    this.action = action;
     this.cancelled = false;
     this.error = '';
     try {
@@ -169,7 +156,6 @@ export class PlusStore implements PlusFlow {
   }
 
   private applyResult(result: LaterFeedAuthResult, action: LaterFeedAccountAction): void {
-    this.action = action;
     this.cancelled = !result.ok && result.error === 'cancelled';
     if (!result.ok && !result.state) {
       this.serviceBusy = false;
@@ -208,7 +194,6 @@ export class PlusStore implements PlusFlow {
   }
 
   openFullView(): void {
-    this.action = 'open-full-view';
     this.cancelled = false;
     this.error = '';
     const url = new SvelteURL(chrome.runtime.getURL('src/pages/options/index.html'));

@@ -34,7 +34,7 @@
   let root: HTMLDivElement;
   let support = $state<HTMLDetailsElement>();
   let copyState = $state<'idle' | 'copying' | 'copied' | 'failed'>('idle');
-  type Action = 'sign-in' | 'sign-out' | 'checkout' | 'check-payment' | 'retry';
+  type Action = 'sign-in' | 'sign-out' | 'checkout' | 'check-payment';
   let pendingAction = $state<Action | null>(null);
   const running = $derived(flow.busy || flow.serviceBusy || pendingAction !== null);
   const locked = $derived(running || !flow.configured);
@@ -262,10 +262,6 @@
         <div class="plus-feedback">
           {#if feedbackError && pendingAction === null && !flow.busy && !flow.serviceBusy}
             <p class:plus-feedback-error={!flow.cancelled} role={flow.cancelled ? 'status' : 'alert'}>{feedbackError}
-              {#if !flow.cancelled && flow.error}
-                <button class="plus-text-button" type="button" onclick={() => perform('retry', () => flow.retry(surface))}>Try again</button>
-                <button class="plus-text-button" type="button" onclick={openSupport}>Get help</button>
-              {/if}
             </p>
           {:else}
             <p role="status">{progressMessage || (offerIndicator.visible && flow.access !== 'purchased' && !hasCheckout ? 'Loading current price and trial terms…' : '')}

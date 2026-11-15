@@ -21,7 +21,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   progress = $state<PlusFlow['progress']>(null);
   readonly isPreview = true;
   initialized = $state(true);
-  private retrySignOut = false;
   cancelled = $state(false);
   access = $state<PlusPreviewState['access']>('free');
   private accountEmail = $state<string | null>(null);
@@ -58,7 +57,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
         break;
       case 'signout-error':
         this.accountEmail = 'alex@example.com';
-        this.retrySignOut = true;
         this.error = 'We couldn’t confirm sign-out. Your saved session is kept on this device so you can try again.';
         break;
       case 'signed-in-free': this.accountEmail = 'alex@example.com'; break;
@@ -175,10 +173,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
       }
       this.refresh();
     } finally { this.busy = false; this.progress = null; }
-  }
-  async retry(): Promise<void> {
-    if (this.retrySignOut) await this.signOut();
-    else await this.refreshAccess();
   }
   async loadCheckout(): Promise<void> { /* Studio never reads service checkout attempts. */ }
   async restartCheckout(): Promise<void> { this.checkoutStatus = 'ready'; }
