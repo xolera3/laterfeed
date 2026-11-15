@@ -20,6 +20,8 @@ Read this index first. Current contracts describe the implementation to maintain
 
 [`plus-integration.md`](./plus-integration.md) records the accepted offer, automatic post-sign-in trial and purchase UX, available public API dependencies and client implementation sequence. Public offer loading is implemented; access, activation/recovery and checkout remain planned.
 
+[`cache-home-diagnostics-proposal.md`](./cache-home-diagnostics-proposal.md) evaluates current cache/Home diagnostics and proposes opt-in local decision tracing. It is awaiting architectural approval and does not establish the incident's root cause or change the current runtime contract.
+
 ## Historical reference
 
 [`archive/`](./archive/README.md) and [`youtube/archive/`](./youtube/archive/) contain condensed research records. They are not authoritative for current implementation, release state or compatibility. Use the current contract linked from each record.
