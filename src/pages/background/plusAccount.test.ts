@@ -48,6 +48,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(vectors.verifyAt * 1000));
   vi.resetAllMocks();
+  vi.stubGlobal('chrome', { runtime: { getURL: (path: string) => `chrome-extension://laterfeed/${path}` } });
   saved = null;
   store = {
     load: async () => saved, save: async (value) => { saved = value; },
@@ -273,7 +274,7 @@ describe('LaterFeed account workflow', () => {
   it('recovers an unknown POST result using the saved key without opening payment', async () => {
     saved = savedPlus({ ...continuation, attemptId: null });
     await account().handle('LATERFEED_CHECKOUT_STATE');
-    expect(api.createCheckout).toHaveBeenCalledExactlyOnceWith('private-bearer', continuation.key, { timeoutMs: 8000 });
+    expect(api.createCheckout).toHaveBeenCalledExactlyOnceWith('private-bearer', continuation.key, { timeoutMs: 8000, returnOrigin: 'chrome-extension://laterfeed/' });
     expect(saved?.plus?.checkout).toEqual(continuation);
     expect(open).not.toHaveBeenCalled();
   });

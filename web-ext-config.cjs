@@ -10,7 +10,7 @@ module.exports = {
     keepProfileChanges: true,
     devtools: true,
     pref: [
-      'ui.popup.disable_autohide=true',
+      'ui.popup.disable_autohide=false',
       'devtools.netmonitor.har.enableResponseBodies=true',
     ],
   },

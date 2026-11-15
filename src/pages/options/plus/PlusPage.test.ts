@@ -10,12 +10,13 @@ import type { LaterFeedAuthResult } from '../../../shared/laterfeedAuth';
 
 let preview: PlusPreviewStore;
 const sendMessage = vi.fn();
-const paymentState = (checkout: LaterFeedPlusState['checkout'], error: LaterFeedPlusState['error'] = null): LaterFeedAuthResult => ({
+const paymentState = (checkout: LaterFeedPlusState['checkout'], error: LaterFeedPlusState['error'] = null,
+  access: LaterFeedPlusState['access'] = 'trial'): LaterFeedAuthResult => ({
   ok: true,
   state: {
     configured: true, busy: false,
     account: { subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11', expiresAt: '2030-01-01T00:00:00Z', email: 'alex@example.com' },
-    plus: { ...EMPTY_PLUS_STATE, access: 'trial', checkout, error },
+    plus: { ...EMPTY_PLUS_STATE, access, checkout, error },
   },
 });
 
@@ -41,6 +42,77 @@ afterEach(() => {
 });
 
 describe('Plus page scenarios', () => {
+  it('waits for server confirmation after return and stops when purchased access arrives', async () => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', '/src/pages/options/index.html?payment-return=1#plus');
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    let reads = 0;
+    sendMessage.mockImplementation(async ({ type }: { type: string }) => {
+      if (type !== 'LATERFEED_CHECKOUT_STATE') return paymentState('saved');
+      return ++reads === 1 ? paymentState('ready') : paymentState('completed', null, 'purchased');
+    });
+    render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('heading', { name: 'Confirming your payment' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue payment' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Checking payment…' })).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(reads).toBe(2);
+    expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
+      'LATERFEED_AUTH_STATE', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_CHECKOUT_STATE',
+    ]);
+  });
+
+  it('bounds automatic confirmation reads and leaves manual checking available', async () => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', '/src/pages/options/index.html?payment-return=1#plus');
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    sendMessage.mockImplementation(async ({ type }: { type: string }) => paymentState(type === 'LATERFEED_AUTH_STATE' ? 'saved' : 'ready'));
+    render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.getByText('Payment confirmation hasn’t arrived yet. Select Check payment to check again.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check payment' })).toBeEnabled();
+    const reads = sendMessage.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(sendMessage).toHaveBeenCalledTimes(reads);
+    await fireEvent.click(screen.getByRole('button', { name: 'Check payment' }));
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'LATERFEED_PLUS_REFRESH' }));
+  });
+
+  it.each(['expired', 'failed', 'completed', 'error', 'signed-out', 'none'] as const)('stops automatic return reads on %s', async outcome => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', '/src/pages/options/index.html?payment-return=1#plus');
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    sendMessage.mockImplementation(async ({ type }: { type: string }) => {
+      if (outcome === 'signed-out') return { ok: true, state: { configured: true, busy: false, account: null, plus: EMPTY_PLUS_STATE } };
+      if (outcome === 'none') return paymentState('none');
+      if (type === 'LATERFEED_AUTH_STATE') return paymentState('saved');
+      return outcome === 'error' ? paymentState('ready', 'checkout-unavailable') : paymentState(outcome);
+    });
+    render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const reads = sendMessage.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(sendMessage).toHaveBeenCalledTimes(reads);
+    expect(sendMessage.mock.calls.every(([message]) => message.type === 'LATERFEED_AUTH_STATE' || message.type === 'LATERFEED_CHECKOUT_STATE')).toBe(true);
+  });
+
+  it.each(['ordinary', 'hidden', 'unmounted'] as const)('does not keep polling an %s Plus page', async mode => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', `/src/pages/options/index.html${mode === 'ordinary' ? '' : '?payment-return=1'}#plus`);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    sendMessage.mockImplementation(async ({ type }: { type: string }) => paymentState(type === 'LATERFEED_AUTH_STATE' ? 'saved' : 'ready'));
+    const view = render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    if (mode === 'hidden') hidden.mockReturnValue(true);
+    if (mode === 'unmounted') view.unmount();
+    const reads = sendMessage.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(sendMessage).toHaveBeenCalledTimes(reads);
+  });
+
   it.each(['popup', 'full'] as const)('shows local development access without account or payment actions on %s', async surface => {
     sendMessage.mockResolvedValue({ ok: true, state: {
       configured: false, busy: false, account: null, plus: { ...EMPTY_PLUS_STATE, access: 'development' },

@@ -34,6 +34,14 @@ export const baseManifest = {
   ...(isDev ? devManifest : {}),
   permissions: [...manifest.permissions, ...(identityOrigin ? ['identity'] : [])],
   host_permissions: [...manifest.host_permissions, ...(identityOrigin ? [`${identityOrigin}/*`] : [])],
+  web_accessible_resources: [
+    ...manifest.web_accessible_resources,
+    ...(identityOrigin ? [{
+      resources: [manifest.options_ui.page],
+      // A 302 keeps the original checkout initiator; observed Creem return referrer is www.creem.io.
+      matches: [`${identityOrigin}/*`, 'https://www.creem.io/*'],
+    }] : []),
+  ],
 }
 
 export const baseBuildOptions: BuildOptions = {

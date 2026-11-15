@@ -6,20 +6,20 @@ import { describe, expect, it } from 'vitest';
 
 const run = promisify(execFile);
 const script = `
-  import { loadConfigFromFile } from 'vite';
+  import { runnerImport } from 'vite';
   try {
-    const result = await loadConfigFromFile({ command: 'build', mode: process.env.__DEV__ === 'true' ? 'development' : 'production' }, 'vite.config.base.ts');
-    console.log(JSON.stringify({ define: result.config.define }));
+    const { module } = await runnerImport('./vite.config.base.ts', { configFile: false });
+    console.log(JSON.stringify({ define: module.default.define, manifest: module.baseManifest }));
   } catch (error) {
     console.log(JSON.stringify({ error: error.message }));
   }
 `;
 
-async function config(dev: boolean, plus: string) {
+async function config(dev: boolean, plus: string, origin = '') {
   const { stdout } = await run(process.execPath, ['--input-type=module', '-e', script], {
     cwd: resolve(import.meta.dirname, '../..'),
     env: { ...process.env, __DEV__: String(dev), LATERFEED_DEV_PLUS: plus,
-      LATERFEED_API_ORIGIN: plus === 'true' && dev ? 'unused-invalid-origin' : '',
+      LATERFEED_API_ORIGIN: plus === 'true' && dev ? 'unused-invalid-origin' : origin,
       LATERFEED_RECEIPT_PUBLIC_JWK: plus === 'true' && dev ? 'unused-missing-key.json' : '' },
   });
   const result: unknown = JSON.parse(stdout.trim());
@@ -39,5 +39,24 @@ describe('development Plus build configuration', () => {
 
   it('rejects an explicitly enabled development grant in a production build', async () => {
     expect(await config(false, 'true')).toEqual({ error: 'LATERFEED_DEV_PLUS is only available in development builds' });
+  });
+});
+
+describe('payment return navigation', () => {
+  it.each([true, false])('exposes only the options entrypoint to the API and observed Creem origin (development: %s)', async dev => {
+    expect(await config(dev, 'false', 'https://api.example.test')).toMatchObject({
+      manifest: { web_accessible_resources: [
+        { resources: ['icon-128.png', 'icon-32.png'], matches: ['https://www.youtube.com/*'] },
+        { resources: ['src/pages/options/index.html'], matches: ['https://api.example.test/*', 'https://www.creem.io/*'] },
+      ] },
+    });
+  });
+
+  it('keeps the options entrypoint private in an unconfigured build', async () => {
+    expect(await config(false, 'false')).toMatchObject({
+      manifest: { web_accessible_resources: [
+        { resources: ['icon-128.png', 'icon-32.png'], matches: ['https://www.youtube.com/*'] },
+      ] },
+    });
   });
 });

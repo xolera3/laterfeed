@@ -86,8 +86,10 @@ export class LaterFeedApi {
   getOffer() { return this.json('checkouts/offer', PlusOfferSchema, { method: 'GET' }); }
   getAccess(token: string) { return this.json('access', AccessSnapshotSchema, {}, { token }); }
   activateTrial(token: string) { return this.json('trial', AccessSnapshotSchema, { method: 'POST', body: '{}' }, { token }); }
-  createCheckout(token: string, idempotencyKey: string, options: { timeoutMs: number }) {
-    return this.json('checkouts', CheckoutStatusSchema, { method: 'POST', body: JSON.stringify({ idempotencyKey }) }, { token, ...options });
+  createCheckout(token: string, idempotencyKey: string, options: { timeoutMs: number; returnOrigin: string }) {
+    return this.json('checkouts', CheckoutStatusSchema, {
+      method: 'POST', body: JSON.stringify({ idempotencyKey, returnOrigin: options.returnOrigin }),
+    }, { token, timeoutMs: options.timeoutMs });
   }
   getCheckout(token: string, attemptId: string, options: { timeoutMs: number }) {
     return this.json(`checkouts/${encodeURIComponent(attemptId)}`, CheckoutStatusSchema, {}, { token, ...options });

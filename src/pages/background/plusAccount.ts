@@ -313,7 +313,7 @@ export class LaterFeedAccount {
       const options = { timeoutMs: open ? Math.max(1, preparationDeadline - Date.now()) : 8_000 };
       const result = pending.attemptId
         ? await api.getCheckout(session.accessToken, pending.attemptId, options)
-        : await api.createCheckout(session.accessToken, pending.key, options);
+        : await api.createCheckout(session.accessToken, pending.key, { ...options, returnOrigin: chrome.runtime.getURL('') });
       const status = await this.apiValue(session, result, 'checkout');
       if (pending.attemptId && status.attemptId !== pending.attemptId) throw new AccessError('invalid-response');
       pending = { ...pending, attemptId: status.attemptId };

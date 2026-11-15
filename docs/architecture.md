@@ -85,6 +85,8 @@ The Chrome build packages this entry as a standalone IIFE through CRXJS. Chrome 
 
 ---
 
+- **Payment return:** The checkout request carries the runtime extension origin; the server owns the HTTPS return and fixed Plus path. `PlusPage.svelte` owns bounded confirmation reads on `payment-return=1`, while `plusAccount.ts` owns saved-checkout recovery, completion and signed-access verification. No tab coordination or additional background worker is introduced; see [Plus integration](plus-integration.md#payment-return).
+
 ### 2.3 MAIN World Content Script (`src/pages/content/mainWorld.iife.ts`)
 
 Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloads in-place before rendering:

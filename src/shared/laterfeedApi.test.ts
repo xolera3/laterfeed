@@ -74,10 +74,10 @@ describe('LaterFeed HTTP and DTO boundary', () => {
 
   it('creates one checkout using the supplied key and reads the server attempt', async () => {
     request.mockImplementation(async () => Response.json(checkout));
-    expect(await api.createCheckout(token, 'stable-key', { timeoutMs: 8000 })).toEqual({ ok: true, value: checkout });
+    expect(await api.createCheckout(token, 'stable-key', { timeoutMs: 8000, returnOrigin: 'moz-extension://test-installation/' })).toEqual({ ok: true, value: checkout });
     expect(await api.getCheckout(token, attemptId, { timeoutMs: 2000 })).toEqual({ ok: true, value: checkout });
     expect(request.mock.calls.map(([url, init]) => [url, init?.method ?? 'GET', init?.body])).toEqual([
-      [`${origin}/v1/checkouts`, 'POST', JSON.stringify({ idempotencyKey: 'stable-key' })],
+      [`${origin}/v1/checkouts`, 'POST', JSON.stringify({ idempotencyKey: 'stable-key', returnOrigin: 'moz-extension://test-installation/' })],
       [`${origin}/v1/checkouts/${attemptId}`, 'GET', undefined],
     ]);
     for (const [, init] of request.mock.calls)
@@ -127,7 +127,7 @@ describe('LaterFeed HTTP and DTO boundary', () => {
     const response = new Response('not JSON', { status });
     const json = vi.spyOn(response, 'json');
     request.mockResolvedValueOnce(response);
-    expect(await api.createCheckout(token, 'saved-key', { timeoutMs: 8000 })).toEqual({ ok: false, error: { kind, status } });
+    expect(await api.createCheckout(token, 'saved-key', { timeoutMs: 8000, returnOrigin: 'moz-extension://test-installation/' })).toEqual({ ok: false, error: { kind, status } });
     expect(json).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledOnce();
   });
@@ -163,7 +163,7 @@ describe('LaterFeed HTTP and DTO boundary', () => {
       vi.spyOn(response, 'json').mockImplementation(stalled);
       return response;
     });
-    const pending = api.createCheckout(token, 'stable-key', { timeoutMs: 8000 });
+    const pending = api.createCheckout(token, 'stable-key', { timeoutMs: 8000, returnOrigin: 'moz-extension://test-installation/' });
     await vi.advanceTimersByTimeAsync(8000);
     expect(await pending).toEqual({ ok: false, error: { kind: 'timeout' } });
     expect(request).toHaveBeenCalledOnce();

@@ -2,6 +2,13 @@
 
 Only unresolved work with a current code location belongs here. Move completed items into the relevant contract or remove them. Recheck each item against the current implementation before starting work.
 
+## DEBT-0007: Reuse an open Plus tab after payment
+
+- **Location:** `src/pages/options/plus/PlusPage.svelte` and the worker's page-opening flow in `src/pages/background/plusAccount.ts`.
+- **Status:** Deferred by the owner on 2026-11-15; the accepted first version simply navigates the current payment tab to Plus.
+
+A future version may activate an existing Plus tab/window and close only the return tab after a successful handoff; otherwise it must keep the returned Plus UI usable. Evaluate whether the benefit warrants tab discovery, races and window-focus behavior. This is not required for the current payment-return flow.
+
 ## DEBT-0006: Plus navigation test selectors
 
 - **Location:** `src/pages/options/plus/plus.test.ts` and `src/pages/options/plus/PlusFlow.test.ts`

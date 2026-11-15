@@ -37,6 +37,10 @@
   let copyState = $state<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   type Action = 'sign-in' | 'sign-out' | 'checkout' | 'check-payment';
   let pendingAction = $state<Action | null>(null);
+  let waitingForPayment = $state(false);
+  const paymentReturn = new URLSearchParams(window.location.search).get('payment-return') === '1';
+  const paymentConfirmationWindowMs = 30_000;
+  const paymentConfirmationIntervalMs = 2_000;
   const running = $derived(flow.busy || flow.serviceBusy || pendingAction !== null);
   const locked = $derived(running || !flow.configured);
   const initialIndicator = delayedIndicator(() => !flow.initialized);
@@ -67,12 +71,44 @@
     || (flow.access !== 'purchased' && !hasCheckout ? offerError : ''));
 
   onMount(() => {
+    let stopped = false;
+    let paymentTimer: ReturnType<typeof setTimeout> | undefined;
+    const paymentDeadline = Date.now() + paymentConfirmationWindowMs;
+
+    function canWaitForPayment() {
+      const unconfirmed = flow.checkoutStatus === 'saved' || flow.checkoutStatus === 'pending'
+        || flow.checkoutStatus === 'unknown' || flow.checkoutStatus === 'ready';
+      return !stopped && paymentReturn && !document.hidden && Date.now() < paymentDeadline
+        && flow.account !== null && flow.access !== 'purchased' && !flow.error && unconfirmed;
+    }
+    async function readCheckout() {
+      await flow.loadCheckout();
+      waitingForPayment = canWaitForPayment();
+      if (waitingForPayment) {
+        paymentTimer = setTimeout(() => {
+          if (!canWaitForPayment()) {
+            waitingForPayment = false;
+            return;
+          }
+          void readCheckout().catch(paymentReadFailed);
+        }, Math.min(paymentConfirmationIntervalMs, paymentDeadline - Date.now()));
+      }
+    }
+    function paymentReadFailed() {
+      waitingForPayment = false;
+      logger.error('Could not check the returning payment');
+    }
+
     if (!flow.isPreview) {
       void flow.initialize();
       void flow.loadOffer();
-      void flow.loadCheckout();
+      void readCheckout().catch(paymentReadFailed);
     }
     root?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    return () => {
+      stopped = true;
+      clearTimeout(paymentTimer);
+    };
   });
   async function retryOffer() {
     await flow.loadOffer();
@@ -204,8 +240,16 @@
                     <h3>Payment status is unconfirmed</h3>
                     <p class="plus-description">We couldn’t confirm whether your payment page was created. Check again or contact support. Don’t start another payment.</p>
                   {:else if flow.checkoutStatus === 'ready'}
-                    <h3>Finish on the payment page</h3>
-                    <p class="plus-description">Your payment link is ready. After paying, select Check payment or reopen the extension.</p>
+                    <h3>{waitingForPayment ? 'Confirming your payment' : 'Finish on the payment page'}</h3>
+                    <p class="plus-description" role="status">
+                      {#if waitingForPayment}
+                        Waiting for payment confirmation. This may take a few moments.
+                      {:else if paymentReturn}
+                        Payment confirmation hasn’t arrived yet. Select Check payment to check again.
+                      {:else}
+                        Your payment link is ready. After paying, return here to check your access.
+                      {/if}
+                    </p>
                   {:else if flow.checkoutStatus === 'expired'}
                     <h3>Your payment link expired</h3>
                     <p class="plus-description">Your payment link has expired. Create a new link to continue.</p>
@@ -222,10 +266,10 @@
                 {:else if flow.checkoutStatus === 'expired' || flow.checkoutStatus === 'failed'}
                   <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.restartCheckout(surface))}>{flow.checkoutStatus === 'expired' ? 'Create new payment link' : 'Try payment again'}</button>
                 {:else if flow.checkoutStatus !== 'completed'}
-                  <button class="btn btn-primary plus-main-action" type="button" disabled={locked} onclick={() => perform('checkout', () => flow.checkout(surface))}>Continue payment <ExternalLinkIcon size={14} /></button>
+                  <button class="btn btn-primary plus-main-action" type="button" disabled={locked || waitingForPayment} onclick={() => perform('checkout', () => flow.checkout(surface))}>Continue payment <ExternalLinkIcon size={14} /></button>
                 {/if}
                 {#if flow.account && flow.checkoutStatus !== 'pending' && flow.checkoutStatus !== 'unknown'}
-                  <button class="btn btn-secondary plus-main-action" type="button" aria-label={checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'} aria-disabled={locked} aria-busy={checkingPayment} onclick={() => perform('check-payment', () => flow.refreshAccess())}><span aria-live="polite">{checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'}</span></button>
+                  <button class="btn btn-secondary plus-main-action" type="button" disabled={waitingForPayment} aria-label={waitingForPayment || checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'} aria-disabled={locked || waitingForPayment} aria-busy={checkingPayment || waitingForPayment} onclick={() => perform('check-payment', () => flow.refreshAccess())}><span aria-live="polite">{waitingForPayment || checkingPayment && actionIndicator.visible ? 'Checking payment…' : 'Check payment'}</span></button>
                 {/if}
                 {#if flow.checkoutStatus === 'unknown' || flow.checkoutStatus === 'completed'}
                   <button class="plus-text-button" type="button" onclick={openSupport}>Get payment help</button>
