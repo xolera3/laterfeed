@@ -69,8 +69,7 @@
         {availability === 'loading' ? 'Checking…' : availability === 'unavailable' ? 'Unavailable' : capture?.status === 'recording' ? 'Recording' : 'Stopped'}
       </span>
     </div>
-    <p class="description">Start, reproduce the issue, then stop and download JSON. Recording continues after browser restart and keeps the latest {SUPPORT_LOG_LIMIT} entries.</p>
-    {#if capture}<p class="description">Started {new Date(capture.startedAt).toLocaleString()}{capture.status === 'stopped' ? ` · Stopped ${new Date(capture.stoppedAt).toLocaleString()}` : ''}</p>{/if}
+    <p class="description">Start, reproduce the issue, then stop and download JSON.</p>
     <div class="recording-actions">
       <button class="btn btn-secondary" disabled={availability === 'loading'} aria-disabled={pending} onclick={() => control(capture?.status === 'recording' ? 'stop' : 'start')}>
         {pending ? 'Updating…' : capture?.status === 'recording' ? 'Stop recording' : 'Start recording'}
@@ -78,11 +77,15 @@
       <button class="btn btn-secondary" disabled={availability === 'loading' || !capture} aria-disabled={pending} onclick={() => control('clear')}>Clear recording</button>
       {#if error}<button class="btn btn-secondary" disabled={pending} onclick={() => refresh()}>Retry status</button>{/if}
     </div>
-    <p class="description">Start replaces the previous recording. Stop keeps it for export. Recent errors are kept separately.</p>
+    <details class="plus-details">
+      <summary>Recording details</summary>
+      <p>Keeps the latest {SUPPORT_LOG_LIMIT} entries across browser restarts. Starting replaces the previous recording; recent errors are stored separately.</p>
+      {#if capture}<p>Started {new Date(capture.startedAt).toLocaleString()}{capture.status === 'stopped' ? ` · Stopped ${new Date(capture.stoppedAt).toLocaleString()}` : ''}</p>{/if}
+      <p>Saved locally. Logs may include context; review JSON before sharing.</p>
+      <p>Console: <code>[WL</code> for all logs · <code>[WL:Bridge]</code> for Bridge only.</p>
+    </details>
     {#if error}<p class="recording-error" role="alert">{error}</p>{/if}
   </div>
-  <p class="description">Reports stay on this device until you choose to share them. Logs may contain contextual information; review the JSON before sharing.</p>
-  <p class="description">Console filter: <code>[WL</code> for LaterFeed, or <code>[WL:Bridge]</code> for one module.</p>
 </section>
 
 <style>
@@ -95,6 +98,11 @@
   .recording-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .recording-actions .btn { flex: 1 1 auto; }
   .recording p { margin: 8px 0; }
+  .plus-details { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.6; }
+  .plus-details summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+  .plus-details summary:hover { color: var(--text-main); }
+  .plus-details p { margin: 8px 0; }
+  .plus-details code { white-space: nowrap; }
   .recording-error { color: var(--error-color); font-size: 12px; }
   code { white-space: nowrap; }
 </style>
