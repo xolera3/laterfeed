@@ -10,6 +10,7 @@ import * as identity from './plusAccount';
 import * as storageAccess from '../../shared/storageAccess';
 import * as storageMigrations from './storageMigrations';
 import { bgLogger } from './backgroundLogger';
+import * as supportRecorder from './supportRecorder';
 import type { AppSettings, LogEntry, SyncMeta, SyncResult } from '../../shared/types';
 
 const defaultSyncMeta: SyncMeta = {
@@ -91,6 +92,10 @@ vi.mock('./innertubeCache', () => ({
 vi.mock('./commands', () => ({
   initCommands: vi.fn(),
 }));
+vi.mock('../../shared/supportStorage', () => ({ loadSupportCapture: vi.fn(async () => null) }));
+vi.mock('./supportRecorder', () => ({
+  appendSupportLog: vi.fn(async () => true), controlSupportRecording: vi.fn(async () => null),
+}));
 vi.mock('./plusAccount', () => ({ initializeLaterFeedAccess: vi.fn(async () => {}), PLUS_EXPIRY_ALARM: 'laterfeed-plus-expiry', handleLaterFeedAccount: vi.fn(async () => ({ ok: true, state: { configured: true, account: null, busy: false } })) }));
 
 vi.mock('../../shared/storageAccess', async importOriginal => ({
@@ -126,6 +131,7 @@ describe('background service worker', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.resetModules();
+    const storageListeners: Array<typeof storageListener> = [];
 
     globalThis.chrome = {
       action: { setBadgeText: vi.fn(async () => {}) },
@@ -158,7 +164,8 @@ describe('background service worker', () => {
       storage: {
         onChanged: {
           addListener: vi.fn((listener) => {
-            storageListener = listener;
+            storageListeners.push(listener);
+            storageListener = (changes, area) => { for (const registered of storageListeners) registered(changes, area); };
           }),
         },
       },
@@ -175,12 +182,50 @@ describe('background service worker', () => {
     vi.mocked(storageAccess.ensureStorageAccess).mockResolvedValue(undefined);
   });
 
+  describe('support IPC boundaries', () => {
+    const captureId = '58dc656b-2b0c-41c8-9365-123456789abc';
+    const entry = { timestamp: '2026-11-17T12:00:00.000Z', context: 'Feed', level: 'debug',
+      event: 'feed-processed', message: 'feed', details: { modified: false } };
+    const request = { type: 'APPEND_SUPPORT_LOG', captureId, contextId: captureId, entry };
+    const options = { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html' };
+    const page = { id: 'laterfeed', url: 'https://www.youtube.com/', tab: { id: 42 } };
+
+    it('allows controls only from the actual options surface', async () => {
+      const rejected = vi.fn();
+      messageListener({ type: 'CONTROL_SUPPORT_RECORDING', action: 'start' }, page, rejected);
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith({ ok: false, error: 'forbidden' }));
+      expect(supportRecorder.controlSupportRecording).not.toHaveBeenCalled();
+      const reply = vi.fn();
+      messageListener({ type: 'CONTROL_SUPPORT_RECORDING', action: 'start' }, options, reply);
+      await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: true, capture: null }));
+      expect(supportRecorder.controlSupportRecording).toHaveBeenCalledWith('start');
+    });
+
+    it('rejects forged worker/options provenance and derives tab metadata from the sender', async () => {
+      for (const source of ['worker', 'options']) {
+        const reply = vi.fn();
+        messageListener({ ...request, source }, page, reply);
+        await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: false, error: 'forbidden' }));
+      }
+      expect(supportRecorder.appendSupportLog).not.toHaveBeenCalled();
+      const reply = vi.fn();
+      messageListener({ ...request, source: 'page', tabId: 999 }, page, reply);
+      await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: true }));
+      expect(supportRecorder.appendSupportLog).toHaveBeenCalledWith({ ...request, source: 'page' }, 42);
+    });
+
+    it('rejects malformed support entries before invoking storage', () => {
+      messageListener({ ...request, source: 'page', entry: { ...entry, details: { nested: { raw: [] } } } }, page, vi.fn());
+      expect(supportRecorder.appendSupportLog).not.toHaveBeenCalled();
+    });
+  });
+
   describe('module initialization', () => {
     it('initializes commands and registers all event listeners', () => {
       expect(commands.initCommands).toHaveBeenCalledTimes(1);
       expect(chrome.alarms.onAlarm.addListener).toHaveBeenCalledTimes(1);
       expect(chrome.runtime.onMessage.addListener).toHaveBeenCalledTimes(1);
-      expect(chrome.storage.onChanged.addListener).toHaveBeenCalledTimes(1);
+      expect(chrome.storage.onChanged.addListener).toHaveBeenCalled();
       expect(chrome.runtime.onInstalled.addListener).toHaveBeenCalledTimes(1);
       expect(chrome.runtime.onStartup.addListener).toHaveBeenCalledTimes(1);
       expect(storageAccess.configureStorageAccess).toHaveBeenCalledWith(storageMigrations.ensureStorageReady);

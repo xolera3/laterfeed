@@ -24,7 +24,7 @@ To provide its functionality, the Extension interacts with YouTube on your behal
 
 All data handled by the Extension — including the local video cache, user settings, and diagnostic logs — is stored entirely locally on your device using your browser's built-in local storage. **We do not operate any external servers.** We do not upload, store, or otherwise possess any of your personal information.
 
-**Diagnostic Reports (User-Initiated):** You can optionally export an anonymized diagnostic file for troubleshooting. It is never transmitted automatically and contains no credentials or personal data.
+**Diagnostic Reports (User-Initiated):** You can optionally export a local diagnostic file containing settings summaries, recent errors, and any explicitly enabled support recording. It is never transmitted automatically. Logs and exception details may contain contextual information, so review the file before sharing; diagnostic reports are not guaranteed to be anonymous. Support recording is off by default, continues until you stop it, and keeps a bounded local history that you can clear independently of ordinary error logs.
 
 ## 4. Third-Party Sharing and Analytics
 

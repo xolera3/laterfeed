@@ -32,6 +32,8 @@ import { initCommands } from './commands';
 import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
 import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
 import { handleLaterFeedAccount, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM } from './plusAccount';
+import { initSupportLogging } from '../../shared/supportLogging';
+import { appendSupportLog, controlSupportRecording } from './supportRecorder';
 
 /**
  * Cooldown period between opportunistic sync attempts triggered by tab visibility changes.
@@ -73,7 +75,8 @@ function reconcileAlarms(options: { immediateQuick?: boolean } = {}): Promise<vo
 }
 
 function isAppendLogMessage(message: unknown): boolean {
-  return typeof message === 'object' && message !== null && 'type' in message && message.type === 'APPEND_LOG';
+  return typeof message === 'object' && message !== null && 'type' in message
+    && (message.type === 'APPEND_LOG' || message.type === 'APPEND_SUPPORT_LOG');
 }
 
 function isAppendLogRateLimited(tabId: number): boolean {
@@ -209,6 +212,29 @@ function dispatchDomainMessage(
   sender: chrome.runtime.MessageSender,
   sendResponse: (value?: unknown) => void,
 ): void {
+
+  if (validMessage.type === 'CONTROL_SUPPORT_RECORDING') {
+    if (!isOptionsSender(sender)) { sendResponse({ ok: false, error: 'forbidden' }); return; }
+    void controlSupportRecording(validMessage.action).then(capture => sendResponse({ ok: true, capture }))
+      .catch((error: unknown) => {
+        console.warn('[WL:Diagnostics] Support control failed', error);
+        sendResponse({ ok: false, error: 'Support recording could not be updated.' });
+      });
+    return;
+  }
+
+  if (validMessage.type === 'APPEND_SUPPORT_LOG') {
+    const permitted = validMessage.source === 'options' ? isOptionsSender(sender)
+      : !!sender.tab && (validMessage.source === 'page' || validMessage.source === 'isolated');
+    if (!permitted) { sendResponse({ ok: false, error: 'forbidden' }); return; }
+    void appendSupportLog(validMessage, sender.tab?.id).then(ok => sendResponse({ ok }))
+      .catch((error: unknown) => {
+        // Console-only: persisting this error would recursively enter the failed recorder.
+        console.warn('[WL:Diagnostics] Support write failed', error);
+        sendResponse({ ok: false, error: 'Support log could not be saved.' });
+      });
+    return;
+  }
 
   if (isLaterFeedAccountMessage(validMessage)) {
     if (!isOptionsSender(sender)) {
@@ -385,6 +411,11 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 initCommands();
+initSupportLogging('worker', message => {
+  void appendSupportLog(message).catch((error: unknown) => {
+    console.warn('[WL:Diagnostics] Support write failed', error);
+  });
+});
 
 // Listener registration is complete before asynchronous initialization starts.
 // Reconcile persisted alarms from the final migrated settings snapshot once.

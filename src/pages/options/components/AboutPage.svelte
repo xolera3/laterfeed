@@ -10,12 +10,14 @@
   import GithubIcon from '../icons/GithubIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import DiagnosticsSection from './DiagnosticsSection.svelte';
+  import type { DiagnosticsControls } from '../diagnosticsControls';
 
   interface Props {
     onBack: () => void;
+    diagnostics?: DiagnosticsControls;
   }
 
-  const { onBack }: Props = $props();
+  const { onBack, diagnostics }: Props = $props();
 </script>
 
 <div class="subview-header">
@@ -124,7 +126,7 @@
 </section>
 
 <!-- Diagnostics & Export -->
-<DiagnosticsSection />
+<DiagnosticsSection controls={diagnostics} />
 
 <style>
 .subview-header {

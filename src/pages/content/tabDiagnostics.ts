@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { TAB_DIAGNOSTICS_REQUEST_EVENT, TAB_DIAGNOSTICS_RESPONSE_EVENT, emit } from '../../shared/bridge';
 import { LogEntrySchema } from '../../shared/schemas';
 import { PageDiagnosticsResultSchema, type PageDiagnosticsResult } from '../../shared/tabDiagnostics';
-import type { LogEntry } from '../../shared/types';
+import { PageSupportLogSchema } from '../../shared/supportDiagnostics';
 
 const MAX_EVENT_DETAIL_LENGTH = 32 * 1024;
 
@@ -45,10 +45,10 @@ export function requestPageDiagnostics(timeoutMs = 200): Promise<PageDiagnostics
 }
 
 /** Rejects oversized or malformed page log events before forwarding them to storage. */
-export function parseLogEventDetail(detail: unknown): LogEntry | null {
+export function parseLogEventDetail(detail: unknown) {
   if (typeof detail !== 'string' || detail.length > MAX_EVENT_DETAIL_LENGTH) return null;
   try {
-    const parsed = v.safeParse(LogEntrySchema, JSON.parse(detail));
+    const parsed = v.safeParse(v.union([PageSupportLogSchema, LogEntrySchema]), JSON.parse(detail));
     return parsed.success ? parsed.output : null;
   } catch {
     return null;

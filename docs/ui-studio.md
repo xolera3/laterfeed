@@ -110,6 +110,10 @@ Offer review links (use **Reset to Free** if an earlier preview has access):
 
 The Full Feed marker is 14px with a 1px upward optical adjustment. The shared Plus SVG has padding around its strokes to avoid clipping the rightmost sparkle.
 
+## Diagnostics preview
+
+Diagnostics preview: open `/src/pages/options/preview/app.html?surface=popup&scenario=free#about` (or `surface=full`). Add `diagnostics=recording|stopped|error` to seed support controls. The real component receives isolated preview controls; no extension storage, YouTube or service calls occur. See [diagnostics](diagnostics.md).
+
 ## Identity preview
 
 In the studio toolbar, choose **Start page → LaterFeed account**, then expand **Scenarios & simulation** and select **Account scenario**. The page/scenario selection is preserved in the studio URL; Popup, Full page and Preview only use that selection. Account previews hide unrelated Plus simulation controls. Start page also includes Help & FAQ.

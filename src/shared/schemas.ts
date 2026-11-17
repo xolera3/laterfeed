@@ -2,6 +2,10 @@
 
 import * as v from 'valibot';
 import { LaterFeedAccountMessageSchema } from './laterfeedMessages';
+import { AppendSupportLogSchema, SupportControlSchema } from './supportDiagnostics';
+import { LogEntrySchema } from './logContracts';
+export { LogEntrySchema } from './logContracts';
+export type { LogEntry } from './logContracts';
 
 import { AppSettingsSchema, DataSyncIdSchema, SessionInfoSchema } from './storageSchemas/v1';
 export {
@@ -9,23 +13,6 @@ export {
   AccountSettingsSchema, SessionInfoSchema,
 } from './storageSchemas/v1';
 export type { AppSettings, DisplayMode, VideoOrder, AccountSettings, SessionInfo } from './storageSchemas/v1';
-
-export const LOG_CONTEXT_MAX_LENGTH = 100;
-export const LOG_MESSAGE_MAX_LENGTH = 2_000;
-
-export const LogEntrySchema = v.object({
-  timestamp: v.pipe(
-    v.string(),
-    v.maxLength(40),
-    v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/),
-  ),
-  level: v.picklist(['debug', 'info', 'warn', 'error']),
-  context: v.pipe(v.string(), v.maxLength(LOG_CONTEXT_MAX_LENGTH)),
-  message: v.pipe(v.string(), v.maxLength(LOG_MESSAGE_MAX_LENGTH)),
-  count: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000))),
-});
-
-export type LogEntry = v.InferOutput<typeof LogEntrySchema>;
 
 export const RemoteConfigSchema = v.looseObject({
   innertube: v.looseObject({
@@ -36,6 +23,8 @@ export const RemoteConfigSchema = v.looseObject({
 /** Internal message contract for chrome.runtime.sendMessage. */
 export const ExtensionMessageSchema = v.variant('type', [
   ...LaterFeedAccountMessageSchema.options,
+  AppendSupportLogSchema,
+  SupportControlSchema,
   v.object({ type: v.literal('GET_STORAGE_STATUS') }),
   v.object({ type: v.literal('RETRY_STORAGE_INITIALIZATION') }),
   v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema) }),

@@ -2,6 +2,9 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { initializeOptionsLayout } from './layout';
 import { logger } from '../../shared/logger';
+import { initSupportLogging } from '../../shared/supportLogging';
+
+initSupportLogging('options');
 
 async function start() {
   const target = document.getElementById('app');

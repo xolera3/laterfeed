@@ -128,6 +128,7 @@ export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
 export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Promise<void> {
   try {
     await set({ cachedVideos: videos, syncMeta: meta });
+    logger.withContext('Cache').event('cache-committed', { count: videos.length, metadataCount: meta.cachedVideoCount, truncated: !!meta.isTruncated });
   } catch (err) {
     const cause = err instanceof StorageAccessError && err.code === 'storage-io-failed' ? err.cause : err;
     const message = cause instanceof Error ? cause.message : String(cause);
@@ -152,6 +153,7 @@ export async function removeCachedVideo(videoId: string): Promise<boolean> {
     cachedVideoCount: filtered.length,
   };
   await saveSyncResult(filtered, updatedMeta);
+  logger.withContext('Cache').event('video-removal-committed', { count: filtered.length });
   return true;
 }
 
@@ -165,6 +167,7 @@ export async function removeCachedVideo(videoId: string): Promise<boolean> {
  */
 export async function clearAccountData(): Promise<void> {
   await set({ cachedVideos: [], syncMeta: DEFAULT_SYNC_META });
+  logger.withContext('Cache').event('cache-cleared');
 }
 
 /**
@@ -206,6 +209,10 @@ export async function resetAccountSession(
     accountSettings: state,
     settings,
     ...(!preserveCache ? { cachedVideos: [], syncMeta: DEFAULT_SYNC_META } : {}),
+  });
+  logger.withContext('Session').event('session-committed', {
+    cachePreserved: !!preserveCache, identified: parsed.dataSyncId !== undefined,
+    state: parsed.sessionIndex === undefined ? 'uninitialized' : parsed.sessionIndex === null ? 'anonymous' : 'authenticated',
   });
 }
 

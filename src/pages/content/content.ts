@@ -4,6 +4,7 @@ import { DataSyncIdSchema, SessionInfoSchema } from '../../shared/schemas';
 import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
+  CONFIGURE_LOGGING_EVENT,
   TOAST_EVENT,
   CLOSE_TOAST_EVENT,
   MAIN_WORLD_READY_EVENT,
@@ -19,6 +20,12 @@ import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
 import type { TabDiagnosticsReply } from '../../shared/tabDiagnostics';
 import { parseLogEventDetail, requestPageDiagnostics } from './tabDiagnostics';
+import { initSupportLogging } from '../../shared/supportLogging';
+
+const log = logger.withContext('Bridge');
+const support = initSupportLogging('isolated', undefined, captureId => {
+  emit(CONFIGURE_LOGGING_EVENT, { captureId });
+});
 
 // ---------------------------------------------------------------------------
 // Toast helper for isolated world callers
@@ -78,17 +85,17 @@ function deriveCacheStatus(
 
 let lastKnownCacheStatus: CacheStatus | 'unknown' = 'unknown';
 let currentDispatchId = 0;
-let pendingBridgePayload: BridgePayload | null = null;
+let pendingBridgePayload: { data: BridgePayload; dispatch: number } | null = null;
 let mainWorldReady = false;
 let pageSession: SessionInfo | null = null;
 let pageSettingsEnabled = false;
 
 document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
-  logger.debug('[Bridge] MAIN_WORLD_READY_EVENT received in isolated world.');
+  support.configurePage();
   mainWorldReady = true;
   if (pendingBridgePayload) {
-    logger.debug('[Bridge] Flushing pending bridge payload via postMessage.');
-    dispatchDataViaPostMessage(pendingBridgePayload);
+    dispatchDataViaPostMessage(pendingBridgePayload.data);
+    log.event('bridge-posted', { dispatch: pendingBridgePayload.dispatch, offeredCount: pendingBridgePayload.data.videos.length });
     pendingBridgePayload = null;
   }
 }, { once: true });
@@ -98,7 +105,10 @@ async function dispatchBridgeData(): Promise<void> {
   try {
     const { videos, settings, sessionInfo, syncMeta } = await loadAccountSnapshot(pageSession?.dataSyncId ?? null);
 
-    if (dispatchId !== currentDispatchId) return;
+    if (dispatchId !== currentDispatchId) {
+      log.event('bridge-superseded', { dispatch: dispatchId });
+      return;
+    }
 
     const matchesOwner = !!pageSession?.dataSyncId && pageSession.dataSyncId === sessionInfo.dataSyncId;
     const matchesSource = matchesOwner && settings.playlistId === syncMeta.syncedPlaylistId;
@@ -114,6 +124,7 @@ async function dispatchBridgeData(): Promise<void> {
       cacheOwnerDataSyncId: sessionInfo.dataSyncId,
       cacheOwnerSessionIndex: sessionInfo.sessionIndex,
       cacheOwnerDelegatedSessionId: sessionInfo.delegatedSessionId,
+      diagnosticDispatch: dispatchId,
     };
 
     if (pageSettingsEnabled && lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
@@ -128,19 +139,17 @@ async function dispatchBridgeData(): Promise<void> {
     }
     lastKnownCacheStatus = cacheStatus;
 
-    // TODO(debug): Re-evaluate this diagnostic logging once the root cause of 
-    // the bridge timeout is confirmed (DOM wiping vs MV3 proxying).
     const isDatasetReady = document.documentElement.dataset.ytwlMainReady === 'true';
+    log.event('bridge-prepared', { dispatch: dispatchId, storedCount: videos.length, offeredCount: ownVideos.length,
+      ownerMatch: matchesOwner, sourceMatch: matchesSource, cacheStatus, datasetReady: isDatasetReady, eventReady: mainWorldReady });
     if (isDatasetReady || mainWorldReady) {
-      logger.debug(`[Bridge] Dispatching payload immediately. datasetReady=${isDatasetReady}, mainWorldReady=${mainWorldReady}`);
       mainWorldReady = true;
       dispatchDataViaPostMessage(payload);
+      log.event('bridge-posted', { dispatch: dispatchId, offeredCount: ownVideos.length });
     } else {
-      logger.debug(`[Bridge] mainWorld not ready. Queueing payload... dataset:`, JSON.stringify(document.documentElement.dataset));
-      pendingBridgePayload = payload;
+      pendingBridgePayload = { data: payload, dispatch: dispatchId };
+      log.event('bridge-queued', { dispatch: dispatchId, offeredCount: ownVideos.length });
     }
-
-    logger.log(`Bridge dispatched: ${ownVideos.length} videos, cacheStatus=${cacheStatus}`);
   } catch (err) {
     if (dispatchId !== currentDispatchId) return;
     logger.error('Failed to load cache or dispatch bridge data:', err);
@@ -201,6 +210,11 @@ function listenForLogs(): void {
     const payload = parseLogEventDetail(detail);
     if (!payload) {
       logger.warn('Dropped invalid or oversized page log event.');
+      return;
+    }
+
+    if ('kind' in payload) {
+      support.forwardPage(payload.entry, payload.captureId);
       return;
     }
 

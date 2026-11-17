@@ -1,5 +1,5 @@
-import type { LogEntry } from './types';
-import { LOG_CONTEXT_MAX_LENGTH, LOG_MESSAGE_MAX_LENGTH } from './schemas';
+import type { LogEntry } from './logContracts';
+import { LOG_CONTEXT_MAX_LENGTH, LOG_MESSAGE_MAX_LENGTH } from './logContracts';
 
 function describeArgument(value: unknown): string {
   if (value instanceof Error) {

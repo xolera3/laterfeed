@@ -34,6 +34,8 @@ const pageReply = {
     status: 'ok',
     experiments: { rich_grid_min_item_width: 310, enable_ai_companion: true },
     bridge: true,
+    videoCount: 20,
+    row: { state: 'visible', attached: true, cardCount: 6 },
     cacheStatus: 'ready',
     mode: 'first-row',
     horizontal: true,
@@ -166,7 +168,7 @@ describe('diagnostics report', () => {
 
     const payload = payloadOf(await generateDiagnosticsPayload());
     const serialized = JSON.stringify(payload);
-    expect(payload.schemaVersion).toBe(1);
+    expect(payload.schemaVersion).toBe(2);
     expect(payload.collectedAt).toBe('2026-10-23T12:00:00.000Z');
     expect(payload.environment).toEqual({ extensionVersion: '1.2.3', userAgent: 'Unit Test Browser' });
     expect(payload.collection).toMatchObject({ settings: 'ok', syncMeta: 'ok', logs: 'ok', cache: 'ok', session: 'ok' });
@@ -179,7 +181,9 @@ describe('diagnostics report', () => {
       watchedVideoCount: 1,
       innertubeContext: { entryCount: 2, oldestAgeMs: 5_000, newestAgeMs: 1_000 },
     });
-    expect(payload.youtubeTab).toEqual({ status: 'ok', ...pageReply });
+    expect(payload.youtubeTab).toEqual({ status: 'ok', ...pageReply,
+      selection: { strategy: 'active-youtube', scope: 'all-windows', tabId: 4, unavailableActiveTabs: [] },
+    });
     expect(payload.client).toEqual({ version: DEFAULT_CLIENT_VERSION, source: 'default' });
     expect(serialized).not.toContain(PRIVATE_PLAYLIST_ID);
     expect(serialized).not.toContain(PRIVATE_ACCOUNT_ID);
@@ -280,6 +284,32 @@ describe('diagnostics report', () => {
     expect(payloadOf(await generateDiagnosticsPayload()).youtubeTab.status).toBe('frozen');
     fakeChrome.tabs.query.mockImplementation((_query, callback) => callback([]));
     expect(payloadOf(await generateDiagnosticsPayload()).youtubeTab.status).toBe('no_tab');
+  });
+
+  it('labels a fallback snapshot separately from the frozen active tab', async () => {
+    fakeChrome.tabs.query.mockImplementation((_query, callback) => callback([
+      { id: 7, active: true, frozen: true }, { id: 8, active: false },
+    ]));
+    const report = payloadOf(await generateDiagnosticsPayload());
+    expect(report.youtubeTab.status).toBe('ok');
+    expect(report.youtubeTab.selection).toEqual({ strategy: 'fallback-youtube', scope: 'all-windows', tabId: 8,
+      unavailableActiveTabs: [{ tabId: 7, frozen: true, discarded: false }],
+    });
+    expect(fakeChrome.tabs.sendMessage).toHaveBeenCalledWith(8, { type: 'GET_TAB_DIAGNOSTICS' }, expect.any(Function));
+  });
+
+  it('exports saved support history without a live YouTube tab and retains other sources on support read failure', async () => {
+    fakeChrome.tabs.query.mockImplementation((_query, callback) => callback([]));
+    const capture = { status: 'stopped', id: '58dc656b-2b0c-41c8-9365-123456789abc', startedAt: 1, stoppedAt: 2 };
+    fakeChrome.storage.local.get.mockResolvedValue({ storageSchemaVersion: 1, supportCapture: capture, supportLogs: [] });
+    let report = payloadOf(await generateDiagnosticsPayload());
+    expect(report.supportRecording).toMatchObject({ capture, records: [], coverage: 'bounded-best-effort' });
+    expect(report.youtubeTab.status).toBe('no_tab');
+    fakeChrome.storage.local.get.mockResolvedValue({ storageSchemaVersion: 1, supportCapture: { invalid: true } });
+    report = payloadOf(await generateDiagnosticsPayload());
+    expect(report.supportRecording).toBeNull();
+    expect(report.collection.supportRecording).toBe('error');
+    expect(report.settings).not.toBeNull();
   });
 
   it('bounds a query whose callback never returns', async () => {

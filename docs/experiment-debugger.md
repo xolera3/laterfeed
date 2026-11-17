@@ -2,7 +2,9 @@
 
 The YouTube Experiment Debugger ([`src/pages/content/experimentDebugger.ts`](../src/pages/content/experimentDebugger.ts)) and Presets ([`src/pages/content/experimentPresets.ts`](../src/pages/content/experimentPresets.ts)) provide an in-browser diagnostic controller designed to simulate, force, search, and diff YouTube feature flags (`EXPERIMENT_FLAGS` and `EXPERIMENTS_FORCED_FLAGS`) in real-time.
 
-It attaches early interception hooks to `window.ytcfg` at `document_start` and exposes a dynamic controller on `window.__ytExperiments` in the MAIN world context.
+When explicitly initialized, it attaches interception hooks to `window.ytcfg` and exposes a dynamic controller on `window.__ytExperiments` in the MAIN world context.
+
+Initialization is now explicit: run `window.__ytStartExperimentDebugger()` in the DEV MAIN console before using `window.__ytExperiments`. No config hooks or persisted overrides are applied automatically during document startup. This tool changes experiments and is separate from passive support recording; use a dedicated development reproduction when early configuration interception is required.
 
 ---
 

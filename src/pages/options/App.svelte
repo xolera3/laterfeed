@@ -15,10 +15,12 @@
   import PlusIcon from './icons/PlusIcon.svelte';
   import { setPlusContext, type PlusFlow } from './plus/flow';
   import { PlusStore } from './plus/plus.svelte';
+  import type { DiagnosticsControls } from './diagnosticsControls';
 
-  const { settingsStore, plusFlow, surface = 'full' }: {
+  const { settingsStore, plusFlow, diagnostics, surface = 'full' }: {
     settingsStore?: SettingsStore;
     plusFlow?: PlusFlow;
+    diagnostics?: DiagnosticsControls;
     surface?: 'popup' | 'full';
   } = $props();
   // Context services are fixed for the lifetime of this app instance.
@@ -156,7 +158,7 @@
 
   <main class="settings-card">
     {#if currentView === 'about'}
-      <AboutPage onBack={() => navigateTo('settings')} />
+      <AboutPage onBack={() => navigateTo('settings')} {diagnostics} />
     {:else if currentView === 'plus'}
       <PlusPage flow={plus} {surface} onBack={() => { window.location.hash = ''; }} />
     {:else}

@@ -402,6 +402,16 @@ describe('removeCachedVideo', () => {
 });
 
 describe('loadSyncLogs / appendSyncLog', () => {
+  it('preserves optional support data when ordinary logs are appended or cleared', async () => {
+    const capture = { status: 'recording', id: '58dc656b-2b0c-41c8-9365-123456789abc', startedAt: 1 };
+    const support = [{ event: 'keep-support-history' }];
+    store.supportCapture = capture;
+    store.supportLogs = support;
+    await appendSyncLog({ timestamp: new Date().toISOString(), level: 'error', context: 'Sync', message: 'failure' });
+    await clearSyncLogs();
+    expect(store.supportCapture).toEqual(capture);
+    expect(store.supportLogs).toEqual(support);
+  });
   const createLog = (message: string): LogEntry => ({
     timestamp: '2026-01-01T00:00:00.000Z',
     level: 'info',

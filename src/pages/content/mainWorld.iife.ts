@@ -23,6 +23,9 @@ import { acceptPageBridgeData } from './pageBridgeData';
 import { installFeedInterception } from './feedInterception';
 import { initFeedLifecycleDiagnostics, recordFeedDiagnostic } from './feedLifecycleDiagnostics';
 import { reportFeedIssue, traceFeed } from './feedLogging';
+import { configureLogging, logger } from '../../shared/logger';
+import { CONFIGURE_LOGGING_EVENT, LOG_EVENT } from '../../shared/bridge';
+import { ConfigurePageLoggingSchema } from '../../shared/supportDiagnostics';
 import * as v from 'valibot';
 import { TabExperimentFlagsSchema, type TabExperimentFlags } from '../../shared/tabDiagnostics';
 
@@ -38,6 +41,7 @@ let rawInitialData: unknown = null;
 let patchedInitialData: unknown = null;
 
 let sessionManager = new FeedSessionManager();
+const log = logger.withContext('Feed');
 const getModifyContext = () => ({
   bridgeData,
   currentPage: resolvePageType(window.location.pathname),
@@ -77,6 +81,8 @@ function initDiagnosticsHandler(): void {
         feedTargetPresent: state.feedTargetPresent,
         nativeChip: state.nativeChip,
         offset: state.offset,
+        videoCount: state.videoCount,
+        row: customRow.getDiagnostics(),
       });
     } catch (error) {
       reportFeedIssue('experiments-read-failed', undefined, error);
@@ -94,9 +100,42 @@ initDiagnosticsHandler();
 
 if (__DEV__) {
   initFeedLifecycleDiagnostics();
-  initYtEventDebugger({ enabled: true });
-  initYtExperimentDebugger();
+  window.__ytStartEventDebugger = initYtEventDebugger;
+  window.__ytStartExperimentDebugger = initYtExperimentDebugger;
 }
+
+declare global {
+  interface Window {
+    __ytStartEventDebugger?: typeof initYtEventDebugger;
+    __ytStartExperimentDebugger?: typeof initYtExperimentDebugger;
+  }
+}
+
+let recordingId: string | null = null;
+let lifecycle: AbortController | undefined;
+document.addEventListener(CONFIGURE_LOGGING_EVENT, event => {
+  const detail: unknown = 'detail' in event ? event.detail : undefined;
+  if (typeof detail !== 'string' || detail.length > 4096) return;
+  let raw: unknown;
+  try { raw = JSON.parse(detail); } catch { return; }
+  const parsed = v.safeParse(ConfigurePageLoggingSchema, raw);
+  if (!parsed.success || parsed.output.captureId === recordingId) return;
+  recordingId = parsed.output.captureId;
+  lifecycle?.abort();
+  const id = recordingId;
+  configureLogging(id ? entry => emit(LOG_EVENT, { kind: 'support', captureId: id, entry }) : undefined);
+  if (!id) return;
+  lifecycle = new AbortController();
+  const signal = lifecycle.signal;
+  log.event('recording-joined', { videoCount: bridgeData?.videos.length ?? 0,
+    visibility: document.visibilityState, wasDiscarded: 'wasDiscarded' in document && document.wasDiscarded === true });
+  document.addEventListener('visibilitychange', () => log.event('visibility', { state: document.visibilityState }), { signal });
+  for (const type of ['pagehide', 'pageshow'] as const) {
+    window.addEventListener(type, event => log.event(type, { persisted: event.persisted }), { signal });
+  }
+  if ('onfreeze' in document) document.addEventListener('freeze', () => log.event('freeze'), { signal });
+  if ('onresume' in document) document.addEventListener('resume', () => log.event('resume'), { signal });
+});
 
 
 // ---------------------------------------------------------------------------
@@ -188,7 +227,9 @@ installFeedInterception({
   },
   navigateStart: () => customRow.navigateStart(),
   navigateFinish: () => customRow.navigateFinish(),
-  diagnostic: __DEV__ ? (stage, detail) => recordFeedDiagnostic(stage, detail, diagnosticState()) : undefined,
+  diagnostic: __DEV__ ? (stage, detail) => {
+    if (window.__ytFeedDiagnostics?.active) recordFeedDiagnostic(stage, detail, diagnosticState());
+  } : undefined,
 });
 
 function diagnosticState() {
@@ -210,6 +251,7 @@ function diagnosticState() {
 // ---------------------------------------------------------------------------
 
 listenForDataViaPostMessage((parsed) => {
+  const previous = bridgeData;
   if (bridgeData?.settingsAccountId !== parsed.settingsAccountId) {
     // Feed replay snapshots and synthetic commands may never cross profiles.
     sessionManager = new FeedSessionManager();
@@ -218,9 +260,10 @@ listenForDataViaPostMessage((parsed) => {
     if (!initialDataConsumed) patchedInitialData = null;
   }
   bridgeData = acceptPageBridgeData(bridgeData, parsed);
-
-  traceFeed(`Bridge data received: ${parsed.videos.length} videos, cacheStatus=${parsed.cacheStatus}`);
-  if (__DEV__) recordFeedDiagnostic('bridge', undefined, diagnosticState());
+  log.event('bridge-received', { dispatch: parsed.diagnosticDispatch ?? null, incomingCount: parsed.videos.length,
+    effectiveCount: bridgeData.videos.length, retainedPrevious: previous !== null && bridgeData === previous,
+    settingsRetained: previous !== null && bridgeData.settings === previous.settings });
+  if (__DEV__ && window.__ytFeedDiagnostics?.active) recordFeedDiagnostic('bridge', undefined, diagnosticState());
 
   // Best-effort: patch ytInitialData if it was captured by Tier 1.
   patchInitialDataIfReady('ytInitialData (Bridge Event)');

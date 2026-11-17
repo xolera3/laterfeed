@@ -19,6 +19,9 @@ import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
 import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
 import { reportFeedIssue, traceFeed } from './feedLogging';
+import { logger } from '../../shared/logger';
+
+const log = logger.withContext('Feed');
 
 /** Number of visual card rows per page in full-feed pagination mode */
 const FULL_FEED_ROWS_PER_PAGE = 4;
@@ -77,10 +80,14 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 
     // Publication without a bridge is deliberately native for this lifecycle.
     // Do not adopt its target later through an unrelated continuation.
-    if (!context.bridgeData || !isCacheOwnerValid(context)) return { data, modified: false };
+    if (!context.bridgeData || !isCacheOwnerValid(context)) {
+      log.event('feed-native', { reason: context.bridgeData ? 'owner-or-routing-mismatch' : 'bridge-absent', continuation: isContinuation });
+      return { data, modified: false };
+    }
 
     // Never modify feeds when a topic filter chip (e.g. Music, Gaming) is active.
     if (context.feedSession.isNativeChipActive) {
+      log.event('feed-native', { reason: 'native-chip', continuation: isContinuation });
       const captured = grid ? context.feedSession.horizontalFeeds.get(grid) : undefined;
       if (captured) context.captureFirstRow?.(captured.items, captured.horizontal);
       return { data, modified: false };
@@ -88,12 +95,14 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 
     const feedItems = extractFeedItems(data);
     if (!feedItems) {
+      log.event('feed-native', { reason: 'unsupported-feed', continuation: isContinuation });
       return { data, modified: false };
     }
 
     if (!isContinuation) updateActiveFeedTarget(data, context);
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
+      log.event('feed-replayed', { continuation: isContinuation });
       if (context.bridgeData?.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
         if (!isContinuation) context.captureFirstRow?.(feedItems, selectHorizontalRow(feedItems, data, context));
         return { data, modified: false };
@@ -102,6 +111,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     const modified = modifyFeedItems(feedItems, data, label, context, isContinuation, isNewFeed);
+    log.event('feed-processed', { modified, newFeed: isNewFeed, continuation: isContinuation, mode: context.bridgeData.settings.displayMode });
 
     if (modified) {
       context.feedSession.patchedResponses.add(feedItems);
@@ -254,6 +264,7 @@ function selectHorizontalRow(feedItems: YtFeedItem[], data: unknown, context: Mo
   // A cache that fits one row needs no viewport: native Top Row naturally flows
   // recommendations into the remaining cells. Use its existing column strategy.
   const horizontal = count > getColumnCount(document.documentElement.clientWidth, data, true);
+  log.event('row-selected', { horizontal, eligibleCount: count });
   context.feedSession.horizontalFeeds.set(owner, { items: feedItems, horizontal });
   return horizontal;
 }
@@ -262,7 +273,10 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
   if (!context.bridgeData) return false;
 
   const { settings } = context.bridgeData;
-  if (!settings.enabled) return false;
+  if (!settings.enabled) {
+    log.event('feed-native', { reason: 'disabled' });
+    return false;
+  }
 
   let modified = false;
 
@@ -284,6 +298,7 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
   }
 
   const videosToInject = getInjectableVideos(context.bridgeData);
+  if (videosToInject.length === 0) log.event('feed-native', { reason: 'no-eligible-videos' });
 
   if (videosToInject.length > 0) {
     try {

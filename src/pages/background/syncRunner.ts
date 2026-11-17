@@ -21,6 +21,9 @@ import {
 } from './alarms';
 import { isTransientSyncError } from './syncErrorClassifier';
 import { runAccountOperation } from './accountOperations';
+import { logger } from '../../shared/logger';
+
+const log = logger.withContext('Sync');
 
 let syncInFlight: Promise<SyncResult> | null = null;
 let activeSyncController: AbortController | null = null;
@@ -192,7 +195,9 @@ export async function runSingleSync(
   dataSyncId?: string,
 ): Promise<SyncResult> {
   const { result } = await runAccountOperation(() => startSync(syncType, trigger, dataSyncId));
-  return result;
+  const outcome = await result;
+  log.event('sync-finished', { type: syncType, trigger, ok: outcome.ok, ...(outcome.ok ? {} : { reason: outcome.error }) });
+  return outcome;
 }
 
 /** Return the completion in an object so the account queue owns only startup. */
@@ -234,6 +239,7 @@ async function startSync(
       return { ok: false, syncType, error: 'Sync superseded' };
     }
 
+    log.event('sync-started', { type: syncType, trigger });
     return syncType === 'quick'
       ? performQuickSync(trigger, controller.signal, reportProgress)
       : performFullSync(trigger, controller.signal, reportProgress);

@@ -14,8 +14,14 @@ const watchedEvents = [
 
 type ObjectRecord = Record<string, unknown>;
 let recordCount = 0;
-let initialized = false;
-const identities = new WeakMap<object, number>();
+let active: AbortController | undefined;
+const timers = new Set<number>();
+let identities = new WeakMap<object, number>();
+declare global {
+  interface Window {
+    __ytFeedDiagnostics?: { start: () => void; stop: () => void; readonly active: boolean };
+  }
+}
 let nextIdentity = 0;
 function identity(value: unknown): number | undefined {
   if ((typeof value !== 'object' || value === null) && typeof value !== 'function') return undefined;
@@ -128,7 +134,7 @@ function eventSummary(event: Event): ObjectRecord {
 }
 
 function emit(stage: string, detail?: unknown, state?: unknown): void {
-  if (recordCount >= MAX_RECORDS) return;
+  if (!active || recordCount >= MAX_RECORDS) return;
   try {
     const data = {
       n: ++recordCount,
@@ -141,7 +147,8 @@ function emit(stage: string, detail?: unknown, state?: unknown): void {
       state,
       dom: domSummary(),
     };
-    logger.withContext('FeedDiag').log(JSON.stringify(data));
+    logger.withContext('FeedDiag').debug(JSON.stringify(data));
+    if (recordCount >= MAX_RECORDS) stop();
   } catch (error) {
     try {
       logger.withContext('FeedDiag').warn(JSON.stringify({ stage: 'diagnostic-error', name: error instanceof Error ? error.name : 'UnknownError' }));
@@ -154,8 +161,23 @@ export function recordFeedDiagnostic(stage: string, detail?: unknown, state?: un
 }
 
 export function initFeedLifecycleDiagnostics(): void {
-  if (initialized || typeof window === 'undefined' || typeof document === 'undefined') return;
-  initialized = true;
+  window.__ytFeedDiagnostics = { start, stop, get active() { return !!active; } };
+}
+
+function stop(): void {
+  active?.abort();
+  active = undefined;
+  for (const timer of timers) window.clearTimeout(timer);
+  timers.clear();
+  identities = new WeakMap();
+}
+
+function start(): void {
+  if (active) return;
+  active = new AbortController();
+  recordCount = 0;
+  nextIdentity = 0;
+  const signal = active.signal;
   for (const type of watchedEvents) {
     window.addEventListener(type, event => {
       try {
@@ -165,14 +187,18 @@ export function initFeedLifecycleDiagnostics(): void {
           if (typeof action !== 'string' || !/(chip|select|deselect|reload|append|show-reload)/i.test(action)) return;
         }
         emit(`event:${type}`, summary);
-        if (type === 'yt-navigate-finish' || type === 'yt-page-data-fetched' || (type === 'yt-action' && typeof summary.actionName === 'string' && /chip|select|deselect/i.test(summary.actionName))) {
+        if (active && (type === 'yt-navigate-finish' || type === 'yt-page-data-fetched' || (type === 'yt-action' && typeof summary.actionName === 'string' && /chip|select|deselect/i.test(summary.actionName)))) {
           for (const delay of FOLLOW_UP_DELAYS) {
-            window.setTimeout(() => emit(`followup:${type}:${delay}`), delay);
+            const timer = window.setTimeout(() => {
+              timers.delete(timer);
+              emit(`followup:${type}:${delay}`);
+            }, delay);
+            timers.add(timer);
           }
         }
       } catch (error) {
         emit('event-handler-error', { name: error instanceof Error ? error.name : 'UnknownError' });
       }
-    }, true);
+    }, { capture: true, signal });
   }
 }

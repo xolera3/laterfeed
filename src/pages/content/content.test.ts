@@ -20,6 +20,7 @@ vi.mock('../../shared/bridge', async importOriginal => ({
 vi.mock('../../shared/storage', () => ({
   loadAccountSnapshot: vi.fn(),
 }));
+vi.mock('../../shared/supportStorage', () => ({ loadSupportCapture: vi.fn(async () => null) }));
 
 let settings: Map<string, AppSettings>;
 let tabMessage: (message: { type: string }, sender: unknown, reply: (value: unknown) => void) => boolean;

@@ -7,6 +7,7 @@ const BRIDGE_DATA_EVENT = 'YTWL_BRIDGE_DATA';
 export const MAIN_WORLD_READY_EVENT = 'YTWL_MAIN_READY';
 export const SESSION_INFO_EVENT = 'YTWL_SESSION_READY';
 export const LOG_EVENT = 'YTWL_LOG_EVENT';
+export const CONFIGURE_LOGGING_EVENT = 'YTWL_CONFIGURE_LOGGING';
 /** On-demand relay channel for tab diagnostics: isolated -> MAIN -> isolated. */
 export const TAB_DIAGNOSTICS_REQUEST_EVENT = 'YTWL_TAB_DIAGNOSTICS_REQUEST';
 export const TAB_DIAGNOSTICS_RESPONSE_EVENT = 'YTWL_TAB_DIAGNOSTICS_RESPONSE';
@@ -40,19 +41,19 @@ export function listenForDataViaPostMessage(callback: (p: BridgePayload) => void
     // or YouTube Kevlar wiping DOM dataset flags during SPA hydration.
     if (event.source !== window) {
       if (event.data?.type === BRIDGE_DATA_EVENT) {
-        logger.warn(`[Bridge] Dropped BRIDGE_DATA_EVENT: event.source !== window. Source:`, event.source);
+        logger.withContext('Bridge').warn('Dropped payload: source mismatch.');
       }
       return;
     }
     if (event.origin !== window.location.origin) {
       if (event.data?.type === BRIDGE_DATA_EVENT) {
-        logger.warn(`[Bridge] Dropped BRIDGE_DATA_EVENT: origin mismatch. Expected ${window.location.origin}, got ${event.origin}`);
+        logger.withContext('Bridge').warn('Dropped payload: origin mismatch.');
       }
       return;
     }
     if (event.data?.type !== BRIDGE_DATA_EVENT) return;
     if (!isValidBridgePayload(event.data.payload)) {
-      logger.warn(`[Bridge] Dropped BRIDGE_DATA_EVENT: invalid payload`, event.data.payload);
+      logger.withContext('Bridge').warn('Dropped invalid payload.');
       return;
     }
     callback(event.data.payload);

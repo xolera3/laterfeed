@@ -11,9 +11,9 @@ class BackgroundLogger {
   private logEvent(level: LogEntry['level'], context: string, message: string, error?: unknown): void {
     // 1. Log to console for developer tools
     if (error !== undefined) {
-      logger[level](context, message, error);
+      logger.withContext(context)[level](message, error);
     } else {
-      logger[level](context, message);
+      logger.withContext(context)[level](message);
     }
     
     // 2. warn/error go to storage for user-facing Options page
@@ -30,9 +30,9 @@ class BackgroundLogger {
 
   debug(context: string, message: string, error?: unknown): void {
     if (error !== undefined) {
-      logger.debug(context, message, error);
+      logger.withContext(context).debug(message, error);
     } else {
-      logger.debug(context, message);
+      logger.withContext(context).debug(message);
     }
   }
 

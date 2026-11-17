@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { SettingsStore } from './stores/settings.svelte';
 import { PlusStore } from './plus/plus.svelte';
+vi.mock('./diagnosticsControls', () => ({ diagnosticsControls: {
+  read: async () => null, subscribe: () => () => {}, control: async () => null, generate: async () => '{}',
+} }));
 
 beforeEach(() => {
   // Account discovery/storage recovery tests do not exercise the separate worker account API.

@@ -59,6 +59,8 @@ I/O failures retain the journal across the bounded automatic attempts and any su
 
 ## Developer workflow for persisted-data changes
 
+The optional `supportCapture` (recording/stopped policy) and `supportLogs` (bounded support history) keys are compatible additions at global version 1. Missing keys mean recording off and no history. Support readers validate only their own document at loading; invalid support data does not reset or block settings/cache/session. Existing writers update named keys and preserve support data; support controls never change `syncLogs` or user data. No migration or development-format/downgrade promise is introduced. JSON export's version 2 is a separate report format.
+
 Before editing persisted data, inventory every reader/writer and classify the change as initialization, a compatible extension, or a breaking migration.
 
 1. **Initialization:** define defaults for missing current-schema keys only. Confirm existing values are validated without being overwritten or deleted. Do not create a migration step for initial schema creation.

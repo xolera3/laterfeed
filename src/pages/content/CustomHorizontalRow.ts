@@ -6,6 +6,10 @@ import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './f
 import { isActivePage } from '../../shared/pageRouter';
 import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
 import { HorizontalRowView } from './HorizontalRowView';
+import { logger } from '../../shared/logger';
+import type { RowDiagnostics } from '../../shared/tabDiagnostics';
+
+const log = logger.withContext('Row');
 
 /** Bounded, cancellable readiness wait; no observer remains to repair YouTube's DOM. */
 export class CustomHorizontalRow {
@@ -22,8 +26,19 @@ export class CustomHorizontalRow {
 
   constructor(private readonly context: () => ModifyContext) {}
 
+  /** Current owned fields only; no diagnostic state participates in reconciliation. */
+  getDiagnostics(): RowDiagnostics {
+    const view = this.view?.getDiagnostics();
+    return {
+      state: this.failed ? 'omitted' : view ? !view.active ? 'paused' : view.ready ? 'visible' : 'mounted-hidden'
+        : this.waiting ? 'waiting' : this.horizontalSelected ? 'selected' : 'not-selected',
+      attached: view?.attached ?? false,
+      cardCount: view?.cardCount ?? 0,
+    };
+  }
+
   resetAccount(): void {
-    this.clear();
+    this.clear('account-reset');
     this.horizontalSelected = false;
     this.options = {};
     this.failed = false;
@@ -40,7 +55,7 @@ export class CustomHorizontalRow {
       return;
     }
     this.horizontalSelected = false;
-    this.clear();
+    this.clear('new-feed');
   }
 
   captureFeed(items: YtFeedItem[], horizontal: boolean): void {
@@ -51,7 +66,7 @@ export class CustomHorizontalRow {
 
   /** Applies native chip state already normalized by the shared coordinator. */
   nativeChipChanged(topic: boolean): void {
-    this.clear();
+    this.clear('chip-changed');
     if (!topic) {
       this.failed = false;
       this.refresh();
@@ -87,21 +102,21 @@ export class CustomHorizontalRow {
     const context = this.context();
     const bridge = context.bridgeData;
     if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings) || !this.horizontalSelected) {
-      this.clear();
+      this.clear('not-selected');
       return;
     }
     if (!isCacheOwnerValid(context)) {
-      this.clear();
+      this.clear('owner-or-routing-mismatch');
       return;
     }
-    if (this.view && (!this.view.isAttached || !this.homeBrowse())) this.clear();
+    if (this.view && (!this.view.isAttached || !this.homeBrowse())) this.clear('detached');
     if (!isActivePage(context.currentPage)) {
       this.stopWaiting();
       this.view?.setActive(this.isHomeVisible());
       return;
     }
     if (context.feedSession.isNativeChipActive) {
-      this.clear();
+      this.clear('native-chip');
       return;
     }
     if (this.failed) return;
@@ -114,7 +129,7 @@ export class CustomHorizontalRow {
     }
     const videos = getInjectableVideos(bridge);
     if (videos.length === 0) {
-      this.clear();
+      this.clear('no-eligible-videos');
       return;
     }
 
@@ -171,6 +186,7 @@ export class CustomHorizontalRow {
   }
 
   private wait(reason: HorizontalRowFailureReason): void {
+    if (this.waitingFailureReason !== reason) log.event('row-waiting', { reason });
     this.waitingFailureReason = reason;
     if (this.waiting) return;
     this.waiting = new MutationObserver(() => this.refresh());
@@ -188,12 +204,14 @@ export class CustomHorizontalRow {
 
   private fail(reason: HorizontalRowFailureReason, error?: unknown): void {
     this.failed = true;
-    this.clear();
+    this.clear(reason);
+    log.event('row-omitted', { reason });
     reportFeedIssue('horizontal-row-unavailable', this.context(), error, reason);
     traceFeed('Saved row omitted:', reason, error);
   }
 
-  private clear(): void {
+  private clear(reason: string): void {
+    if (this.view || this.waiting) log.event('row-cleared', { reason });
     this.stopWaiting();
     this.removal?.disconnect();
     this.removal = null;

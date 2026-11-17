@@ -4,8 +4,10 @@ import { DEFAULT_SETTINGS } from '../../shared/types';
 import { FeedSessionManager } from './FeedSessionManager';
 import type { ModifyContext } from './feedModifier';
 
-const sink = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), debug: vi.fn() }));
-vi.mock('../../shared/logger', () => ({ logger: { withContext: () => sink } }));
+const sink = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), debug: vi.fn(), event: vi.fn() }));
+vi.mock('../../shared/logger', async importOriginal => ({
+  ...await importOriginal<typeof import('../../shared/logger')>(), logger: { withContext: () => sink },
+}));
 
 beforeEach(() => { vi.resetModules(); vi.clearAllMocks(); vi.stubGlobal('__DEV__', false); });
 afterEach(() => { vi.unstubAllGlobals(); });

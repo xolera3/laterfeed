@@ -9,6 +9,7 @@ Read this index first. Current contracts describe the implementation to maintain
 | [`architecture.md`](./architecture.md) | Runtime components, data flow, storage and cross-module contracts. |
 | [`decisions.md`](./decisions.md) | Accepted architectural decisions and their rationale. |
 | [`storage-migrations.md`](./storage-migrations.md) | Persistent storage initialization, migration and recovery contract. |
+| [`diagnostics.md`](./diagnostics.md) | Production/DEV logging, support recording, JSON export and investigation workflow. |
 | [`extension-identity.md`](./extension-identity.md) | Client-side LaterFeed sign-in integration and its consumed API contract. |
 | [`youtube/horizontal-top-row.md`](./youtube/horizontal-top-row.md) | Optional horizontal row contract, dependencies, recovery and acceptance criteria. |
 | [`tech-debt.md`](./tech-debt.md) | Current deferred work only. |
@@ -20,7 +21,7 @@ Read this index first. Current contracts describe the implementation to maintain
 
 [`plus-integration.md`](./plus-integration.md) records the accepted offer, automatic post-sign-in trial and purchase UX, available public API dependencies and client implementation sequence. Public offer loading is implemented; access, activation/recovery and checkout remain planned.
 
-[`cache-home-diagnostics-proposal.md`](./cache-home-diagnostics-proposal.md) evaluates current cache/Home diagnostics and proposes opt-in local decision tracing. It is awaiting architectural approval and does not establish the incident's root cause or change the current runtime contract.
+[`cache-home-diagnostics-proposal.md`](./cache-home-diagnostics-proposal.md) is the original research proposal. The owner approved a smaller logging/support-recording design; the implemented contract is [diagnostics.md](./diagnostics.md). The research did not establish the incident's root cause.
 
 ## Historical reference
 

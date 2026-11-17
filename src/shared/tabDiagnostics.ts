@@ -26,6 +26,12 @@ export type TabExperimentFlags = v.InferOutput<typeof TabExperimentFlagsSchema>;
 
 const CacheStatusSchema = v.nullable(v.picklist(['awaiting-session', 'pending-sync', 'synced-empty', 'ready'] satisfies CacheStatus[]));
 const DisplayModeSchema = v.nullable(v.picklist(['first-row', 'mixed', 'first-row-and-mixed', 'full-feed'] satisfies DisplayMode[]));
+const RowDiagnosticsSchema = v.object({
+  state: v.picklist(['not-selected', 'selected', 'waiting', 'mounted-hidden', 'visible', 'paused', 'omitted']),
+  attached: v.boolean(),
+  cardCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+export type RowDiagnostics = v.InferOutput<typeof RowDiagnosticsSchema>;
 
 export const PageDiagnosticsResultSchema = v.variant('status', [
   v.object({
@@ -33,6 +39,8 @@ export const PageDiagnosticsResultSchema = v.variant('status', [
     // null means flags could not be read/validated; {} means a valid empty set.
     experiments: v.nullable(TabExperimentFlagsSchema),
     bridge: v.boolean(),
+    videoCount: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    row: RowDiagnosticsSchema,
     cacheStatus: CacheStatusSchema,
     mode: DisplayModeSchema,
     horizontal: v.nullable(v.boolean()),

@@ -5,6 +5,9 @@ import type { CachedVideo } from '../../shared/types';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
 import { createHorizontalArrow, closeNativePopup } from '../../adapters/youtube/horizontalControls';
 import type { HorizontalRowFailureReason } from './feedLogging';
+import { logger } from '../../shared/logger';
+
+const log = logger.withContext('Row');
 
 const STYLE = `
 .ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
@@ -116,6 +119,7 @@ export class HorizontalRowView {
     // RULE EXCEPTION: Extension-owned sibling of #contents; never move native items
     // or participate in YouTube's stamper/reflow collection (ADR 0004).
     grid.insertBefore(this.root, this.contents);
+    log.event('row-mounted-hidden', { eligibleCount: this.videos.length });
     this.resize.observe(this.contents);
     if (!this.measure()) throw new Error('Native card geometry unavailable');
     const card = this.addCard(0);
@@ -127,10 +131,15 @@ export class HorizontalRowView {
       && this.root.parentElement === this.contents.parentElement;
   }
 
+  getDiagnostics() {
+    return { ready: this.ready, active: this.active, attached: this.isAttached, cardCount: this.cards.size };
+  }
+
   /** Keep the cached DOM and its geometry, but do no work on a hidden page. */
   setActive(active: boolean): void {
     if (this.disposed || this.active === active) return;
     this.active = active;
+    log.event(active ? 'row-resumed' : 'row-paused');
     this.scrolling = false;
     this.menuMayBeOpen = false;
     cancelAnimationFrame(this.frame);
@@ -174,6 +183,7 @@ export class HorizontalRowView {
     this.probe?.disconnect();
     clearTimeout(this.probeTimer);
     this.root.style.visibility = 'visible';
+    log.event('row-ready-for-display', { cardCount: this.cards.size, videoCount: this.videos.length });
     this.schedule();
   }
 

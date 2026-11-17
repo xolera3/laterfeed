@@ -1,6 +1,6 @@
 import { LOG_EVENT, emit } from '../../shared/bridge';
 import { createLogEntry } from '../../shared/logFormatter';
-import { logger } from '../../shared/logger';
+import { isDebugLoggingEnabled, logger } from '../../shared/logger';
 import type { ModifyContext } from './feedModifier';
 
 const log = logger.withContext('Feed');
@@ -34,9 +34,9 @@ export type HorizontalRowFailureReason =
 // Recovery/retry is controlled by the feed lifecycle, never by logging.
 const reported = new Set<FeedIssue>();
 
-/** Routine traces and raw exceptions are compiled out of release builds. */
+/** Routine traces become available in release only during explicit support recording. */
 export function traceFeed(...args: unknown[]): void {
-  if (typeof __DEV__ !== 'undefined' && __DEV__) log.debug(...args);
+  if (isDebugLoggingEnabled()) log.debug(...args);
 }
 
 /** First occurrence per issue/document, using only extension-selected metadata. */

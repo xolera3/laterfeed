@@ -11,22 +11,32 @@ import { logger } from '../../shared/logger';
 import { getInnertubeCacheSummary } from '../background/innertubeCache';
 import { DEFAULT_CLIENT_VERSION } from '../background/remoteConfig';
 import { readStorageMetadata } from '../../shared/storageAccess';
+import { loadSupportReport } from '../../shared/supportStorage';
 
 const SOURCE_TIMEOUT_MS = 1500;
 const TAB_TIMEOUT_MS = 500;
 const MAX_DIAGNOSTIC_LOGS = 50;
 type CollectionStatus = 'ok' | 'error' | 'timeout' | 'unavailable';
-type TabSnapshot = ({ status: 'ok' } & TabDiagnosticsReply)
-  | { status: 'unavailable' | 'no_tab' | 'frozen' | 'error' | 'timeout' | 'invalid_response' };
+type TabSelection = {
+  strategy: 'active-youtube' | 'fallback-youtube' | 'none';
+  scope: 'all-windows';
+  tabId?: number;
+  windowId?: number;
+  unavailableActiveTabs: { tabId?: number; frozen: boolean; discarded: boolean }[];
+};
+type TabSnapshot = (({ status: 'ok' } & TabDiagnosticsReply)
+  | { status: 'unavailable' | 'no_tab' | 'frozen' | 'discarded' | 'error' | 'timeout' | 'invalid_response' })
+  & { selection?: TabSelection };
 
 function getTabDiagnostics(): Promise<TabSnapshot> {
   return new Promise(resolve => {
     let settled = false;
+    let selection: TabSelection | undefined;
     const finish = (value: TabSnapshot) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve(value);
+      resolve({ ...value, ...(selection ? { selection } : {}) });
     };
     // Includes tabs.query: a frozen or disconnected recipient must not hang export.
     const timer = setTimeout(() => finish({ status: 'timeout' }), TAB_TIMEOUT_MS);
@@ -37,8 +47,16 @@ function getTabDiagnostics(): Promise<TabSnapshot> {
         if (settled) return;
         const available = tabs.filter(tab => !tab.discarded && !tab.frozen);
         const target = available.find(tab => tab.active) ?? available[0];
+        selection = {
+          strategy: target ? target.active ? 'active-youtube' : 'fallback-youtube' : 'none',
+          scope: 'all-windows',
+          ...(target ? { tabId: target.id, windowId: target.windowId } : {}),
+          unavailableActiveTabs: tabs.filter(tab => tab.active && (tab.frozen || tab.discarded))
+            .map(tab => ({ tabId: tab.id, frozen: !!tab.frozen, discarded: !!tab.discarded })),
+        };
         if (target?.id === undefined) {
-          return finish({ status: tabs.some(tab => !tab.discarded && tab.frozen) ? 'frozen' : 'no_tab' });
+          return finish({ status: tabs.some(tab => !tab.discarded && tab.frozen) ? 'frozen'
+            : tabs.some(tab => tab.discarded) ? 'discarded' : 'no_tab' });
         }
         try {
           chrome.tabs.sendMessage(target.id, { type: 'GET_TAB_DIAGNOSTICS' }, (response: unknown) => {
@@ -84,7 +102,7 @@ async function collect<T>(
 
 export async function generateDiagnosticsPayload(): Promise<string> {
   const collection: Record<string, CollectionStatus> = {};
-  const [settings, meta, logs, videos, session, tab, bytes, alarms, authCookie, progress, context, remote, storageSchema] = await Promise.all([
+  const [settings, meta, logs, videos, session, tab, bytes, alarms, authCookie, progress, context, remote, storageSchema, supportRecording] = await Promise.all([
     collect('settings', loadSettings, collection),
     collect('syncMeta', loadSyncMeta, collection),
     collect('logs', loadSyncLogs, collection),
@@ -108,6 +126,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
       return { version: override || DEFAULT_CLIENT_VERSION, source: override ? 'remote' : 'default' };
     }, collection),
     collect('storageSchema', readStorageMetadata, collection),
+    collect('supportRecording', loadSupportReport, collection),
   ]);
   // Projection is deliberate: internal storage objects can gain private fields later.
   const safeSettings = settings ? {
@@ -133,7 +152,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     matchesCurrentSource: settings ? meta.syncedPlaylistId === settings.playlistId : undefined,
   } : null;
   return JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     collectedAt: new Date().toISOString(),
     environment: {
       extensionVersion: chrome.runtime.getManifest().version,
@@ -170,13 +189,14 @@ export async function generateDiagnosticsPayload(): Promise<string> {
       timestamp: entry.timestamp, level: entry.level, context: entry.context,
       message: entry.message, count: entry.count,
     })),
+    supportRecording: supportRecording ?? null,
   }, null, 2);
 }
 
 /** Generates diagnostics and triggers a local JSON file download. */
-export async function exportDiagnostics(showToast: (msg: string, isError?: boolean) => void): Promise<void> {
+export async function exportDiagnostics(showToast: (msg: string, isError?: boolean) => void, generate = generateDiagnosticsPayload): Promise<void> {
   try {
-    const payload = await generateDiagnosticsPayload();
+    const payload = await generate();
     const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
     try {
       const anchor = document.createElement('a');
@@ -194,9 +214,9 @@ export async function exportDiagnostics(showToast: (msg: string, isError?: boole
 }
 
 /** Generates diagnostics and copies JSON text to clipboard. */
-export async function copyDiagnostics(showToast: (msg: string, isError?: boolean) => void): Promise<void> {
+export async function copyDiagnostics(showToast: (msg: string, isError?: boolean) => void, generate = generateDiagnosticsPayload): Promise<void> {
   try {
-    await navigator.clipboard.writeText(await generateDiagnosticsPayload());
+    await navigator.clipboard.writeText(await generate());
     showToast('Diagnostics copied to clipboard');
   } catch (error) {
     logger.error('Failed to copy diagnostics:', error);

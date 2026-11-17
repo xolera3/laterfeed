@@ -5,6 +5,7 @@ export type { AccountSettings, AppSettings, DisplayMode, VideoOrder, SessionInfo
 
 import { DEFAULT_PLAYLIST_ID } from './schemas';
 import type { AccountSettings, AppSettings, LogEntry, SessionInfo } from './schemas';
+import type { SupportCapture, SupportRecord } from './supportDiagnostics';
 
 export const WATCH_LATER_PLAYLIST_ID = DEFAULT_PLAYLIST_ID;
 
@@ -104,6 +105,8 @@ export interface StorageSchema {
   sessionInfo?: SessionInfo;
   cachedVideos: CachedVideo[];
   syncLogs: LogEntry[];
+  supportCapture?: SupportCapture;
+  supportLogs?: SupportRecord[];
   syncMeta: SyncMeta;
   remoteConfig?: RemoteConfigState;
 }
@@ -115,6 +118,8 @@ export interface SessionStorageSchema {
 
 /** Payload sent from Isolated content script to MAIN world via CustomEvent. */
 export interface BridgePayload {
+  /** Diagnostic correlation only; never used for cache admission or rendering. */
+  diagnosticDispatch?: number;
   videos: CachedVideo[];
   settings: AppSettings;
   /** Stable profile whose settings are included, independently of the cache owner. */
