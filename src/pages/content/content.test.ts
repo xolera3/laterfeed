@@ -53,7 +53,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 async function report(session: SessionInfo): Promise<void> {
-  await boundary.events.get('YTWL_SESSION_READY')?.(session);
+  await boundary.events.get('YTWL_SESSION_READY')?.({ ...session, routingReady: true });
 }
 
 function latestBridge(): BridgePayload {
@@ -80,6 +80,22 @@ describe('profile-bound isolated content bridge', () => {
     expect(latestBridge().videos).toEqual([]);
     expect(boundary.messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'OPPORTUNISTIC_SYNC' }));
     expect(boundary.emit).not.toHaveBeenCalledWith('YTWL_TOAST_COMMAND', expect.anything());
+  });
+
+  it('offers an identified cache while routing is unresolved without committing or synchronizing the account', async () => {
+    boundary.messages.mockClear();
+    await boundary.events.get('YTWL_SESSION_READY')?.({
+      sessionIndex: 0, dataSyncId: 'profile-a||', routingReady: false,
+    });
+    expect(latestBridge().videos.map(video => video.id)).toEqual(['saved-a']);
+    expect(boundary.messages).not.toHaveBeenCalled();
+    const reply = vi.fn();
+    tabMessage({ type: 'GET_ACCOUNT_SESSION' }, {}, reply);
+    expect(reply).toHaveBeenCalledWith(null);
+    await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+    expect(boundary.messages).toHaveBeenCalledWith({
+      type: 'REPORT_SESSION', storageSchemaVersion: 1, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+    });
   });
 
   it('marks a newly selected playlist pending instead of reporting it as a synced empty playlist', async () => {

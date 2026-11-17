@@ -22,6 +22,11 @@ export function handleSessionReport(
 }
 
 async function transitionSession(newSession: SessionInfo): Promise<SessionReportResult> {
+  // An unresolved page sample cannot select a different account or discard its cache.
+  if (!isSessionAnonymous(newSession)
+    && (typeof newSession.sessionIndex !== 'number' || !newSession.dataSyncId)) {
+    return { status: 'unchanged' };
+  }
   const currentSession = await loadSessionInfo();
 
   if (isSameSession(currentSession, newSession)) {

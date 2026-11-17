@@ -1,7 +1,7 @@
 import { extractFeedItems, extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import * as v from 'valibot';
 import { YtActionSchema } from '../../shared/schemas';
-import { extractSessionInfoFromYtcfg } from './dispatchSessionInfo';
+import { getCurrentSessionInfo } from './dispatchSessionInfo';
 
 
 import {
@@ -17,7 +17,7 @@ import {
 import { filterAds } from '../../adapters/youtube/adFilter';
 import { getColumnCount } from '../../utils/grid';
 import { isActivePage } from '../../shared/pageRouter';
-import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode, YtWindow } from '../../shared/types';
+import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode } from '../../shared/types';
 import { reportFeedIssue, traceFeed } from './feedLogging';
 import { logger } from '../../shared/logger';
 
@@ -440,7 +440,7 @@ function isFullFeedMode(mode: DisplayMode): boolean {
 export function isCacheOwnerValid(context: ModifyContext): boolean {
   const bridge = context.bridgeData;
   if (!bridge || typeof window === 'undefined') return false;
-  const currentSession = extractSessionInfoFromYtcfg((window as unknown as YtWindow).ytcfg);
+  const currentSession = getCurrentSessionInfo();
   // A matching authuser index alone cannot establish a persistent profile owner.
   if (!currentSession?.dataSyncId || currentSession.sessionIndex == null
     || bridge.settingsAccountId !== currentSession.dataSyncId

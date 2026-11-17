@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { dispatchSessionInfo, extractSessionInfoFromYtcfg, initSessionTracking } from './dispatchSessionInfo';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { dispatchSessionInfo, extractSessionInfoFromInitialData, extractSessionInfoFromYtcfg, initSessionTracking } from './dispatchSessionInfo';
 import type { YtWindow } from '../../shared/types';
 
 describe('extractSessionInfoFromYtcfg', () => {
@@ -14,32 +14,33 @@ describe('extractSessionInfoFromYtcfg', () => {
       get: (key: string) => data[key],
     });
 
-    expect(extractSessionInfoFromYtcfg(mockYtcfg({ SESSION_INDEX: '0', DELEGATED_SESSION_ID: 'brand1' }))).toEqual({
+    expect(extractSessionInfoFromYtcfg(mockYtcfg({ SESSION_INDEX: '0', DATASYNC_ID: 'brand1||user', DELEGATED_SESSION_ID: 'brand1' }))).toEqual({
       sessionIndex: 0,
+      dataSyncId: 'brand1||user',
       delegatedSessionId: 'brand1',
     });
   });
 
-  it('normalizes empty strings to null sessionIndex and undefined delegatedId', () => {
+  it('does not interpret an empty account index as logout', () => {
     const mockYtcfg = (data: Record<string, unknown>) => ({
       get: (key: string) => data[key],
     });
 
-    expect(extractSessionInfoFromYtcfg(mockYtcfg({ SESSION_INDEX: '', DELEGATED_SESSION_ID: '' }))).toEqual({
-      sessionIndex: null,
-      delegatedSessionId: undefined,
-    });
+    expect(extractSessionInfoFromYtcfg(mockYtcfg({ SESSION_INDEX: '', DELEGATED_SESSION_ID: '' }))).toBeNull();
   });
 
-  it('handles missing keys as anonymous session', () => {
+  it('does not interpret missing configuration as logout', () => {
     const mockYtcfg = (data: Record<string, unknown>) => ({
       get: (key: string) => data[key],
     });
 
-    expect(extractSessionInfoFromYtcfg(mockYtcfg({}))).toEqual({
-      sessionIndex: null,
-      delegatedSessionId: undefined,
-    });
+    expect(extractSessionInfoFromYtcfg(mockYtcfg({}))).toBeNull();
+  });
+
+  it('recognizes explicit signed-out configuration without trusting stale identity fields', () => {
+    expect(extractSessionInfoFromYtcfg({ get: key => ({
+      LOGGED_IN: false, SESSION_INDEX: '0', DATASYNC_ID: 'old-account||',
+    })[key] })).toEqual({ sessionIndex: null });
   });
 });
 
@@ -54,11 +55,12 @@ describe('stable account identity extraction', () => {
   });
 
   it('does not coerce object identities or names into account keys', () => {
-    const session = extractSessionInfoFromYtcfg(config({
+    expect(extractSessionInfoFromYtcfg(config({
       SESSION_INDEX: '0', DATASYNC_ID: {}, USER_ACCOUNT_NAME: {},
-    }));
-    expect(session?.dataSyncId).toBeUndefined();
-    expect(session?.accountName).toBeUndefined();
+    }))).toBeNull();
+    expect(extractSessionInfoFromYtcfg(config({
+      SESSION_INDEX: '0', DATASYNC_ID: 'profile||', USER_ACCOUNT_NAME: {},
+    }))?.accountName).toBeUndefined();
   });
 
   it.each(['invalid', -1, 1.5, Infinity, {}])('rejects malformed account index %s', value => {
@@ -71,6 +73,92 @@ describe('stable account identity extraction', () => {
 
   it('does not expose an anonymous config namespace as a signed-in profile', () => {
     expect(extractSessionInfoFromYtcfg(config({ DATASYNC_ID: 'anonymous||' }))?.dataSyncId).toBeUndefined();
+  });
+});
+
+function initialData(dataSyncId = 'profile||', sessionIndex = 0) {
+  return { responseContext: {
+    mainAppWebResponseContext: { loggedOut: false, datasyncId: dataSyncId },
+    webResponseContextExtensionData: { ytConfigData: { sessionIndex } },
+  } };
+}
+
+describe('initial payload identity', () => {
+  it('extracts profile and routing index from the captured responseContext paths', () => {
+    expect(extractSessionInfoFromInitialData(initialData('delegated||user', 2)))
+      .toEqual({ sessionIndex: 2, dataSyncId: 'delegated||user' });
+  });
+
+  it('recognizes an explicit signed-out response without requiring an account index', () => {
+    expect(extractSessionInfoFromInitialData({ responseContext: {
+      mainAppWebResponseContext: { loggedOut: true },
+    } })).toEqual({ sessionIndex: null });
+  });
+
+  it.each([
+    undefined, {},
+    { responseContext: { mainAppWebResponseContext: { loggedOut: false, datasyncId: 'profile||' } } },
+    { responseContext: { mainAppWebResponseContext: { loggedOut: false },
+      webResponseContextExtensionData: { ytConfigData: { sessionIndex: 0 } } } },
+    initialData(''), initialData('profile||', -1), initialData('profile||', 0.5),
+    initialData('profile||', Number.MAX_SAFE_INTEGER + 1),
+  ])('leaves an incomplete or invalid response unresolved: %j', data => {
+    expect(extractSessionInfoFromInitialData(data)).toBeNull();
+  });
+});
+
+describe('document profile reporting', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('uses the payload immediately despite empty config and authorizes only its own cache', async () => {
+    vi.resetModules();
+    const tracking = await import('./dispatchSessionInfo');
+    const { isCacheOwnerValid } = await import('./feedModifier');
+    const { FeedSessionManager } = await import('./FeedSessionManager');
+    const { DEFAULT_SETTINGS } = await import('../../shared/types');
+    const win = window as unknown as YtWindow;
+    const previous = win.ytcfg;
+    const events = vi.spyOn(document, 'dispatchEvent');
+    const reports = () => [...new Set(events.mock.calls.map(([event]) => event)
+      .filter(event => event.type === 'YTWL_SESSION_READY'))];
+    try {
+      win.ytcfg = { get: () => undefined };
+      tracking.dispatchSessionInfo();
+      expect(reports()).toHaveLength(0);
+      tracking.dispatchSessionInfo(initialData());
+      expect(reports()).toHaveLength(1);
+      expect(tracking.getCurrentSessionInfo()).toEqual({ sessionIndex: 0, dataSyncId: 'profile||', routingReady: false });
+      const context = {
+        currentPage: 'home' as const,
+        feedSession: new FeedSessionManager(),
+        bridgeData: { videos: [], settings: DEFAULT_SETTINGS, settingsAccountId: 'profile||',
+          cacheOwnerDataSyncId: 'profile||', cacheOwnerSessionIndex: 0,
+          cacheStatus: 'ready' as const, cacheOwnerDelegatedSessionId: undefined },
+      };
+      expect(isCacheOwnerValid(context)).toBe(true);
+      context.bridgeData.cacheOwnerDataSyncId = 'other||';
+      expect(isCacheOwnerValid(context)).toBe(false);
+      tracking.dispatchSessionInfo();
+      expect(reports()).toHaveLength(1);
+    } finally { win.ytcfg = previous; }
+  });
+
+  it('takes identity from each new payload and supplements only a matching config', async () => {
+    vi.resetModules();
+    const tracking = await import('./dispatchSessionInfo');
+    const win = window as unknown as YtWindow;
+    const previous = win.ytcfg;
+    try {
+      win.ytcfg = { get: key => ({ SESSION_INDEX: '2', DATASYNC_ID: 'delegated||user',
+        DELEGATED_SESSION_ID: 'delegated', USER_ACCOUNT_NAME: 'Work' })[key] };
+      tracking.dispatchSessionInfo(initialData('delegated||user', 2));
+      expect(tracking.getCurrentSessionInfo()).toEqual({ sessionIndex: 2, dataSyncId: 'delegated||user',
+        delegatedSessionId: 'delegated', accountName: 'Work', routingReady: true });
+      tracking.dispatchSessionInfo(initialData('other||', 1));
+      expect(tracking.getCurrentSessionInfo()).toEqual({ sessionIndex: 1, dataSyncId: 'other||', routingReady: false });
+      tracking.dispatchSessionInfo({ responseContext: { mainAppWebResponseContext: { loggedOut: true } } });
+      expect(tracking.getCurrentSessionInfo()).toEqual({ sessionIndex: null, routingReady: true });
+    } finally { win.ytcfg = previous; }
   });
 });
 

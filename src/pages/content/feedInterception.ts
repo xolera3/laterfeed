@@ -17,7 +17,7 @@ const RemovalCommand = v.object({
 
 interface InterceptionOptions {
   context: () => ModifyContext;
-  pageReceived: () => void;
+  pageReceived: (response: unknown) => void;
   updated: () => void;
   chipChanged: (topic: boolean) => void;
   videoRemoved: (videoId: string) => void;
@@ -40,7 +40,7 @@ export function installFeedInterception(options: InterceptionOptions): () => voi
       if (!(event instanceof CustomEvent)) return;
       const parsed = v.safeParse(PageEnvelope, event.detail);
       if (!parsed.success) return;
-      options.pageReceived();
+      options.pageReceived(parsed.output.pageData.response);
       awaitingPage = false;
       supportedPublication = false;
       const context = options.context();

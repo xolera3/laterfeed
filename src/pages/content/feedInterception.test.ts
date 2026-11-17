@@ -259,6 +259,7 @@ describe('named Kevlar capture interception', () => {
     context.bridgeData = bridge;
     expect(ids(contents)).toEqual(['native']);
     expect(callbacks.pageReceived).toHaveBeenCalledOnce();
+    expect(callbacks.pageReceived).toHaveBeenCalledWith(response);
     expect(onNewFeed).toHaveBeenCalledOnce();
     expect(context.feedSession.targetId).toBeUndefined();
     bridge.settings.displayMode = 'mixed';

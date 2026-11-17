@@ -163,10 +163,13 @@ describe('sessionCoordinator', () => {
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
-  it('leaves an unidentified signed-in session unsynchronized', async () => {
+  it.each([{}, { sessionIndex: 1 }, { sessionIndex: 0 }])('ignores unresolved reports without changing session/cache or sync: %j', async session => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
-    await handleSessionReport({ sessionIndex: 1 });
-    expect(alarms.clearAllAlarms).toHaveBeenCalled();
+    expect(await handleSessionReport(session)).toEqual({ status: 'unchanged' });
+    expect(storage.resetAccountSession).not.toHaveBeenCalled();
+    expect(syncRunner.cancelActiveSync).not.toHaveBeenCalled();
+    expect(innertubeCache.clearInnertubeContextCache).not.toHaveBeenCalled();
+    expect(alarms.clearAllAlarms).not.toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 

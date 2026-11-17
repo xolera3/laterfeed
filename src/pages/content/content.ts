@@ -1,6 +1,7 @@
 import { loadAccountSnapshot } from '../../shared/storage';
 import * as v from 'valibot';
-import { DataSyncIdSchema, SessionInfoSchema } from '../../shared/schemas';
+import { DataSyncIdSchema } from '../../shared/schemas';
+import { PageSessionInfoSchema, type PageSessionInfo } from '../../shared/pageSession';
 import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
@@ -87,7 +88,7 @@ let lastKnownCacheStatus: CacheStatus | 'unknown' = 'unknown';
 let currentDispatchId = 0;
 let pendingBridgePayload: { data: BridgePayload; dispatch: number } | null = null;
 let mainWorldReady = false;
-let pageSession: SessionInfo | null = null;
+let pageSession: PageSessionInfo | null = null;
 let pageSettingsEnabled = false;
 
 document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
@@ -165,8 +166,15 @@ async function dispatchBridgeData(): Promise<void> {
 // Session info — passive sensor reporting to background coordinator
 // ---------------------------------------------------------------------------
 
+function getRoutedPageSession(): SessionInfo | null {
+  if (!pageSession) return null;
+  const { routingReady, ...session } = pageSession;
+  return routingReady ? session : null;
+}
+
 async function reportPageSession(): Promise<void> {
-  const session = pageSession;
+  const observed = pageSession;
+  const session = getRoutedPageSession();
   if (!session || document.visibilityState !== 'visible') return;
   const response = (await chrome.runtime.sendMessage(withStorageVersion({
     type: 'REPORT_SESSION',
@@ -175,7 +183,7 @@ async function reportPageSession(): Promise<void> {
     logger.warn('Failed to report session to background:', err);
     return null;
   })) as SessionReportResult | null;
-  if (pageSession !== session) return;
+  if (pageSession !== observed) return;
   await dispatchBridgeData();
   checkOpportunisticSync();
   if (response?.status === 'transitioned' && pageSettingsEnabled) {
@@ -186,7 +194,7 @@ async function reportPageSession(): Promise<void> {
 function listenForSessionInfo(): void {
   on(SESSION_INFO_EVENT, async (rawData) => {
     if (typeof chrome !== 'undefined' && chrome.extension?.inIncognitoContext) return;
-    const result = v.safeParse(SessionInfoSchema, rawData);
+    const result = v.safeParse(PageSessionInfoSchema, rawData);
     if (!result.success) {
       logger.warn('Received invalid session info from page:', result.issues);
       return;
@@ -245,7 +253,7 @@ function listenForVideoRemovals(): void {
 // Opportunistic Sync: Signals the background script when the user actually looks at the tab.
 // This compensates for missed background periodic syncs (e.g. if the tab was suspended).
 function checkOpportunisticSync(): void {
-  if (document.visibilityState === 'visible' && pageSettingsEnabled && pageSession?.dataSyncId) {
+  if (document.visibilityState === 'visible' && pageSettingsEnabled && pageSession?.routingReady && pageSession.dataSyncId) {
     chrome.runtime.sendMessage(withStorageVersion({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: pageSession.dataSyncId })).catch((err) => {
       logger.debug('Opportunistic sync message failed (likely background suspended or disconnected)', err);
     });
@@ -265,7 +273,7 @@ function initStorageBridgeSync(): void {
 function listenForTabMessages(): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'GET_ACCOUNT_SESSION') {
-      sendResponse(pageSession);
+      sendResponse(getRoutedPageSession());
       return false;
     }
 

@@ -185,6 +185,7 @@ function setupInitialDataInterception(): void {
 
       if (existingValue !== undefined) {
         rawInitialData = existingValue;
+        dispatchSessionInfo(existingValue);
       }
     }
 
@@ -193,7 +194,7 @@ function setupInitialDataInterception(): void {
         return getOrPatchInitialData();
       },
       set(newValue: unknown) {
-        dispatchSessionInfo();
+        dispatchSessionInfo(newValue);
         rawInitialData = newValue;
         initialDataConsumed = false;
         patchedInitialData = null;
@@ -215,7 +216,10 @@ setupInitialDataInterception();
 
 installFeedInterception({
   context: getModifyContext,
-  pageReceived: () => { initialDataConsumed = true; },
+  pageReceived: response => {
+    initialDataConsumed = true;
+    dispatchSessionInfo(response);
+  },
   updated: () => customRow.refresh(),
   chipChanged: topic => customRow.nativeChipChanged(topic),
   videoRemoved: videoId => {
