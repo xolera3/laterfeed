@@ -33,7 +33,7 @@ The earlier Firefox browser observation used a manually configured target; it do
 | Operation | Purpose |
 | --- | --- |
 | Anonymous `GET /v1/checkouts/offer` | Current one-time price and trial duration; no price reservation or personal eligibility. |
-| `/v1/auth/attempts`, `/exchange`, `/session` | Existing Google/browser identity contract; see [account integration](extension-identity.md). |
+| `/v1/auth/attempts`, `/exchange`, `/session`, `/session/renew` | Existing Google/browser identity contract; see [account integration](extension-identity.md). |
 | Authenticated `POST /v1/trial`, JSON `{}` | Start/recover one trial or obtain existing paid/manual access. |
 | Authenticated `GET /v1/access` | Read access without starting trial. |
 | Authenticated `POST /v1/checkouts`, JSON `{idempotencyKey, returnOrigin}` | Accept a purchase attempt. Replay the same key after an uncertain response. |
@@ -83,7 +83,7 @@ The worker account service owns the cached access decision: both UI snapshots an
 
 The signed subject must match the stored session, and signed decision/version/basis must match the API snapshot. An active receipt requires an expiry; a revoked tombstone has no expiry and no Plus basis. Stored receipts are cryptographically checked again when used. Expired signatures remain verifiable for version comparison but never grant access. Higher `(epoch, revision)` wins; equal-version refreshes cannot change the decision or extend trial. A signed tombstone is retained and cannot be replaced by unsigned Free or an older active reply.
 
-A valid receipt remains usable through a technical service outage until its signed expiry, including when the stored session needs renewed authentication. No technical error creates access or extends that expiry. The independent `laterfeed-plus-expiry` alarm performs a bounded online recheck; worker startup restores the check/deadline. Sync disable/logout clears only sync alarms. The open UI also respects the trial deadline locally.
+A valid receipt remains usable through a technical service outage until its signed expiry, including when the stored session needs renewed authentication. No technical error creates access or extends that expiry. The independent `laterfeed-plus-expiry` alarm performs a bounded online recheck. `laterfeed-session-renewal` schedules the same Plus check before session expiry, even without an active receipt: 14 days before expiry for normal lifetimes, around halfway through the remaining time for short test lifetimes (with at least 30 seconds of alarm lead time). This deadline does not change the receipt deadline. Worker startup checks saved sessions and restores deadlines; pending trial activation still waits for a panel visit. A failed renewal within the renewal window does not re-arm itself: a later Plus check can retry once. Both alarms are best-effort, not a guarantee that a sleeping or closed browser will renew on time. Sync disable/logout clears only sync alarms. The open UI also respects the trial deadline locally.
 
 Checkout operations reconcile access loss locally before publishing a successful result, using the same reconciliation as the failure path. This applies expiry even if the one-shot alarm was rejected as busy while checkout was pending, independently of whether a panel remains open. Reconciliation reloads the current session and verifies its current receipt: newly purchased access is preserved, and an old operation cannot downgrade a replacement credential. It adds no network request, polling or persisted recovery state.
 

@@ -13,6 +13,7 @@ export interface IdentityStore {
   load(): Promise<IdentitySession | null>;
   save(session: IdentitySession): Promise<void>;
   updateAccountIfCurrent(accessToken: string, account: IdentitySession['account']): Promise<void>;
+  extendExpiryIfCurrent(accessToken: string, expiresAt: string): Promise<void>;
   removeIfCurrent(accessToken: string): Promise<void>;
   updatePlusIfCurrent(accessToken: string, plus: PlusSession): Promise<boolean>;
 }
@@ -34,17 +35,18 @@ export function createIdentityStore(origin: string): IdentityStore {
     // A different configured API must never receive this server's bearer.
     return result.output.origin === origin ? result.output.session : null;
   }
+  const persist = (session: IdentitySession) => writeLocalStorage({
+    [IDENTITY_STORAGE_KEY]: { version: 1, origin, session },
+  });
   return {
     load,
-    save: session => write(() => writeLocalStorage({
-      [IDENTITY_STORAGE_KEY]: { version: 1, origin, session },
-    })),
+    save: session => write(() => persist(session)),
     updatePlusIfCurrent: async (accessToken, plus) => {
       let updated = false;
       await write(async () => {
         const current = await load();
         if (current?.accessToken !== accessToken) return;
-        await writeLocalStorage({ [IDENTITY_STORAGE_KEY]: { version: 1, origin, session: { ...current, plus } } });
+        await persist({ ...current, plus });
         updated = true;
       });
       return updated;
@@ -52,9 +54,13 @@ export function createIdentityStore(origin: string): IdentityStore {
     updateAccountIfCurrent: (accessToken, account) => write(async () => {
       const current = await load();
       if (current?.accessToken === accessToken && current.account.email !== account.email) {
-        await writeLocalStorage({
-          [IDENTITY_STORAGE_KEY]: { version: 1, origin, session: { ...current, account } },
-        });
+        await persist({ ...current, account });
+      }
+    }),
+    extendExpiryIfCurrent: (accessToken, expiresAt) => write(async () => {
+      const current = await load();
+      if (current?.accessToken === accessToken && Date.parse(expiresAt) > Date.parse(current.expiresAt)) {
+        await persist({ ...current, expiresAt });
       }
     }),
     removeIfCurrent: accessToken => write(async () => {

@@ -14,13 +14,14 @@ const api = {
   createAuthAttempt: vi.fn<LaterFeedApi['createAuthAttempt']>(),
   exchangeCode: vi.fn<LaterFeedApi['exchangeCode']>(),
   getSession: vi.fn<LaterFeedApi['getSession']>(),
+  renewSession: vi.fn<LaterFeedApi['renewSession']>(),
   revokeSession: vi.fn<LaterFeedApi['revokeSession']>(),
 };
 const launch = vi.fn<(details: chrome.identity.WebAuthFlowDetails) => Promise<string | undefined>>();
 const notify = vi.fn(async () => { });
 const browser = { getRedirectURL: () => returnUri, launchWebAuthFlow: launch };
 let service: LaterFeedIdentity;
-const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId, expiresAt: '2026-11-05T12:00:00Z', account: { email: 'alex@example.com' } });
+const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId, expiresAt: '2027-01-01T12:00:00Z', account: { email: 'alex@example.com' } });
 const attempt = () => ({ authorizationUrl: `${origin}/v1/auth/google?attempt=one`, expiresAt: '2026-11-04T12:10:00Z' });
 const clientState = () => api.createAuthAttempt.mock.calls.at(-1)?.[0].clientState ?? '';
 beforeEach(() => {
@@ -33,6 +34,9 @@ beforeEach(() => {
     save: async (value) => { saved = structuredClone(value); },
     updateAccountIfCurrent: async (token, account) => {
       if (saved?.accessToken === token) saved = { ...saved, account };
+    },
+    extendExpiryIfCurrent: async (token, expiresAt) => {
+      if (saved?.accessToken === token && Date.parse(expiresAt) > Date.parse(saved.expiresAt)) saved = { ...saved, expiresAt };
     },
     removeIfCurrent: async token => { if (saved?.accessToken === token) saved = null; },
     updatePlusIfCurrent: async (token, plus) => {
@@ -199,13 +203,60 @@ describe('LaterFeed identity workflow', () => {
 
   it.each(['expired', 'revoked'] as const)('treats an %s session as signed out without starting login', async (mode) => {
     saved = session();
-    if (mode === 'expired')
-      vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));
-    else
-      api.getSession.mockResolvedValueOnce({ ok: false, error: { kind: 'unauthorized', status: 401 } });
+    if (mode === 'expired') vi.setSystemTime(new Date('2027-01-02T12:00:00Z'));
+    const request = mode === 'expired' ? api.renewSession : api.getSession;
+    request.mockResolvedValueOnce({ ok: false, error: { kind: 'unauthorized', status: 401 } });
     expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: null } });
-    expect(saved).toEqual(mode === 'revoked' ? null : session());
+    expect(saved).toBeNull();
+    expect(request).toHaveBeenCalledExactlyOnceWith(session().accessToken);
     expect(launch).not.toHaveBeenCalled();
+  });
+
+  it('renews once at 14 days remaining, then keeps reading account status without renewing a fresh session', async () => {
+    saved = session();
+    const due = Date.parse(saved.expiresAt) - 14 * 24 * 60 * 60_000;
+    const expiresAt = '2027-03-25T12:00:00Z';
+    vi.setSystemTime(due - 1);
+    await service.handle('LATERFEED_AUTH_STATE');
+    expect(api.renewSession).not.toHaveBeenCalled();
+    vi.setSystemTime(due);
+    await service.handle('LATERFEED_AUTH_STATE', 'verify-only');
+    expect(api.renewSession).not.toHaveBeenCalled();
+    api.renewSession.mockResolvedValueOnce({ ok: true, value: { expiresAt } });
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: { expiresAt } } });
+    expect(saved).toEqual({ ...session(), expiresAt });
+    await service.handle('LATERFEED_AUTH_STATE');
+    expect(api.renewSession).toHaveBeenCalledExactlyOnceWith(session().accessToken);
+    expect(api.getSession).toHaveBeenCalledTimes(4);
+  });
+
+  it('retains the bearer after a lost renewal reply and recovers after the local deadline', async () => {
+    saved = session();
+    const originalExpiry = Date.parse(saved.expiresAt);
+    vi.setSystemTime(originalExpiry - 60_000);
+    api.renewSession.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(saved).toEqual(session());
+    expect(api.renewSession).toHaveBeenCalledOnce();
+    vi.setSystemTime(originalExpiry + 60_000);
+    const expiresAt = '2027-03-25T12:00:00Z';
+    api.renewSession.mockResolvedValueOnce({ ok: true, value: { expiresAt } });
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: { expiresAt } } });
+    expect(api.renewSession.mock.calls).toEqual([[session().accessToken], [session().accessToken]]);
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it('does not resurrect a signed-out session after a delayed renewal', async () => {
+    saved = session();
+    vi.setSystemTime(Date.parse(saved.expiresAt));
+    let finish: ((result: ApiResult<{ expiresAt: string }>) => void) | undefined;
+    api.renewSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const check = service.handle('LATERFEED_AUTH_STATE');
+    await vi.waitFor(() => expect(api.renewSession).toHaveBeenCalledOnce());
+    await service.handle('LATERFEED_SIGN_OUT');
+    finish?.({ ok: true, value: { expiresAt: '2027-03-25T12:00:00Z' } });
+    expect(await check).toMatchObject({ ok: true, state: { account: null } });
+    expect(saved).toBeNull();
   });
 
   it('verifies a saved session in a new service and preserves it through an outage', async () => {
@@ -265,12 +316,15 @@ describe('LaterFeed identity workflow', () => {
     expect((await service.handle('LATERFEED_SIGN_OUT')).ok).toBe(true);
   });
 
-  it('removes an expired record on explicit logout without contacting the API', async () => {
+  it('revokes a locally expired bearer and preserves it if the outcome is uncertain', async () => {
     saved = session();
-    vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));
-    await service.handle('LATERFEED_SIGN_OUT');
+    vi.setSystemTime(new Date('2027-01-02T12:00:00Z'));
+    api.revokeSession.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(saved).toEqual(session());
+    expect(api.revokeSession).toHaveBeenCalledExactlyOnceWith(session().accessToken);
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
     expect(saved).toBeNull();
-    expect(api.revokeSession).not.toHaveBeenCalled();
   });
 
   it('leaves authentication unavailable without configuration', async () => {

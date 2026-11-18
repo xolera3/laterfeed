@@ -3,6 +3,7 @@ import { LaterFeedSessionSchema } from './laterfeedAuth';
 import { AccessSnapshotSchema } from './laterfeedPlus';
 
 const AuthAttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
+const SessionRenewalSchema = v.pick(LaterFeedSessionSchema, ['expiresAt']);
 const SessionStatusSchema = v.object({
   subjectId: LaterFeedSessionSchema.entries.subjectId,
   account: LaterFeedSessionSchema.entries.account,
@@ -78,6 +79,9 @@ export class LaterFeedApi {
     return this.json('auth/exchange', LaterFeedSessionSchema, { method: 'POST', body: JSON.stringify(input) });
   }
   getSession(token: string) { return this.json('auth/session', SessionStatusSchema, {}, { token }); }
+  renewSession(token: string) {
+    return this.json('auth/session/renew', SessionRenewalSchema, { method: 'POST' }, { token });
+  }
   async revokeSession(token: string): Promise<ApiResult<void>> {
     const result = await this.send('auth/session', { method: 'DELETE' }, { token });
     if (!result.ok) return result;

@@ -30,6 +30,22 @@ describe('LaterFeed session in local storage', () => {
     expect(await store.updatePlusIfCurrent(session.accessToken, plus)).toBe(false);
     expect((await store.load())?.plus).toBeUndefined();
   });
+  it('extends only the checked session without rolling back newer Plus or expiry data', async () => {
+    const store = createIdentityStore(origin);
+    await store.save(session);
+    const plus = { activationPending: false, snapshot: null, checkout: { key: 'latest-checkout', attemptId: null } };
+    const expiresAt = '2026-11-20T12:00:00Z';
+    await Promise.all([store.updatePlusIfCurrent(session.accessToken, plus), store.extendExpiryIfCurrent(session.accessToken, expiresAt)]);
+    await store.extendExpiryIfCurrent(session.accessToken, '2026-11-19T13:00:00+01:00');
+    expect(await store.load()).toEqual({ ...session, expiresAt, plus });
+    await store.save({ ...session, accessToken: 'replacement' });
+    await store.extendExpiryIfCurrent(session.accessToken, expiresAt);
+    await createIdentityStore('https://other.example.test').extendExpiryIfCurrent('replacement', expiresAt);
+    expect(await store.load()).toEqual({ ...session, accessToken: 'replacement' });
+    await store.removeIfCurrent('replacement');
+    await store.extendExpiryIfCurrent('replacement', expiresAt);
+    expect(await store.load()).toBeNull();
+  });
   it('persists display changes and null without changing the bearer or unrelated data', async () => {
     const store = createIdentityStore(origin);
     await store.save(session);

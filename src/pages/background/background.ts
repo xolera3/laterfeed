@@ -31,7 +31,7 @@ import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
 import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
-import { handleLaterFeedAccount, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM } from './plusAccount';
+import { handleLaterFeedAccount, handleSessionRenewalAlarm, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { appendSupportLog, controlSupportRecording } from './supportRecorder';
 
@@ -113,9 +113,11 @@ async function handleInstalled(details: chrome.runtime.InstalledDetails): Promis
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   ensureStorageAccess().then(() => {
-  if (alarm.name === PLUS_EXPIRY_ALARM) {
-    void handleLaterFeedAccount('LATERFEED_PLUS_REFRESH').catch(() => logger.error('LaterFeed expiry check failed'));
-    return;
+  if (alarm.name === PLUS_EXPIRY_ALARM || alarm.name === SESSION_RENEWAL_ALARM) {
+    const check = alarm.name === SESSION_RENEWAL_ALARM
+      ? handleSessionRenewalAlarm()
+      : handleLaterFeedAccount('LATERFEED_PLUS_REFRESH');
+    return check.catch(() => logger.error('LaterFeed scheduled check failed'));
   }
   if (alarm.name === QUICK_ALARM_NAME) {
     runSingleSync('quick', 'alarm-quick').catch((err) => {

@@ -31,6 +31,12 @@ async function start() {
       const current = await store.load();
       if (current?.accessToken === token) await store.save({ ...current, account });
     },
+    extendExpiryIfCurrent: async (token, expiresAt) => {
+      const current = await store.load();
+      if (current?.accessToken === token && Date.parse(expiresAt) > Date.parse(current.expiresAt)) {
+        await store.save({ ...current, expiresAt });
+      }
+    },
     removeIfCurrent: async token => {
       if ((await store.load())?.accessToken === token) localStorage.removeItem(key);
     },
@@ -59,6 +65,9 @@ async function start() {
     getSession: async () => scenario === 'unavailable' || scenario === 'session-unavailable'
       ? { ok: false, error: { kind: 'server', status: 503 } }
       : { ok: true, value: { subjectId: session.subjectId, account: session.account } },
+    renewSession: async () => scenario === 'unavailable' || scenario === 'session-unavailable'
+      ? { ok: false, error: { kind: 'server', status: 503 } }
+      : { ok: true, value: { expiresAt: new Date(Date.now() + 60 * 60_000).toISOString() } },
     revokeSession: async () => scenario === 'unavailable'
       ? { ok: false, error: { kind: 'server', status: 503 } } : { ok: true, value: undefined },
   }, store, {

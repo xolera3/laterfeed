@@ -57,6 +57,22 @@ describe('LaterFeed HTTP and DTO boundary', () => {
     expect(request).toHaveBeenLastCalledWith(`${origin}/v1/auth/session`, expect.objectContaining({ method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }));
   });
 
+  it('renews with the current bearer and no body, normalizing only the returned expiry', async () => {
+    request.mockResolvedValueOnce(Response.json({ expiresAt: session.expiresAt, ignored: true }));
+    expect(await api.renewSession(token)).toEqual({ ok: true, value: { expiresAt: session.expiresAt } });
+    expect(request).toHaveBeenCalledExactlyOnceWith(`${origin}/v1/auth/session/renew`, expect.objectContaining({
+      method: 'POST', headers: { Authorization: `Bearer ${token}` }, credentials: 'omit', redirect: 'error',
+    }));
+    expect(request.mock.calls[0]?.[1]?.body).toBeUndefined();
+  });
+
+  it('rejects malformed renewal expiry and reports unauthorized without retrying', async () => {
+    request.mockResolvedValueOnce(Response.json({ expiresAt: 'invalid' })).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'invalid-response' } });
+    expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'unauthorized', status: 401 } });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves unauthorized revocation interpretation to the service and rejects unexpected success statuses', async () => {
     request.mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(Response.json({}));
     expect(await api.revokeSession(token)).toEqual({ ok: false, error: { kind: 'unauthorized', status: 401 } });

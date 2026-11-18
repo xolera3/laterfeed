@@ -4,14 +4,17 @@ import { LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
 import type { LaterFeedAccountProgress, LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
 import { canReplaceReceipt, receiptHasAccess, receiptMatchesSnapshot, verifyPlusReceipt, type ReceiptClaims, type ReceiptKey } from '../../shared/plusAccess';
-import { LaterFeedIdentity } from './identity';
+import { LaterFeedIdentity, SESSION_RENEWAL_WINDOW_MS } from './identity';
 import { createIdentityStore, type IdentitySession, type IdentityStore } from './identityStore';
 import { LATERFEED_AUTH_CHANGED_KEY } from '../../shared/laterfeedAuth';
 import { logger } from '../../shared/logger';
 import { resetPlusSettings } from './plusSettings';
 
 export const PLUS_EXPIRY_ALARM = 'laterfeed-plus-expiry';
+export const SESSION_RENEWAL_ALARM = 'laterfeed-session-renewal';
+const MIN_RENEWAL_ALARM_DELAY_MS = 30_000;
 type Action = LaterFeedAccountAction;
+type OperationSource = 'interactive' | 'renewal-alarm';
 type AccountApi = Pick<LaterFeedApi, 'getAccess' | 'activateTrial' | 'createCheckout' | 'getCheckout'>;
 type PlusError = NonNullable<LaterFeedPlusState['error']>;
 class AccessError extends Error {
@@ -43,9 +46,10 @@ export class LaterFeedAccount {
       await chrome.tabs.create({ url: `${chrome.runtime.getURL('src/pages/options/index.html')}#plus` });
     },
     private readonly developmentAccess = false,
+    private readonly setRenewalAlarm?: (when: number | null) => Promise<void>,
   ) {}
 
-  async handle(action: Action, openFullView = false): Promise<LaterFeedAuthResult> {
+  async handle(action: Action, openFullView = false, source: OperationSource = 'interactive'): Promise<LaterFeedAuthResult> {
     // Local feature development never touches saved identity, checkout or downgrade lifecycle.
     if (this.developmentAccess) return { ok: true, state: await this.state() };
     if (action === 'LATERFEED_ACCOUNT_UPDATE') {
@@ -53,6 +57,13 @@ export class LaterFeedAccount {
       return this.lastResult ?? this.handle('LATERFEED_AUTH_STATE');
     }
     if (this.operation) {
+      if (source === 'renewal-alarm') {
+        // Other operations already maintain the deadline; a checkout status read only verifies identity.
+        const { action: running, result } = this.operation;
+        if (running !== 'LATERFEED_CHECKOUT_STATE') return result;
+        await result.then(() => {}, () => {});
+        return this.handle(action, openFullView, source);
+      }
       if (action === 'LATERFEED_SIGN_OUT' && (this.operation.action === 'LATERFEED_AUTH_STATE'
         || this.operation.action === 'LATERFEED_PLUS_REFRESH' || this.operation.action === 'LATERFEED_CHECKOUT_STATE')) {
         // The initiating caller owns read failures. A failed read must still allow explicit sign-out.
@@ -63,7 +74,10 @@ export class LaterFeedAccount {
       return this.runningState();
     }
     this.changedDuringOperation = false;
-    const operation = this.run(action, openFullView);
+    const operation = this.run(action, openFullView, source).then(async result => {
+      await this.planSessionRenewal(action, result);
+      return result;
+    });
     this.operation = { action, progress: 'checking-access', result: operation };
     let result: LaterFeedAuthResult | undefined;
     try { result = await operation; return result; }
@@ -80,6 +94,28 @@ export class LaterFeedAccount {
         }
       }
       catch { logger.warn('Could not notify options pages about LaterFeed access changes'); }
+    }
+  }
+
+  private async planSessionRenewal(action: Action, result: LaterFeedAuthResult): Promise<void> {
+    if (!this.setRenewalAlarm || !this.api || !this.key) return;
+    try {
+      const session = await this.store.load();
+      // Scheduled Plus checks must not resume a pending trial activation.
+      if (!session || session.plus?.activationPending) {
+        await this.setRenewalAlarm(null);
+        return;
+      }
+      if (action === 'LATERFEED_CHECKOUT_STATE') return;
+      const now = Date.now();
+      const remaining = Date.parse(session.expiresAt) - now;
+      // Keep any already scheduled alarm, but don't start an automatic retry loop after a failed renewal.
+      if (!result.ok && remaining <= SESSION_RENEWAL_WINDOW_MS) return;
+      // Short test lifetimes may be smaller than the entire renewal window. Leave time on both sides of the alarm.
+      const delay = Math.max(MIN_RENEWAL_ALARM_DELAY_MS, remaining - Math.min(SESSION_RENEWAL_WINDOW_MS, remaining / 2));
+      if (delay < remaining) await this.setRenewalAlarm(now + delay);
+    } catch {
+      logger.warn('Could not schedule LaterFeed session renewal');
     }
   }
 
@@ -146,11 +182,12 @@ export class LaterFeedAccount {
     return { ok: true, state: await this.state(error) };
   }
 
-  private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE'>, openFullView: boolean): Promise<LaterFeedAuthResult> {
+  private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE'>, openFullView: boolean, source: OperationSource): Promise<LaterFeedAuthResult> {
     const existing = await this.store.load();
+    if (source === 'renewal-alarm' && existing?.plus?.activationPending) return { ok: true, state: await this.state() };
     const purchasing = action === 'LATERFEED_CHECKOUT' || action === 'LATERFEED_CHECKOUT_RESTART';
     const authAction = purchasing
-      ? existing && Date.parse(existing.expiresAt) > Date.now() ? 'LATERFEED_AUTH_STATE' : 'LATERFEED_SIGN_IN'
+      ? existing ? 'LATERFEED_AUTH_STATE' : 'LATERFEED_SIGN_IN'
       : action === 'LATERFEED_PLUS_REFRESH' || action === 'LATERFEED_CHECKOUT_STATE' ? 'LATERFEED_AUTH_STATE' : action;
     await this.setProgress(authAction === 'LATERFEED_SIGN_IN' ? 'signing-in' : authAction === 'LATERFEED_SIGN_OUT' ? 'signing-out' : 'checking-access');
     if (openFullView && purchasing) {
@@ -160,7 +197,9 @@ export class LaterFeedAccount {
         return { ok: true, state: await this.state('checkout') };
       }
     }
-    const auth = await this.identity.handle(authAction);
+    const auth = action === 'LATERFEED_CHECKOUT_STATE'
+      ? await this.identity.handle(authAction, 'verify-only')
+      : await this.identity.handle(authAction);
     if (!auth.ok) {
       try {
         const session = await this.store.load();
@@ -360,7 +399,10 @@ function account(): LaterFeedAccount {
           await resetPlusSettings();
         }
       }
-    }, undefined, undefined, __LATERFEED_DEV_PLUS__);
+    }, undefined, undefined, __LATERFEED_DEV_PLUS__, async when => {
+      if (when === null) await chrome.alarms.clear(SESSION_RENEWAL_ALARM);
+      else await chrome.alarms.create(SESSION_RENEWAL_ALARM, { when });
+    });
   return service;
 }
 
@@ -368,9 +410,14 @@ export function handleLaterFeedAccount(action: Action, openFullView = false): Pr
   return account().handle(action, openFullView);
 }
 
+export async function handleSessionRenewalAlarm(): Promise<void> {
+  await account().handle('LATERFEED_PLUS_REFRESH', false, 'renewal-alarm');
+}
+
 export async function initializeLaterFeedAccess(): Promise<void> {
   if (__LATERFEED_DEV_PLUS__) {
     await chrome.alarms.clear(PLUS_EXPIRY_ALARM);
+    await chrome.alarms.clear(SESSION_RENEWAL_ALARM);
     return;
   }
   if (!__LATERFEED_API_ORIGIN__ || !__LATERFEED_RECEIPT_KEY__) return;

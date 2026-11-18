@@ -6,8 +6,9 @@ import { ReceiptKeySchema, verifyPlusReceipt, type ReceiptClaims } from '../../s
 import type { AccessSnapshot } from '../../shared/laterfeedPlus';
 import type { ApiError, ApiResult, CheckoutStatus, LaterFeedApi } from '../../shared/laterfeedApi';
 import type { IdentitySession, IdentityStore } from './identityStore';
-import { hasPlusAccess, handleLaterFeedAccount, initializeLaterFeedAccess, LaterFeedAccount, PLUS_EXPIRY_ALARM } from './plusAccount';
-import type { LaterFeedAccountProgress, LaterFeedAuthAction, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
+import { LaterFeedIdentity } from './identity';
+import { hasPlusAccess, handleLaterFeedAccount, initializeLaterFeedAccess, LaterFeedAccount, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
+import type { LaterFeedAccountProgress, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
 const key = v.parse(ReceiptKeySchema, vectors.publicJwk);
 const checkedAt = new Date(vectors.verifyAt * 1000).toISOString();
 const endsAt = new Date(vectors.expiresAt * 1000).toISOString();
@@ -20,9 +21,10 @@ const api = {
 const open = vi.fn(async (_url: string) => { });
 const changed = vi.fn(async () => { });
 const notify = vi.fn<(progress?: LaterFeedAccountProgress) => Promise<void>>(async () => { });
+const setRenewalAlarm = vi.fn(async (_when: number | null) => {});
 const openPage = vi.fn(async () => { });
 const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', account: { email: 'alex@example.com' } });
-const identity = { handle: vi.fn<(action: LaterFeedAuthAction) => Promise<LaterFeedAuthResult>>() };
+const identity = { handle: vi.fn<LaterFeedIdentity['handle']>() };
 const snapshot = (basis: 'trial' | 'paid' | 'manual' | 'revoked' = 'trial'): AccessSnapshot => ({
   subjectId: vectors.subjectId, entitlementId: vectors.entitlementId,
   version: { epoch: 1, revision: basis === 'revoked' ? 2 : 1 },
@@ -31,7 +33,9 @@ const snapshot = (basis: 'trial' | 'paid' | 'manual' | 'revoked' = 'trial'): Acc
   checkedAt, trial: { eligible: false, startedAt: checkedAt, endsAt, policyRevision: 'test' },
   receipt: basis === 'trial' ? vectors.receipt : basis === 'paid' ? vectors.paidReceipt : basis === 'manual' ? vectors.manualReceipt : vectors.revokedReceipt,
 });
-function account(): LaterFeedAccount { return new LaterFeedAccount(api, key, store, identity, open, changed, notify, openPage); }
+function account(auth: Pick<LaterFeedIdentity, 'handle'> = identity): LaterFeedAccount {
+  return new LaterFeedAccount(api, key, store, auth, open, changed, notify, openPage, false, setRenewalAlarm);
+}
 const attemptId = '253a0f76-ae95-4c19-b903-02b2463e5a11';
 const continuation = { key: 'saved-purchase-key-123456', attemptId };
 function checkoutStatus(paymentOutcome: CheckoutStatus['paymentOutcome'] = 'Unconfirmed', state: CheckoutStatus['state'] = 'Ready'): CheckoutStatus {
@@ -54,6 +58,9 @@ beforeEach(() => {
     load: async () => saved, save: async (value) => { saved = value; },
     updateAccountIfCurrent: async (token, value) => {
       if (saved?.accessToken === token) saved = { ...saved, account: value };
+    },
+    extendExpiryIfCurrent: async (token, expiresAt) => {
+      if (saved?.accessToken === token && Date.parse(expiresAt) > Date.parse(saved.expiresAt)) saved = { ...saved, expiresAt };
     },
     removeIfCurrent: async token => { if (saved?.accessToken === token) saved = null; },
     updatePlusIfCurrent: async (token, plus) => {
@@ -79,12 +86,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('LaterFeed account workflow', () => {
   it('wires the development build to IPC and authorization and clears an old expiry alarm on startup', async () => {
-    const clear = vi.fn(async () => true);
+    const clear = vi.fn(async (_name: string) => true);
     const get = vi.fn(async () => { throw new Error('Development access must not read identity storage'); });
     vi.stubGlobal('__LATERFEED_DEV_PLUS__', true);
     vi.stubGlobal('chrome', { alarms: { clear }, storage: { local: { get } } });
     await initializeLaterFeedAccess();
-    expect(clear).toHaveBeenCalledExactlyOnceWith(PLUS_EXPIRY_ALARM);
+    expect(clear.mock.calls).toEqual([[PLUS_EXPIRY_ALARM], [SESSION_RENEWAL_ALARM]]);
     expect(await hasPlusAccess()).toBe(true);
     expect(await handleLaterFeedAccount('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'development' } } });
     expect(get).not.toHaveBeenCalled();
@@ -186,6 +193,61 @@ describe('LaterFeed account workflow', () => {
     expect(changed).toHaveBeenCalledOnce();
     await service.handle('LATERFEED_SIGN_OUT');
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('schedules renewal before a short session expires even when the receipt lasts longer', async () => {
+    const now = Date.now();
+    saved = { ...savedPlus(), expiresAt: new Date(now + 60_000).toISOString() };
+    const service = account();
+    await service.handle('LATERFEED_PLUS_REFRESH');
+    expect(setRenewalAlarm).toHaveBeenCalledExactlyOnceWith(now + 30_000);
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ exp: vectors.expiresAt }), true);
+    await service.handle('LATERFEED_SIGN_OUT');
+    expect(setRenewalAlarm).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps a receipt on a renewal outage and the next Plus refresh recovers the same bearer', async () => {
+    const initial = { ...savedPlus(continuation), expiresAt: new Date(Date.now() - 1).toISOString() };
+    saved = initial;
+    const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60_000).toISOString();
+    const renewSession = vi.fn<LaterFeedApi['renewSession']>()
+      .mockResolvedValueOnce({ ok: false, error: { kind: 'network' } })
+      .mockResolvedValueOnce({ ok: true, value: { expiresAt } });
+    const browser = { getRedirectURL: vi.fn(), launchWebAuthFlow: vi.fn() };
+    const auth = new LaterFeedIdentity({
+      origin: 'https://api.example.test', renewSession,
+      getSession: async () => ({ ok: true, value: { subjectId: initial.subjectId, account: initial.account } }),
+      createAuthAttempt: vi.fn(), exchangeCode: vi.fn(), revokeSession: vi.fn(),
+    }, store, browser, notify);
+    const service = account(auth);
+    expect(await service.handle('LATERFEED_PLUS_REFRESH', false, 'renewal-alarm')).toMatchObject({
+      ok: false, error: 'unavailable', state: { plus: { access: 'trial', checkout: 'saved' } },
+    });
+    expect(saved).toEqual(initial);
+    expect(api.getAccess).not.toHaveBeenCalled();
+    expect(setRenewalAlarm).not.toHaveBeenCalled();
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({
+      ok: true, state: { account: { expiresAt }, plus: { access: 'trial', checkout: 'saved' } },
+    });
+    expect(renewSession.mock.calls).toEqual([[initial.accessToken], [initial.accessToken]]);
+    expect(api.getAccess).toHaveBeenCalledExactlyOnceWith(initial.accessToken);
+    expect(setRenewalAlarm).toHaveBeenCalledExactlyOnceWith(Date.parse(expiresAt) - 14 * 24 * 60 * 60_000);
+    expect(browser.launchWebAuthFlow).not.toHaveBeenCalled();
+  });
+
+  it('runs a session alarm after an in-flight checkout status read without renewing on each poll', async () => {
+    saved = savedPlus(continuation);
+    let finish: ((status: ApiResult<CheckoutStatus>) => void) | undefined;
+    api.getCheckout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const service = account();
+    const status = service.handle('LATERFEED_CHECKOUT_STATE');
+    await vi.waitFor(() => expect(api.getCheckout).toHaveBeenCalledOnce());
+    const renewal = service.handle('LATERFEED_PLUS_REFRESH', false, 'renewal-alarm');
+    expect(identity.handle).toHaveBeenCalledExactlyOnceWith('LATERFEED_AUTH_STATE', 'verify-only');
+    finish?.({ ok: true, value: checkoutStatus() });
+    await status;
+    await renewal;
+    expect(identity.handle.mock.calls).toEqual([['LATERFEED_AUTH_STATE', 'verify-only'], ['LATERFEED_AUTH_STATE']]);
   });
 
   it('downgrades and notifies when identity verification removes a saved session', async () => {

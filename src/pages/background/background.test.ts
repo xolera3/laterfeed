@@ -96,7 +96,13 @@ vi.mock('../../shared/supportStorage', () => ({ loadSupportCapture: vi.fn(async 
 vi.mock('./supportRecorder', () => ({
   appendSupportLog: vi.fn(async () => true), controlSupportRecording: vi.fn(async () => null),
 }));
-vi.mock('./plusAccount', () => ({ initializeLaterFeedAccess: vi.fn(async () => {}), PLUS_EXPIRY_ALARM: 'laterfeed-plus-expiry', handleLaterFeedAccount: vi.fn(async () => ({ ok: true, state: { configured: true, account: null, busy: false } })) }));
+vi.mock('./plusAccount', () => ({
+  initializeLaterFeedAccess: vi.fn(async () => {}),
+  PLUS_EXPIRY_ALARM: 'laterfeed-plus-expiry',
+  SESSION_RENEWAL_ALARM: 'laterfeed-session-renewal',
+  handleSessionRenewalAlarm: vi.fn(async () => {}),
+  handleLaterFeedAccount: vi.fn(async () => ({ ok: true, state: { configured: true, account: null, busy: false } })),
+}));
 
 vi.mock('../../shared/storageAccess', async importOriginal => ({
   ...await importOriginal<typeof import('../../shared/storageAccess')>(),
@@ -830,6 +836,12 @@ describe('background service worker', () => {
       expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
       release?.();
       await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick'));
+    });
+
+    it('dispatches a session renewal alarm without starting a playlist sync', async () => {
+      alarmListener({ name: identity.SESSION_RENEWAL_ALARM, scheduledTime: 123 });
+      await vi.waitFor(() => expect(identity.handleSessionRenewalAlarm).toHaveBeenCalledOnce());
+      expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
     });
 
     it('triggers quick sync on QUICK_ALARM_NAME', async () => {

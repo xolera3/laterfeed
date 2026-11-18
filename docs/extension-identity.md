@@ -10,7 +10,7 @@ For daily feature development without an API, Google sign-in or payments, add th
 LATERFEED_DEV_PLUS=true
 ```
 
-Run `yarn dev:chrome` or `yarn dev:firefox`, then reload the installed extension. The worker grants local `development` access to all Plus settings and shortcuts; the Plus page labels this mode explicitly. API origin/key configuration is ignored in this mode. No account, receipt or development grant is written to storage, and saved sessions, checkouts and settings are left intact by account operations. Startup removes any previous Plus expiry alarm. Ordinary settings changes still persist normally.
+Run `yarn dev:chrome` or `yarn dev:firefox`, then reload the installed extension. The worker grants local `development` access to all Plus settings and shortcuts; the Plus page labels this mode explicitly. API origin/key configuration is ignored in this mode. No account, receipt or development grant is written to storage, and saved sessions, checkouts and settings are left intact by account operations. Startup removes any previous Plus expiry and session renewal alarms. Ordinary settings changes still persist normally.
 
 Set the flag to `false` and rebuild/reload to test real account/access/payment behavior using the configuration below. Turning the flag off removes local access; it does not restore previous preferences or immediately reset saved paid settings. Paid settings writes then require a verified receipt again, and the normal account downgrade lifecycle applies. Production builds reject an enabled flag; `.env.development.local` itself is not loaded by production builds.
 
@@ -44,7 +44,9 @@ For each browser installation, obtain the callback with `chrome.identity.getRedi
 - The extension starts an interactive browser authorization flow, validates the callback origin/path and a single matching `state`, then exchanges the returned code with the configured API.
 - A session response exposes `accessToken`, `expiresAt`, `subjectId` and `account.email` (`string | null`). `subjectId` is the account key; email is display-only.
 - Reopening the account panel checks the saved session through `GET /v1/auth/session`. A matching valid response may update the display email. A `401` removes the checked credential; transport or response-validation failures preserve it and surface an error.
-- Sign-out revokes the session. After a technical DELETE failure, one session GET can confirm revocation through 401; otherwise the saved credential remains available for explicit retry. Rate limits are reported separately and stop immediately. Completed sign-out stays visible even if the subsequent Plus-settings update fails; the UI offers an explicit retry. Anonymous panel reads do not reset settings; observing removal of a previously saved Plus session still triggers downgrade. See [Plus lifecycle](plus-integration.md#workflow-and-persistence).
+- A Plus check with at most 14 days remaining first sends `POST /v1/auth/session/renew`, with the same bearer and no body. It uses the returned `{ expiresAt }` rather than calculating a new lifetime. The write extends only the expiry, only for the current origin/bearer, and preserves newer account and Plus data. Checkout status polling does not renew the session.
+- After local expiry, a Plus check still attempts renewal once: the server may have renewed the bearer even if its previous reply was lost. A `401` confirms the session is gone; no automatic Google sign-in follows. Technical failures retain the bearer for the next check and do not invalidate a still-valid signed receipt.
+- Sign-out sends `DELETE /v1/auth/session` even after the saved expiry, since the server may still accept the bearer. After a technical DELETE failure, one session GET can confirm revocation through 401; otherwise the saved credential remains available for explicit retry. Rate limits are reported separately and stop immediately. Completed sign-out stays visible even if the subsequent Plus-settings update fails; the UI offers an explicit retry. Anonymous panel reads do not reset settings; observing removal of a previously saved Plus session still triggers downgrade. See [Plus lifecycle](plus-integration.md#workflow-and-persistence).
 
 These are the API facts consumed by this extension. Do not document server storage, internal state transitions, deployment milestones or unexposed service behavior in this repository.
 
@@ -72,7 +74,7 @@ The session is stored in the optional `storage.local.laterfeedSession` record:
 
 The configured origin is recorded with the session; a session for another origin is ignored. Saved data is validated when loaded. Reads do not refresh or rewrite the session. Credential-bearing values are excluded from DOM/page bridges, logs, diagnostics and public IPC replies. The display email is also excluded from YouTube bridges, sync data, logs and diagnostics.
 
-This is an unreleased optional key in the current storage schema. Missing data means signed out. Existing YouTube settings, profiles and video cache are unchanged; no global storage version bump or legacy development-format fallback is supported.
+This is an unreleased optional key in the current storage schema. Missing data means signed out. Session renewal reuses the existing `expiresAt` field; it needs no migration or retry marker. Existing YouTube settings, profiles and video cache are unchanged; no global storage version bump or legacy development-format fallback is supported.
 
 ## Plus continuation
 
@@ -93,3 +95,5 @@ Automated tests cover callback/state validation, cancellation, deadlines, concur
 The Chrome happy-path sign-in was manually confirmed on 2026-11-05. This confirms only the basic successful flow; the remaining browser scenarios below are pending and do not block development of the next integration slice.
 
 Before production authentication, verify Chrome and Firefox callback registration, account chooser and email display, login cancellation, popup closure, worker/browser restart, outage, expiry, persistence and sign-out. The isolated UI preview uses fake accounts and requests; it does not access installed credentials or establish production access.
+
+For renewal QA, use a disposable sign-in against the server's short-lifetime preset (create a new session after changing the preset). Leave both the Plus panel and extension DevTools closed and check that the session expiry advances past the original deadline with no Google popup, even if the receipt outlives the session. Restart the browser to check deadline restoration. Separately simulate a renew that commits but loses its reply: reopen Plus after the original expiry and verify that it recovers the same session. Repeat the lost-reply case with explicit sign-out; the saved expiry must not prevent the DELETE. When the server really expires or revokes the bearer, verify that the next check requires explicit sign-in. Do not copy or log the bearer while inspecting these cases.

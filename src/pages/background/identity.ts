@@ -5,7 +5,9 @@ import { LATERFEED_AUTH_CHANGED_KEY, type LaterFeedAuthAction, type LaterFeedAut
 import type { IdentitySession, IdentityStore } from './identityStore';
 import type { ApiError, ApiResult, LaterFeedApi } from '../../shared/laterfeedApi';
 
-type IdentityApi = Pick<LaterFeedApi, 'origin' | 'createAuthAttempt' | 'exchangeCode' | 'getSession' | 'revokeSession'>;
+type IdentityApi = Pick<LaterFeedApi, 'origin' | 'createAuthAttempt' | 'exchangeCode' | 'getSession' | 'renewSession' | 'revokeSession'>;
+export const SESSION_RENEWAL_WINDOW_MS = 14 * 24 * 60 * 60_000;
+type SessionCheck = 'renew-if-due' | 'verify-only';
 const CallbackParametersSchema = v.object({
   codes: v.strictTuple([v.pipe(v.string(), v.minLength(1), v.maxLength(4096))]),
   states: v.strictTuple([v.pipe(v.string(), v.minLength(1), v.maxLength(128))]),
@@ -57,11 +59,11 @@ export class LaterFeedIdentity {
       account: session ? { subjectId: session.subjectId, expiresAt: session.expiresAt, email: session.account.email } : null };
   }
 
-  async handle(action: LaterFeedAuthAction): Promise<LaterFeedAuthResult> {
+  async handle(action: LaterFeedAuthAction, check: SessionCheck = 'renew-if-due'): Promise<LaterFeedAuthResult> {
     if (!this.api) return action === 'LATERFEED_AUTH_STATE'
       ? { ok: true, state: this.publicState(null) } : { ok: false, error: 'unconfigured' };
     if (action === 'LATERFEED_AUTH_STATE') {
-      try { return await this.getState(this.api); }
+      try { return await this.getState(this.api, check); }
       catch (error) { return this.failure(error); }
     }
     if (this.busy) return { ok: false, error: 'busy' };
@@ -91,10 +93,24 @@ export class LaterFeedIdentity {
     return { ok: false, error: 'failed' };
   }
 
-  private async getState(api: IdentityApi): Promise<LaterFeedAuthResult> {
-    const session = await this.activeSession();
-    if (!session || this.busy) return { ok: true, state: this.publicState(session) };
+  private async getState(api: IdentityApi, check: SessionCheck): Promise<LaterFeedAuthResult> {
+    const session = await this.store.load();
+    const remaining = session ? Date.parse(session.expiresAt) - Date.now() : 0;
+    if (!session || this.busy || (check === 'verify-only' && remaining <= 0)) {
+      return { ok: true, state: this.publicState(remaining > 0 ? session : null) };
+    }
     try {
+      if (check === 'renew-if-due' && remaining <= SESSION_RENEWAL_WINDOW_MS) {
+        // A lost reply can leave the server expiry ahead of our saved date. Try once, even when locally expired.
+        const renewal = await api.renewSession(session.accessToken);
+        if (!renewal.ok && renewal.error.kind === 'unauthorized') {
+          await this.store.removeIfCurrent(session.accessToken);
+          return { ok: true, state: this.publicState(await this.activeSession()) };
+        }
+        const { expiresAt } = apiValue(renewal);
+        if (Date.parse(expiresAt) <= Date.now()) throw new IdentityError('invalid-response');
+        await this.store.extendExpiryIfCurrent(session.accessToken, expiresAt);
+      }
       const result = await api.getSession(session.accessToken);
       if (!result.ok && result.error.kind === 'unauthorized') await this.store.removeIfCurrent(session.accessToken);
       else {
@@ -165,15 +181,14 @@ export class LaterFeedIdentity {
   private async signOut(api: IdentityApi): Promise<void> {
     const session = await this.store.load();
     if (!session) return;
-    if (Date.parse(session.expiresAt) > Date.now()) {
-      const result = await api.revokeSession(session.accessToken);
-      if (!result.ok && result.error.kind !== 'unauthorized') {
-        const failure = result.error.kind === 'rejected' ? new IdentityError('rejected') : apiError(result.error);
-        if (failure.code !== 'unavailable') throw failure;
-        // DELETE may have committed before its reply was lost. One read can confirm revocation.
-        const status = await api.getSession(session.accessToken);
-        if (status.ok || status.error.kind !== 'unauthorized') throw failure;
-      }
+    // A locally expired bearer can still be live after a lost renewal reply.
+    const result = await api.revokeSession(session.accessToken);
+    if (!result.ok && result.error.kind !== 'unauthorized') {
+      const failure = result.error.kind === 'rejected' ? new IdentityError('rejected') : apiError(result.error);
+      if (failure.code !== 'unavailable') throw failure;
+      // DELETE may have committed before its reply was lost. One read can confirm revocation.
+      const status = await api.getSession(session.accessToken);
+      if (status.ok || status.error.kind !== 'unauthorized') throw failure;
     }
     await this.store.removeIfCurrent(session.accessToken);
   }
