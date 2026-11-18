@@ -6,8 +6,6 @@ import {
   SESSION_INFO_EVENT,
   LOG_EVENT,
   CONFIGURE_LOGGING_EVENT,
-  TOAST_EVENT,
-  CLOSE_TOAST_EVENT,
   MAIN_WORLD_READY_EVENT,
   REMOVE_CACHED_VIDEO_EVENT,
   dispatchDataViaPostMessage,
@@ -20,40 +18,16 @@ import { StorageAccessError, withStorageVersion } from '../../shared/storageAcce
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
 import type { TabDiagnosticsReply } from '../../shared/tabDiagnostics';
+import { SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
 import { parseLogEventDetail, requestPageDiagnostics } from './tabDiagnostics';
 import { initSupportLogging } from '../../shared/supportLogging';
+import { createToastNotifier } from './toast';
 
 const log = logger.withContext('Bridge');
 const support = initSupportLogging('isolated', undefined, captureId => {
   emit(CONFIGURE_LOGGING_EVENT, { captureId });
 });
-
-// ---------------------------------------------------------------------------
-// Toast helper for isolated world callers
-// ---------------------------------------------------------------------------
-
-/**
- * Triggers a YouTube-native Toast from the isolated content script context.
- *
- * Because ytd-app.resolveCommand is only accessible in the MAIN world,
- * this emits a TOAST_EVENT that mainWorld.iife.ts listens for and relays.
- *
- * @example
- * emitToast('Watch Later is syncing your playlist…', { duration: 8000 });
- */
-export function emitToast(text: string, options?: { duration?: number; replace?: boolean; id?: string; showOnce?: boolean }): void {
-  emit(TOAST_EVENT, { text, options });
-}
-
-/**
- * Closes a toast by its unique ID from the isolated content script context.
- *
- * @example
- * emitCloseToast('my-long-running-sync');
- */
-export function emitCloseToast(id?: string): void {
-  emit(CLOSE_TOAST_EVENT, { id });
-}
+const notifier = createToastNotifier();
 
 // ---------------------------------------------------------------------------
 // CacheStatus derivation
@@ -129,14 +103,14 @@ async function dispatchBridgeData(): Promise<void> {
     };
 
     if (pageSettingsEnabled && lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
-      emitCloseToast('ytwl-sync');
-      emitToast('LaterFeed: Watch Later synced. Refresh to view.', {
+      notifier?.close(SYNC_TOAST_ID);
+      notifier?.show('Watch Later synced. Refresh to view.', {
         duration: 6000,
         id: 'ytwl-sync-done',
         showOnce: true,
       });
     } else if (!pageSettingsEnabled || lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'synced-empty') {
-      emitCloseToast('ytwl-sync');
+      notifier?.close(SYNC_TOAST_ID);
     }
     lastKnownCacheStatus = cacheStatus;
 
@@ -187,7 +161,7 @@ async function reportPageSession(): Promise<void> {
   await dispatchBridgeData();
   checkOpportunisticSync();
   if (response?.status === 'transitioned' && pageSettingsEnabled) {
-    emitToast('LaterFeed: Syncing Watch Later…', { duration: 15000, id: 'ytwl-sync' });
+    notifier?.show('Syncing Watch Later…', { duration: 15000, id: SYNC_TOAST_ID });
   }
 }
 
@@ -307,14 +281,9 @@ function listenForTabMessages(): void {
     }
 
     if (message?.type === 'SHOW_TOAST' && typeof message.text === 'string') {
-      emitToast(message.text, message.options);
-      sendResponse?.({ ok: true });
-      return false;
-    }
-
-    if (message?.type === 'CLOSE_TOAST' && typeof message.id === 'string') {
-      emitCloseToast(message.id);
-      sendResponse?.({ ok: true });
+      const { text, options }: ShowToastMessage = message;
+      notifier?.show(text, options);
+      sendResponse({ ok: notifier !== null });
       return false;
     }
 

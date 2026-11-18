@@ -11,9 +11,6 @@ export const CONFIGURE_LOGGING_EVENT = 'YTWL_CONFIGURE_LOGGING';
 /** On-demand relay channel for tab diagnostics: isolated -> MAIN -> isolated. */
 export const TAB_DIAGNOSTICS_REQUEST_EVENT = 'YTWL_TAB_DIAGNOSTICS_REQUEST';
 export const TAB_DIAGNOSTICS_RESPONSE_EVENT = 'YTWL_TAB_DIAGNOSTICS_RESPONSE';
-/** Relay channel: isolated content script → MAIN world toast dispatch. */
-export const TOAST_EVENT = 'YTWL_TOAST_COMMAND';
-export const CLOSE_TOAST_EVENT = 'YTWL_CLOSE_TOAST_COMMAND';
 /** Relay channel: MAIN world → isolated content script cache removal. */
 export const REMOVE_CACHED_VIDEO_EVENT = 'YTWL_REMOVE_CACHED_VIDEO';
 

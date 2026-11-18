@@ -7,12 +7,10 @@
  * Page-aware: injection only runs on pages listed in pageRouter (currently homepage only).
  */
 
-import { TAB_DIAGNOSTICS_REQUEST_EVENT, TAB_DIAGNOSTICS_RESPONSE_EVENT, TOAST_EVENT, CLOSE_TOAST_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
+import { TAB_DIAGNOSTICS_REQUEST_EVENT, TAB_DIAGNOSTICS_RESPONSE_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
 
 import { resolvePageType } from '../../shared/pageRouter';
 import type { BridgePayload, YtWindow, YtFeedItem } from '../../shared/types';
-import { toast, closeToast } from '../../adapters/youtube/notifier';
-import type { ToastOptions } from '../../adapters/youtube/notifier';
 import { dispatchSessionInfo, initSessionTracking } from './dispatchSessionInfo';
 import { initYtEventDebugger } from './eventDebugger';
 import { initYtExperimentDebugger } from './experimentDebugger';
@@ -278,20 +276,3 @@ listenForDataViaPostMessage((parsed) => {
 document.documentElement.dataset.ytwlMainReady = "true";
 traceFeed('[Bridge] MAIN world ready.');
 document.dispatchEvent(new CustomEvent(MAIN_WORLD_READY_EVENT));
-
-// ---------------------------------------------------------------------------
-// Toast relay — isolated world → MAIN world
-// ---------------------------------------------------------------------------
-
-/**
- * The isolated content script cannot call toast() directly (no MAIN world access).
- * Instead it emits TOAST_EVENT; this listener catches it and dispatches the toast
- * via ytd-app.resolveCommand which is only reachable from the MAIN world.
- */
-on<{ text: string; options?: ToastOptions }>(TOAST_EVENT, ({ text, options }) => {
-  toast(text, options);
-});
-
-on<{ id?: string }>(CLOSE_TOAST_EVENT, ({ id }) => {
-  closeToast(id);
-});

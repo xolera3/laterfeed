@@ -11,6 +11,7 @@ import { runSingleSync } from './syncRunner';
 import { saveAccountSettings } from './sessionCoordinator';
 import { ensureStorageAccess, StorageAccessError } from '../../shared/storageAccess';
 import { logger } from '../../shared/logger';
+import { SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
 import { hasPlusAccess } from './plusAccount';
 
 export const COMMAND_TOGGLE_MODE = 'toggle-mode';
@@ -21,7 +22,6 @@ const DESKTOP_YOUTUBE_URL_PATTERNS = [
   'https://youtube.com/*',
 ];
 
-const TOAST_ID_SYNC = 'ytwl-sync';
 const TOAST_DURATION_IN_PROGRESS_MS = 15_000;
 const TOAST_DURATION_RESULT_MS = 4_000;
 const TOAST_DURATION_ERROR_MS = 5_000;
@@ -90,8 +90,8 @@ function sendTabToast(tabId: number | undefined, text: string, duration: number)
   chrome.tabs.sendMessage(tabId, {
     type: 'SHOW_TOAST',
     text,
-    options: { duration, id: TOAST_ID_SYNC },
-  }).catch((err) => {
+    options: { duration, id: SYNC_TOAST_ID },
+  } satisfies ShowToastMessage).catch((err) => {
     bgLogger.debug('Commands', 'Failed to deliver toast to active tab', err);
   });
 }
@@ -110,34 +110,34 @@ export async function handleQuickSync(): Promise<void> {
 
   const sessionInfo = await getCommandSession(activeTab);
   if (!sessionInfo || !sessionInfo.dataSyncId && !isSessionAnonymous(sessionInfo)) {
-    sendTabToast(activeTabId, 'LaterFeed: Sync skipped: Open or refresh YouTube to identify this account', TOAST_DURATION_RESULT_MS);
+    sendTabToast(activeTabId, 'Sync skipped: Open or refresh YouTube to identify this account', TOAST_DURATION_RESULT_MS);
     return;
   }
   if (isSessionUninitialized(sessionInfo)) {
-    sendTabToast(activeTabId, 'LaterFeed: Sync skipped: Open or refresh YouTube to get started', TOAST_DURATION_RESULT_MS);
+    sendTabToast(activeTabId, 'Sync skipped: Open or refresh YouTube to get started', TOAST_DURATION_RESULT_MS);
     return;
   }
   if (isSessionAnonymous(sessionInfo)) {
-    sendTabToast(activeTabId, 'LaterFeed: Sync skipped: Sign in to YouTube required', TOAST_DURATION_RESULT_MS);
+    sendTabToast(activeTabId, 'Sync skipped: Sign in to YouTube required', TOAST_DURATION_RESULT_MS);
     return;
   }
 
   const settings = await loadSettings(sessionInfo.dataSyncId);
   if (!settings.enabled) return;
 
-  sendTabToast(activeTabId, 'LaterFeed: Syncing Watch Later…', TOAST_DURATION_IN_PROGRESS_MS);
+  sendTabToast(activeTabId, 'Syncing Watch Later…', TOAST_DURATION_IN_PROGRESS_MS);
 
   try {
     const result = await runSingleSync('quick', 'manual', sessionInfo.dataSyncId);
 
     if (result.ok) {
-      sendTabToast(activeTabId, 'LaterFeed: Watch Later synced.', TOAST_DURATION_RESULT_MS);
+      sendTabToast(activeTabId, 'Watch Later synced.', TOAST_DURATION_RESULT_MS);
     } else if (result.error !== 'Another sync is already running') {
-      sendTabToast(activeTabId, 'LaterFeed: Sync failed.', TOAST_DURATION_ERROR_MS);
+      sendTabToast(activeTabId, 'Sync failed.', TOAST_DURATION_ERROR_MS);
     }
   } catch (err) {
     bgLogger.error('Commands', 'Quick sync command failed unexpectedly', err);
-    sendTabToast(activeTabId, 'LaterFeed: Sync failed.', TOAST_DURATION_ERROR_MS);
+    sendTabToast(activeTabId, 'Sync failed.', TOAST_DURATION_ERROR_MS);
   }
 }
 

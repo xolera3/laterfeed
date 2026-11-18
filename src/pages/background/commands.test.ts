@@ -114,15 +114,15 @@ describe('account keyboard commands', () => {
     await handleQuickSync();
     expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', session.dataSyncId);
     expect(toasts()).toEqual([
-      expect.objectContaining({ text: 'LaterFeed: Syncing Watch Later…' }),
-      expect.objectContaining({ text: 'LaterFeed: Watch Later synced.' }),
+      expect.objectContaining({ text: 'Syncing Watch Later…' }),
+      expect.objectContaining({ text: 'Watch Later synced.' }),
     ]);
   });
 
   it('reports a failed sync', async () => {
     vi.mocked(syncRunner.runSingleSync).mockResolvedValue({ ok: false, syncType: 'quick', error: 'Network timeout' });
     await handleQuickSync();
-    expect(toasts().at(-1)).toEqual(expect.objectContaining({ text: 'LaterFeed: Sync failed.' }));
+    expect(toasts().at(-1)).toEqual(expect.objectContaining({ text: 'Sync failed.' }));
   });
 
   it('does not report an already-running sync as failed', async () => {

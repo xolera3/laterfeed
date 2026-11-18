@@ -175,13 +175,6 @@ export interface YtWindow extends Window {
   };
 }
 
-/**
- * A Kevlar Command payload dispatched via `ytd-app.resolveCommand`.
- * Intentionally loose: callers construct specific shapes (ToastCommand, etc.)
- * defined in the notifier adapter.
- */
-export type KevlarCommand = Record<string, unknown>;
-
 declare global {
   const __DEV__: boolean;
   const __LATERFEED_DEV_PLUS__: boolean;

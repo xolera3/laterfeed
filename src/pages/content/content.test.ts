@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type AppSettings, type BridgePayload, type SessionInfo } from '../../shared/types';
+import { SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
 import * as storage from '../../shared/storage';
 
 const boundary = vi.hoisted(() => ({
@@ -7,6 +8,7 @@ const boundary = vi.hoisted(() => ({
   dispatch: vi.fn<(payload: BridgePayload) => void>(),
   emit: vi.fn(),
   messages: vi.fn<(message: Record<string, unknown>) => Promise<unknown>>(),
+  toast: { show: vi.fn(), close: vi.fn() },
 }));
 vi.mock('../../shared/bridge', async importOriginal => ({
   ...await importOriginal<typeof import('../../shared/bridge')>(),
@@ -21,6 +23,7 @@ vi.mock('../../shared/storage', () => ({
   loadAccountSnapshot: vi.fn(),
 }));
 vi.mock('../../shared/supportStorage', () => ({ loadSupportCapture: vi.fn(async () => null) }));
+vi.mock('./toast', () => ({ createToastNotifier: () => boundary.toast }));
 
 let settings: Map<string, AppSettings>;
 let tabMessage: (message: { type: string }, sender: unknown, reply: (value: unknown) => void) => boolean;
@@ -79,7 +82,7 @@ describe('profile-bound isolated content bridge', () => {
     expect(latestBridge()).toMatchObject({ settingsAccountId: 'profile-b||', settings: { enabled: false } });
     expect(latestBridge().videos).toEqual([]);
     expect(boundary.messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'OPPORTUNISTIC_SYNC' }));
-    expect(boundary.emit).not.toHaveBeenCalledWith('YTWL_TOAST_COMMAND', expect.anything());
+    expect(boundary.toast.show).not.toHaveBeenCalled();
   });
 
   it('offers an identified cache while routing is unresolved without committing or synchronizing the account', async () => {
@@ -144,6 +147,21 @@ describe('profile-bound isolated content bridge', () => {
     complete({ status: 'transitioned' });
     await first;
     expect(latestBridge().settingsAccountId).toBe('profile-b||');
-    expect(boundary.emit).not.toHaveBeenCalledWith('YTWL_TOAST_COMMAND', expect.anything());
+    expect(boundary.toast.show).not.toHaveBeenCalled();
   });
+});
+
+it('renders background shortcut feedback directly in the isolated script', () => {
+  const message = {
+    type: 'SHOW_TOAST', text: 'Watch Later synced.',
+    options: { id: SYNC_TOAST_ID, duration: 4000 },
+  } satisfies ShowToastMessage;
+  const reply = vi.fn();
+  boundary.emit.mockClear();
+
+  tabMessage(message, {}, reply);
+
+  expect(boundary.toast.show).toHaveBeenCalledWith(message.text, message.options);
+  expect(reply).toHaveBeenCalledWith({ ok: true });
+  expect(boundary.emit).not.toHaveBeenCalled();
 });

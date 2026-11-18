@@ -15,7 +15,7 @@ Read this index first. Current contracts describe the implementation to maintain
 | [`tech-debt.md`](./tech-debt.md) | Current deferred work only. |
 | [`ui-studio.md`](./ui-studio.md) | UI preview workflow. |
 | [`event-debugger.md`](./event-debugger.md), [`experiment-debugger.md`](./experiment-debugger.md) | Developer-only YouTube diagnostics. |
-| [`youtube/notifications.md`](./youtube/notifications.md) | YouTube notification adapter reference. |
+| [`youtube/notifications.md`](./youtube/notifications.md) | LaterFeed notifications on YouTube. |
 
 ## Planned integration
 

@@ -1,14 +1,17 @@
-# YouTube Toast Notifications
+# LaterFeed notifications on YouTube
 
-The extension uses YouTube's native `TOAST` popup through `src/adapters/youtube/notifier.ts`. This is a client-internal integration, not a public YouTube API.
+The isolated content script renders LaterFeed notifications in an extension-owned Shadow DOM. They do not use YouTube renderers, commands or page events. Only existing sync feedback is shown; this does not change when syncing runs or add notifications to new flows.
 
 ## Current contract
 
-- Call `toast(text, options?)` from the MAIN world.
-- The adapter builds an `openPopupAction` with `popupType: 'TOAST'` and dispatches it through `ytd-app.resolveCommand`.
-- `duration` defaults to 4,000 ms; `replace` defaults to `true`; `id` defaults to `ytwl-toast`; `showOnce` defaults to `false`.
-- An optional action button may carry a `KevlarCommand`. If omitted, the button is decorative.
-- `closeToast(id?)` sends a `closePopupCommand`; the default ID is `ytwl-toast`.
-- If `ytd-app.resolveCommand` is unavailable, dispatch is retried for a bounded period and the adapter returns `false` for the initial call.
+- `content.ts` calls `show(text, { id, duration, showOnce })` or `close(id)` on the document's notifier. Background shortcut feedback arrives via typed `SHOW_TOAST` extension IPC; the MAIN world is not involved.
+- One toast is visible at a time. A new one replaces it; `close(id)` only closes the matching toast. The default duration is 4,000 ms. Callers retain their existing timeouts, and `showOnce` suppresses repeats of its ID until the document reloads.
+- The compact, opaque graphite card uses the LaterFeed lighthouse icon. The message is plain text in a polite status region labeled LaterFeed; callers do not add a brand prefix. The close button dismisses only the notification, and automatic dismissal waits until the button loses focus if the timer expires while it is focused.
 
-Only the toast variant is implemented. Dialogs, banners, event-bus fallbacks and alternative notification renderers are not supported by this adapter. Extend it only with a captured YouTube contract, explicit typing and browser verification.
+## Position
+
+The card uses a fixed 16 px left inset and a 72 px bottom inset. The captured desktop `yt-notification-action-renderer` stylesheet in `dev-data/yt-webclient-source/agent_work/horizontal-scroll/prepared/` shows a 16 px margin and a 48 px minimum toast height. The LaterFeed inset reserves that standard space plus an 8 px gap. These are fixed presentation choices: no lookup or tracking of native toasts, so unusually tall native notices can overlap. The card is capped at 344 px and wraps in narrow windows.
+
+The same stylesheet puts `tp-yt-app-drawer.ytd-app` at `z-index` 2021 when persistent and 2030 otherwise. The toast uses 2040 to cover the guide labels where they intersect. It stays in the regular page stacking order; it does not use the browser top layer or observe the guide.
+
+The Options and popup notification UI is separate and unchanged.
