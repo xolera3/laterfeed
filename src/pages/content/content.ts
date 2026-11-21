@@ -1,6 +1,6 @@
 import { loadAccountSnapshot } from '../../shared/storage';
 import * as v from 'valibot';
-import { DataSyncIdSchema } from '../../shared/schemas';
+import { DataSyncIdSchema, DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
 import { PageSessionInfoSchema, type PageSessionInfo } from '../../shared/pageSession';
 import {
   SESSION_INFO_EVENT,
@@ -87,13 +87,17 @@ async function dispatchBridgeData(): Promise<void> {
 
     const matchesOwner = !!pageSession?.dataSyncId && pageSession.dataSyncId === sessionInfo.dataSyncId;
     const matchesSource = matchesOwner && settings.playlistId === syncMeta.syncedPlaylistId;
-    const ownVideos = matchesSource ? videos : [];
+    // Returning to Watch Later can keep showing this profile's previous playlist until Full Sync.
+    const canOfferCache = matchesSource
+      || (matchesOwner && settings.playlistId === DEFAULT_PLAYLIST_ID && videos.length > 0);
+    const ownVideos = canOfferCache ? videos : [];
     const cacheStatus = !pageSession?.dataSyncId ? 'awaiting-session'
       : matchesSource ? deriveCacheStatus(pageSession.sessionIndex, syncMeta, ownVideos.length) : 'pending-sync';
     pageSettingsEnabled = !!pageSession?.dataSyncId && settings.enabled;
     const payload: BridgePayload = {
       videos: ownVideos,
       settings,
+      cachePlaylistId: canOfferCache ? syncMeta.syncedPlaylistId : null,
       cacheStatus,
       settingsAccountId: pageSession?.dataSyncId,
       cacheOwnerDataSyncId: sessionInfo.dataSyncId,

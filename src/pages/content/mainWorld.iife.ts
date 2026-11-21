@@ -221,11 +221,11 @@ installFeedInterception({
   updated: () => customRow.refresh(),
   chipChanged: topic => customRow.nativeChipChanged(topic),
   videoRemoved: videoId => {
-    if (!bridgeData?.cacheOwnerDataSyncId || !isCacheOwnerValid(getModifyContext())) return;
+    if (!bridgeData?.cacheOwnerDataSyncId || !bridgeData.cachePlaylistId || !isCacheOwnerValid(getModifyContext())) return;
     bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
     sessionManager.removeVideo(videoId);
     customRow.refresh();
-    emit(REMOVE_CACHED_VIDEO_EVENT, { videoId, dataSyncId: bridgeData.cacheOwnerDataSyncId, playlistId: bridgeData.settings.playlistId });
+    emit(REMOVE_CACHED_VIDEO_EVENT, { videoId, dataSyncId: bridgeData.cacheOwnerDataSyncId, playlistId: bridgeData.cachePlaylistId });
   },
   navigateStart: () => customRow.navigateStart(),
   navigateFinish: () => customRow.navigateFinish(),

@@ -26,6 +26,7 @@ vi.mock('../../shared/supportStorage', () => ({ loadSupportCapture: vi.fn(async 
 vi.mock('./toast', () => ({ createToastNotifier: () => boundary.toast }));
 
 let settings: Map<string, AppSettings>;
+let syncedPlaylistId: string;
 let tabMessage: (message: { type: string }, sender: unknown, reply: (value: unknown) => void) => boolean;
 
 beforeEach(async () => {
@@ -34,12 +35,13 @@ beforeEach(async () => {
   boundary.events.clear();
   settings = new Map([['profile-a||', { ...DEFAULT_SETTINGS, displayMode: 'mixed' }],
     ['profile-b||', { ...DEFAULT_SETTINGS, enabled: false }]]);
+  syncedPlaylistId = 'WL';
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   document.documentElement.dataset.ytwlMainReady = 'true';
   vi.mocked(storage.loadAccountSnapshot).mockImplementation(async id => ({
     settings: id ? settings.get(id) ?? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, enabled: false },
     sessionInfo: { sessionIndex: 0, dataSyncId: 'profile-a||' },
-    syncMeta: { syncedPlaylistId: 'WL', cachedVideoCount: 1, lastQuickSyncTime: 1000 },
+    syncMeta: { syncedPlaylistId, cachedVideoCount: 1, lastQuickSyncTime: 1000 },
     videos: [{ id: 'saved-a', title: 'Saved A', thumbnailUrl: 'https://example.com/a.jpg' }],
   }));
   boundary.messages.mockResolvedValue({ status: 'unchanged' });
@@ -106,6 +108,27 @@ describe('profile-bound isolated content bridge', () => {
     await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     expect(latestBridge().videos).toEqual([]);
     expect(latestBridge().cacheStatus).toBe('pending-sync');
+  });
+
+  it('offers the previous playlist for Watch Later until Full Sync supplies its own cache', async () => {
+    syncedPlaylistId = 'PLprevious';
+    const session = { sessionIndex: 0, dataSyncId: 'profile-a||' };
+    await report(session);
+    expect(latestBridge()).toMatchObject({
+      settings: { playlistId: 'WL' }, cachePlaylistId: 'PLprevious', cacheStatus: 'pending-sync',
+      videos: [{ id: 'saved-a' }],
+    });
+
+    vi.mocked(storage.loadAccountSnapshot).mockResolvedValue({
+      settings: DEFAULT_SETTINGS, sessionInfo: session,
+      syncMeta: { syncedPlaylistId: 'WL', cachedVideoCount: 1, lastFullSyncTime: 2000 },
+      videos: [{ id: 'watch-later', title: 'Watch Later', thumbnailUrl: 'https://example.com/wl.jpg' }],
+    });
+    await report(session);
+    expect(latestBridge()).toMatchObject({
+      cachePlaylistId: 'WL', cacheStatus: 'ready', videos: [{ id: 'watch-later' }],
+    });
+    expect(boundary.toast.show).toHaveBeenCalledWith('Watch Later synced. Refresh to view.', expect.anything());
   });
 
   it('lets hidden tabs resolve their own settings without replacing the active background account', async () => {

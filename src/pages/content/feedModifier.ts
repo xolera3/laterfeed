@@ -188,8 +188,8 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
       payload.continuationItems = [];
       return true;
     }
-    const { settings } = context.bridgeData;
-    if (!settings.enabled || !isFullFeedMode(settings.displayMode)) {
+    const { settings, cachePlaylistId } = context.bridgeData;
+    if (!settings.enabled || !cachePlaylistId || !isFullFeedMode(settings.displayMode)) {
       traceFeed('Full-feed continuation ended: extension disabled or display mode changed.');
       payload.continuationItems = [];
       return true;
@@ -230,13 +230,12 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
     }
 
     const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
-    const playlistId = settings.playlistId;
     const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
       targetId,
       continuationMode: 'finite',
       themedPalette: context.feedSession.fullFeedThemedPalette,
       menuLabels: context.feedSession.fullFeedMenuLabels,
-      playlistId,
+      playlistId: cachePlaylistId,
     });
 
     payload.targetId = targetId;
@@ -328,10 +327,9 @@ function applyAdFiltering(feedItems: YtFeedItem[]): boolean {
 }
 
 function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], data: unknown, context: ModifyContext, isContinuation: boolean, horizontal = false, isNewFeed = false): boolean {
-  if (!context.bridgeData) return false;
-  const { settings } = context.bridgeData;
+  if (!context.bridgeData?.cachePlaylistId) return false;
+  const { settings, cachePlaylistId: playlistId } = context.bridgeData;
   const mode = settings.displayMode;
-  const playlistId = settings.playlistId;
 
   if (mode === 'first-row' && isContinuation) {
     return false;

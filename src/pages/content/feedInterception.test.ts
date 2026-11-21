@@ -39,7 +39,7 @@ beforeEach(() => {
   (window as unknown as YtWindow).ytcfg = { get: key => key === 'SESSION_INDEX' ? '0' : key === 'DATASYNC_ID' ? 'profile-a||' : undefined };
   bridge = { settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'full-feed', filterWatched: false },
     videos: Array.from({ length: 10 }, (_, i) => ({ id: `wl${i}`, title: `Saved ${i}`, thumbnailUrl: 'https://example.com/thumb.jpg' })),
-    cacheStatus: 'ready', cacheOwnerSessionIndex: 0, settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||', cacheOwnerDelegatedSessionId: undefined };
+    cachePlaylistId: 'WL', cacheStatus: 'ready', cacheOwnerSessionIndex: 0, settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||', cacheOwnerDelegatedSessionId: undefined };
   onNewFeed = vi.fn<() => void>();
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager(), onNewFeed };
   callbacks = callbackOptions();
@@ -186,14 +186,15 @@ describe('named Kevlar capture interception', () => {
     expect(callbacks.navigateStart).toHaveBeenCalledOnce();
   });
 
-  it('relays only a validated removal for the configured playlist', () => {
+  it('relays only a validated removal for the displayed cache source', () => {
+    bridge.cachePlaylistId = 'PLprevious';
     const removal = (playlistId: string) => ({ openPopupAction: { popup: { notificationActionRenderer: {
       actionButton: { buttonRenderer: { command: { playlistEditEndpoint: { playlistId, actions: [{ addedVideoId: 'wl0' }] } } } },
     } } } });
-    action('yt-open-popup-action', removal('other'));
+    action('yt-open-popup-action', removal(bridge.settings.playlistId));
     action('yt-open-popup-action', { openPopupAction: {} });
     expect(callbacks.videoRemoved).not.toHaveBeenCalled();
-    action('yt-open-popup-action', removal(bridge.settings.playlistId));
+    action('yt-open-popup-action', removal(bridge.cachePlaylistId));
     expect(callbacks.videoRemoved).toHaveBeenCalledWith('wl0');
   });
 

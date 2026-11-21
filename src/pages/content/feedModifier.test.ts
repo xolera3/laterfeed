@@ -54,6 +54,7 @@ function makeBridgeData(displayMode: DisplayMode, count: number, videoOrder: Vid
       filterAds: false,
       filterWatched: false,
     },
+    cachePlaylistId: 'WL',
     cacheStatus: 'ready',
     cacheOwnerSessionIndex: 0,
     settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||',
@@ -192,6 +193,24 @@ describe('custom first row leaves native rendering intact', () => {
     expect(items).toHaveLength(4);
     expect(getContentId(items[0])).toBe('wl1');
     expect(captureFirstRow).not.toHaveBeenCalled();
+  });
+
+  it('shows the previous playlist in the first row without giving its cards a Watch Later toggle', () => {
+    const items = makeNativeItems(3);
+    const bridgeData = makeBridgeData('first-row', 1);
+    bridgeData.settings.horizontalTopRow = false;
+    bridgeData.cachePlaylistId = 'PLprevious';
+    bridgeData.cacheStatus = 'pending-sync';
+
+    modifyResponseData(makeInitialData(items), 'previous playlist', { bridgeData, currentPage: 'home', feedSession: sessionManager });
+
+    const card = items[0]?.richItemRenderer?.content?.lockupViewModel;
+    expect(card).toMatchObject({
+      contentId: 'wl1',
+      contentImage: { thumbnailViewModel: { overlays: expect.arrayContaining([
+        expect.objectContaining({ thumbnailHoverOverlayToggleActionsViewModel: { buttons: [expect.anything()] } }),
+      ]) } },
+    });
   });
 
   it('captures the horizontal row and mixes videos below it without another top row', () => {

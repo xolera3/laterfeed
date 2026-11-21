@@ -17,7 +17,7 @@ function context(): ModifyContext {
     currentPage: 'home', feedSession: new FeedSessionManager(),
     bridgeData: {
       settings: { ...DEFAULT_SETTINGS, displayMode: 'full-feed', playlistId: 'private-playlist-id' },
-      cacheStatus: 'ready', cacheOwnerSessionIndex: 42, cacheOwnerDelegatedSessionId: 'private-account-id',
+      cachePlaylistId: 'private-playlist-id', cacheStatus: 'ready', cacheOwnerSessionIndex: 42, cacheOwnerDelegatedSessionId: 'private-account-id',
       videos: [{ id: 'private-video-id', title: 'Private video title', thumbnailUrl: 'https://private.example' }],
     },
   };

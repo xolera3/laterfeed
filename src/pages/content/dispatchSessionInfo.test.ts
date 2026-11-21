@@ -132,7 +132,7 @@ describe('document profile reporting', () => {
         currentPage: 'home' as const,
         feedSession: new FeedSessionManager(),
         bridgeData: { videos: [], settings: DEFAULT_SETTINGS, settingsAccountId: 'profile||',
-          cacheOwnerDataSyncId: 'profile||', cacheOwnerSessionIndex: 0,
+          cachePlaylistId: 'WL', cacheOwnerDataSyncId: 'profile||', cacheOwnerSessionIndex: 0,
           cacheStatus: 'ready' as const, cacheOwnerDelegatedSessionId: undefined },
       };
       expect(isCacheOwnerValid(context)).toBe(true);

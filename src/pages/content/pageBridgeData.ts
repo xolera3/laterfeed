@@ -6,5 +6,7 @@ export function acceptPageBridgeData(current: BridgePayload | null, incoming: Br
   // A playlist edit may replace the shared cache before this tab is reloaded.
   // Keep the old playlist's data and commands together until then.
   if (incoming.settings.playlistId !== current.settings.playlistId) return current;
+  if (current.cachePlaylistId !== null && incoming.cachePlaylistId !== null
+    && incoming.cachePlaylistId !== current.cachePlaylistId) return current;
   return { ...incoming, settings: current.settings };
 }

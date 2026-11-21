@@ -46,8 +46,8 @@ export type SyncType = 'quick' | 'full';
  * on every content-script load and sent across the bridge.
  *
  * - `awaiting-session`  No YouTube session stored yet (first install, no open YT tab).
- * - `pending-sync`      Session exists but no sync has ever completed (fresh install or
- *                       post-account-switch reset). Cache is intentionally empty.
+ * - `pending-sync`      The selected playlist needs a sync. When returning to Watch Later,
+ *                       the document may still receive the profile's previous playlist cache.
  * - `synced-empty`      At least one sync completed successfully; the WL playlist is
  *                       genuinely empty.
  * - `ready`             Cache contains videos; injection can proceed.
@@ -116,12 +116,14 @@ export interface SessionStorageSchema {
   lastOpportunisticAttemptTime?: number;
 }
 
-/** Payload sent from Isolated content script to MAIN world via CustomEvent. */
+/** Payload sent from Isolated content script to MAIN world via postMessage. */
 export interface BridgePayload {
   /** Diagnostic correlation only; never used for cache admission or rendering. */
   diagnosticDispatch?: number;
   videos: CachedVideo[];
   settings: AppSettings;
+  /** Source of the offered cache. Card commands use this playlist while settings define the next sync target. */
+  cachePlaylistId: string | null;
   /** Stable profile whose settings are included, independently of the cache owner. */
   settingsAccountId?: string;
   cacheOwnerDataSyncId?: string;

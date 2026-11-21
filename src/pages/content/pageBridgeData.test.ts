@@ -3,7 +3,7 @@ import { acceptPageBridgeData } from './pageBridgeData';
 import { DEFAULT_SETTINGS, type BridgePayload } from '../../shared/types';
 
 function payload(): BridgePayload {
-  return { videos: [], settings: { ...DEFAULT_SETTINGS }, cacheStatus: 'ready',
+  return { videos: [], settings: { ...DEFAULT_SETTINGS }, cachePlaylistId: 'WL', cacheStatus: 'ready',
     cacheOwnerSessionIndex: 0, cacheOwnerDelegatedSessionId: undefined };
 }
 
@@ -26,6 +26,16 @@ describe('page settings snapshot', () => {
     incoming.videos = [{ id: 'different', title: 'Different playlist', thumbnailUrl: 'https://example.com/image.jpg' }];
     expect(acceptPageBridgeData(first, incoming)).toBe(first);
     expect(acceptPageBridgeData(null, incoming)).toBe(incoming);
+  });
+
+  it('keeps the previous playlist and its cards together until reload after Watch Later syncs', () => {
+    const previous = { ...payload(), cachePlaylistId: 'PLprevious', cacheStatus: 'pending-sync' } satisfies BridgePayload;
+    previous.videos = [{ id: 'previous', title: 'Previous playlist', thumbnailUrl: 'https://example.com/image.jpg' }];
+    const unresolved = { ...payload(), cachePlaylistId: null };
+    expect(acceptPageBridgeData(unresolved, previous).videos).toBe(previous.videos);
+    const synced = payload();
+    expect(acceptPageBridgeData(previous, synced)).toBe(previous);
+    expect(acceptPageBridgeData(null, synced)).toBe(synced);
   });
 });
 

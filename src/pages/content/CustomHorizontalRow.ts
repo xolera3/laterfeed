@@ -128,7 +128,7 @@ export class CustomHorizontalRow {
       return;
     }
     const videos = getInjectableVideos(bridge);
-    if (videos.length === 0) {
+    if (!bridge.cachePlaylistId || videos.length === 0) {
       this.clear('no-eligible-videos');
       return;
     }
@@ -156,7 +156,7 @@ export class CustomHorizontalRow {
       }
     }
     this.view = new HorizontalRowView(contents, ordered,
-      { ...this.options, playlistId: bridge.settings.playlistId }, (reason, error) => this.fail(reason, error));
+      { ...this.options, playlistId: bridge.cachePlaylistId }, (reason, error) => this.fail(reason, error));
     this.view.mount();
     this.removal = new MutationObserver(() => {
       if (this.view && (!this.view.isAttached || this.view.root.parentElement !== grid || !this.homeBrowse())) {

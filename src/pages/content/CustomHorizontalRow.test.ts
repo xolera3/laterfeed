@@ -52,7 +52,7 @@ beforeEach(() => {
   bridge = {
     videos: Array.from({ length: 5 }, (_, index) => ({ id: `saved${index}`, title: `Saved ${index}`, thumbnailUrl: 'https://example.com/image.jpg' })),
     settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'first-row', horizontalTopRow: true, filterWatched: true },
-    cacheStatus: 'ready', cacheOwnerSessionIndex: 0, cacheOwnerDelegatedSessionId: undefined,
+    cachePlaylistId: 'WL', cacheStatus: 'ready', cacheOwnerSessionIndex: 0, cacheOwnerDelegatedSessionId: undefined,
   };
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
   row = new CustomHorizontalRow(() => context);

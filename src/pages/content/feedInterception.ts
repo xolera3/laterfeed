@@ -75,10 +75,11 @@ export function installFeedInterception(options: InterceptionOptions): () => voi
       const context = options.context();
       if (actionName === 'yt-open-popup-action') {
         const removal = v.safeParse(RemovalCommand, command);
-        if (isCacheOwnerValid(context) && removal.success && removal.output.openPopupAction.popup.notificationActionRenderer.actionButton.buttonRenderer.command.playlistEditEndpoint.playlistId === context.bridgeData?.settings.playlistId) {
-          const id = removal.output.openPopupAction.popup.notificationActionRenderer.actionButton.buttonRenderer.command.playlistEditEndpoint.actions[0]?.addedVideoId;
-          if (id) options.videoRemoved(id);
-        }
+        if (!removal.success || !isCacheOwnerValid(context)) return;
+        const { playlistId, actions } = removal.output.openPopupAction.popup.notificationActionRenderer.actionButton.buttonRenderer.command.playlistEditEndpoint;
+        if (playlistId !== context.bridgeData?.cachePlaylistId) return;
+        const id = actions[0]?.addedVideoId;
+        if (id) options.videoRemoved(id);
         return;
       }
 
