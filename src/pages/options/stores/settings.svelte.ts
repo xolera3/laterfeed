@@ -4,7 +4,7 @@ import * as v from 'valibot';
 import { AppSettingsSchema, DEFAULT_SETTINGS, SessionInfoSchema } from '../../../shared/schemas';
 import { isSessionAnonymous, isSessionUninitialized } from '../../../shared/session';
 import type { AppSettings, SessionInfo } from '../../../shared/schemas';
-import type { SyncProgress, SyncMeta, SyncResult } from '../../../shared/types';
+import type { SyncProgress, SyncMeta, SyncResult, SyncType } from '../../../shared/types';
 import {
   accountSettingsKey, loadAccountSettings, loadAccountSnapshot,
   loadSyncProgress, DEFAULT_SYNC_META,
@@ -74,15 +74,23 @@ export class SettingsStore {
   canSync = $derived(this.canEdit && this.selectedAccountIsActive && this.settings.enabled);
   syncMeta = $state<SyncMeta>({ ...DEFAULT_SYNC_META });
   syncProgress = $state<SyncProgress | null>(null);
-  syncStatus = $state<'idle' | 'syncing' | 'success' | 'error'>('idle');
+  syncStatus = $state<'idle' | 'syncing' | 'success' | 'error' | 'cancelled'>('idle');
   syncStatusPrimary = $state('');
   syncStatusSecondary = $state('');
   isLoggedOut = $state(false);
   needsYouTubeVisit = $state(false);
   toastMessage = $state<string | null>(null);
   toastIsError = $state(false);
-  isSyncing = $state(false);
-  syncingType = $state<'quick' | 'full' | null>(null);
+  private requestedSync = $state<{ id: string; type: SyncType } | null>(null);
+  private displayedSync = $derived(this.syncProgress
+    ? { id: this.syncProgress.runId, type: this.syncProgress.type, phase: this.syncProgress.phase }
+    : this.requestedSync ? { ...this.requestedSync, phase: 'fetching' } : null);
+  private cancellingRunId = $state<string | null>(null);
+  syncingType = $derived(this.displayedSync?.type ?? null);
+  isSyncing = $derived(this.displayedSync !== null);
+  isCancellingSync = $derived(this.cancellingRunId !== null);
+  canCancelSync = $derived(!!this.displayedSync?.id && this.displayedSync.phase === 'fetching'
+    && this.selectedAccountIsActive && !this.isCancellingSync);
 
   private boundAccount = false;
   private loadRevision = 0;
@@ -134,7 +142,7 @@ export class SettingsStore {
         this.settings = { ...(profile?.settings ?? DEFAULT_SETTINGS) };
       }
       this.syncMeta = this.selectedAccountIsActive ? syncMeta : { ...DEFAULT_SYNC_META };
-      this.applyProgress(this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null);
+      this.syncProgress = this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null;
       this.loaded = true;
       this.storageError = null;
     } catch (error) {
@@ -163,12 +171,6 @@ export class SettingsStore {
     }
   }
 
-  private applyProgress(progress: SyncProgress | null): void {
-    this.syncProgress = progress;
-    this.isSyncing = progress !== null;
-    this.syncingType = progress?.type ?? null;
-  }
-
   private clearSyncStatus(): void {
     clearTimeout(this.syncStatusResetTimeout);
     this.syncStatus = 'idle';
@@ -188,14 +190,16 @@ export class SettingsStore {
     this.toastTimeout = setTimeout(() => { this.toastMessage = null; }, TOAST_DISPLAY_DURATION_MS);
   };
 
-  async save(): Promise<void> {
+  async save(syncChangedPlaylist?: true): Promise<void> {
     const dataSyncId = this.selectedAccountId;
     if (!this.canEdit || !dataSyncId) return;
     const key = accountSettingsKey(dataSyncId);
     this.pendingSaves[key] = (this.pendingSaves[key] ?? 0) + 1;
     try {
       const settings = v.parse(AppSettingsSchema, $state.snapshot(this.settings));
-      const result: unknown = await chrome.runtime.sendMessage(withStorageVersion({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId, settings }));
+      const result: unknown = await chrome.runtime.sendMessage(withStorageVersion({
+        type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId, settings, ...(syncChangedPlaylist ? { syncChangedPlaylist } : {}),
+      }));
       if (typeof result !== 'object' || result === null || !('ok' in result) || result.ok !== true) {
         throw new Error('Account settings were not saved');
       }
@@ -210,6 +214,12 @@ export class SettingsStore {
     }
   }
 
+  async savePlaylistId(playlistId: string): Promise<void> {
+    this.updateSetting('playlistId', playlistId);
+    await this.save(true);
+    await this.loadAll();
+  }
+
   updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
     if (!this.canEdit) return;
     this.editRevision += 1;
@@ -220,19 +230,25 @@ export class SettingsStore {
     const dataSyncId = this.selectedAccountId;
     if (this.isSyncing || !this.canSync || !dataSyncId) return;
 
-    this.isSyncing = true;
-    this.syncingType = type === 'FULL_SYNC' ? 'full' : 'quick';
+    const runId = crypto.randomUUID();
+    this.requestedSync = { id: runId, type: type === 'FULL_SYNC' ? 'full' : 'quick' };
+    this.clearSyncStatus();
     this.syncStatus = 'syncing';
     this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
     this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
 
-    chrome.runtime.sendMessage(withStorageVersion({ type, dataSyncId }), (rawResult: unknown) => {
+    chrome.runtime.sendMessage(withStorageVersion({ type, dataSyncId, runId }), (rawResult: unknown) => {
       const lastError = chrome.runtime.lastError;
-      if (this.selectedAccountId !== dataSyncId || this.destroyed) return;
+      if (this.selectedAccountId !== dataSyncId || this.destroyed || this.requestedSync?.id !== runId) return;
+      this.requestedSync = null;
+      if (this.syncProgress?.runId === runId) this.syncProgress = null;
       const result = rawResult as SyncResult | undefined;
       const failed = lastError || result?.ok !== true;
 
-      if (failed) {
+      if (!lastError && result?.ok === false && result.cancelled) {
+        this.showSyncCancelled();
+        return;
+      } else if (failed) {
         this.syncStatus = 'error';
         this.syncStatusPrimary = 'Sync failed';
         this.syncStatusSecondary = (result && result.ok === false && result.error) || lastError?.message || 'Sync failed';
@@ -247,12 +263,43 @@ export class SettingsStore {
           ? `${result.videoCount} videos preserved (YouTube limited output)` : `${result.videoCount} videos cached`;
       }
 
-      this.isSyncing = false;
-      this.syncingType = null;
-      clearTimeout(this.syncStatusResetTimeout);
-      this.syncStatusResetTimeout = setTimeout(() => { void this.resetSyncStatus(); },
-        failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS);
+      this.scheduleSyncStatusReset(failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS);
     });
+  }
+
+  async cancelSync(): Promise<void> {
+    const dataSyncId = this.selectedAccountId;
+    const runId = this.displayedSync?.id;
+    if (!this.canCancelSync || !dataSyncId || !runId) return;
+    this.cancellingRunId = runId;
+    try {
+      const response: unknown = await chrome.runtime.sendMessage(withStorageVersion({ type: 'CANCEL_SYNC', dataSyncId, runId }));
+      if (this.destroyed) return;
+      if (typeof response !== 'object' || response === null || !('ok' in response) || response.ok !== true) {
+        throw new Error('Worker could not cancel sync');
+      }
+      await this.loadAll();
+      if ('cancelled' in response && response.cancelled === true && !this.isSyncing && !this.destroyed) {
+        this.showSyncCancelled();
+      }
+    } catch (error) {
+      logger.error('Could not cancel sync:', error);
+      if (!this.destroyed) this.showToast('Could not cancel sync', true);
+    } finally {
+      this.cancellingRunId = null;
+    }
+  }
+
+  protected showSyncCancelled(): void {
+    this.syncStatus = 'cancelled';
+    this.syncStatusPrimary = 'Sync cancelled';
+    this.syncStatusSecondary = '';
+    this.scheduleSyncStatusReset(SYNC_SUCCESS_RESET_DELAY_MS);
+  }
+
+  private scheduleSyncStatusReset(delay: number): void {
+    clearTimeout(this.syncStatusResetTimeout);
+    this.syncStatusResetTimeout = setTimeout(() => { void this.resetSyncStatus(); }, delay);
   }
 
   setupListeners(): () => void {

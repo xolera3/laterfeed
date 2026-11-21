@@ -30,6 +30,7 @@ vi.mock('./alarms', () => ({
 
 vi.mock('./syncRunner', () => ({
   cancelActiveSync: vi.fn(() => Promise.resolve()),
+  cancelRequestedSync: vi.fn(async () => true),
   runSingleSync: vi.fn(() =>
     Promise.resolve({
       ok: true,
@@ -324,7 +325,7 @@ describe('background service worker', () => {
       const sendResponse = vi.fn();
       messageListener({ type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'account-b||', settings }, {}, sendResponse);
       await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-      expect(sessionCoordinator.saveAccountSettings).toHaveBeenCalledWith('account-b||', settings);
+      expect(sessionCoordinator.saveAccountSettings).toHaveBeenCalledWith('account-b||', settings, undefined);
     });
 
     it('rejects a page-origin settings write', async () => {
@@ -431,7 +432,7 @@ describe('background service worker', () => {
 
         expect(handled).toBe(true);
         await vi.waitFor(() => {
-          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', undefined);
+          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'manual', undefined, undefined);
           expect(sendResponse).toHaveBeenCalledWith(syncResult);
         });
       });
@@ -445,7 +446,7 @@ describe('background service worker', () => {
 
         expect(handled).toBe(true);
         await vi.waitFor(() => {
-          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual', undefined);
+          expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'manual', undefined, undefined);
           expect(sendResponse).toHaveBeenCalledWith(syncResult);
         });
       });
@@ -494,6 +495,19 @@ describe('background service worker', () => {
           });
         });
       });
+    });
+
+    it('accepts cancellation only from an options view and forwards the selected run', async () => {
+      const sendResponse = vi.fn();
+      const runId = crypto.randomUUID();
+      const message = { type: 'CANCEL_SYNC', dataSyncId: 'account-a||', runId };
+      messageListener(message, { id: 'laterfeed', url: 'https://www.youtube.com/' }, sendResponse);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
+      expect(syncRunner.cancelRequestedSync).not.toHaveBeenCalled();
+
+      messageListener(message, { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html' }, sendResponse);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true, cancelled: true }));
+      expect(syncRunner.cancelRequestedSync).toHaveBeenCalledExactlyOnceWith('account-a||', runId);
     });
 
     describe('OPPORTUNISTIC_SYNC', () => {

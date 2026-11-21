@@ -50,7 +50,7 @@ sequenceDiagram
 
 Handles authenticated background fetching, playlist pagination, cache reconciliation, session transitions, and alarm scheduling:
 
-- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `OPPORTUNISTIC_SYNC` with 5-minute session storage cooldown, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile; stale requests cannot synchronize a different profile. Removal checks profile and playlist ownership. Settings writes come from extension controls.
+- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `CANCEL_SYNC`, `OPPORTUNISTIC_SYNC` with 5-minute session storage cooldown, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile. Cancellation from popup/options also identifies the exact running operation. Removal checks profile and playlist ownership. Settings writes come from extension controls.
 - **`storageMigrations.ts`**: Background-owned initialization and schema readiness coordinator. It gates background domain work; options/content clients use versioned readiness IPC. Current version 1 initializes directly, and the production migration registry is empty. See [storage migrations](storage-migrations.md) for initialization, recovery, journal protocol and persisted-data workflow, and [ADR 0007](decisions.md#0007-background-owned-versioned-storage-migrations) for the architectural decision.
 - **`alarms.ts`**: Schedules periodic alarms (`quick-sync`, `full-sync`) and bounded transient retry alarms (`full-sync-retry`). Ordinary worker activation preserves matching periodic deadlines and pending retries, repairing only missing or mismatched periodic alarms. Browser startup retains the immediate-quick policy. Reconciliation uses a promise queue without a startup-completed latch; scheduling mutations run sequentially and helpers propagate failures to their responsible caller, so a failed attempt does not suppress later repairs. Preserves constant base periodic cadence (never inflates 24h schedule), schedules one-shot retries (5m -> 15m -> 30m, max 3) on transient failures, and cleans up failure state on settings changes.
 - **`syncErrorClassifier.ts`**: Implements YouTube Web Client's 3-tier error model (`kG`/`vSk`), classifying failures into Type 1 (Network drops in Chrome & Firefox, timeouts), Type 2 (Transient HTTP 429, 503, 504), and Type 3 (Fatal HTTP 400/401/403/404/500/502, alert errors, missing auth, schema drift).
@@ -185,7 +185,9 @@ The studio is the default UI development workflow; usage and the roadmap are in 
 - `shared/plusSettings.ts` supplies the immutable downgrade policy for all stored YouTube profiles: Full Feed → default Top Row, Scrollable Top Row → off, custom playlist → `WL`, Full Sync limit >500 →500. Free values, profile names and unrelated preferences are preserved. The preview preserves cache metadata, and exposes an ended-access explanation through normal Plus navigation. Restoration changes access only; no shadow copy of old preferences exists. Adding Scrollable Top Row changes the access policy, not the persisted boolean shape: existing records remain valid and need no schema bump or conversion. The live background uses the same policy for receipt expiry, revocation and sign-out; see [ADR 0008](decisions.md#0008-plus-downgrade-reuses-playlist-source-separation).
 - Full Sync collection limits, Quick Sync reconciliation, and truncated-cache recovery are unchanged. Cache length is not used as an entitlement check.
 
-The selected playlist and cache source remain distinct: changing `settings.playlistId` to `WL` never relabels `syncMeta.syncedPlaylistId`. The central runner blocks all Quick Sync triggers on a source mismatch, and Full Sync replaces a different playlist's cache without merging it. Settings changes use the existing serialized coordinator, which cancels active sync before changing playlist or limit. Existing same-source truncation rescue can retain more than 500 cached videos. When the selected playlist is `WL`, a fresh document can render an existing custom-playlist cache for the same profile, including after a Plus downgrade or a manual return to Watch Later. The sync status remains pending until Full Sync commits `WL`. After the commit, a reload adopts the `WL` cache. When switching to a different custom playlist, a fresh document waits for that playlist's own cache. A playlist change uses the existing Full Sync schedule/manual action.
+The selected playlist and cache source remain distinct: changing `settings.playlistId` to `WL` never relabels `syncMeta.syncedPlaylistId`. The central runner blocks all Quick Sync triggers on a source mismatch, and Full Sync replaces a different playlist's cache without merging it. The settings coordinator resolves active sync before changing the playlist or limit. A manual save of a different playlist starts Full Sync for the active, enabled profile after saving. Plus downgrade keeps the existing Full Sync schedule. Existing same-source truncation rescue can retain more than 500 cached videos. When the selected playlist is `WL`, a fresh document can show an existing custom-playlist cache for the same profile. A reload after Full Sync commits adopts the `WL` cache. When switching to a different custom playlist, a fresh document waits for that playlist's own cache.
+
+During fetching, the running button animates its sync icon and reveals Cancel Sync on hover or keyboard focus. Devices without hover show Cancel Sync directly. The worker matches cancellation by profile and run ID, aborts the fetch and clears volatile progress. User cancellation keeps the selected playlist and prior cache and does not schedule a failure retry. During the atomic cache write, the status row reports saving and the button becomes unavailable. Run IDs live in worker memory and the existing session progress record.
 
 ---
 
@@ -332,11 +334,12 @@ interface BridgePayload {
 type ExtensionMessage = { storageSchemaVersion: number } & (
   | { type: 'GET_STORAGE_STATUS' }
   | { type: 'RETRY_STORAGE_INITIALIZATION' }
-  | { type: 'MANUAL_SYNC'; dataSyncId?: string }
-  | { type: 'FULL_SYNC'; dataSyncId?: string }
+  | { type: 'MANUAL_SYNC'; dataSyncId?: string; runId?: string }
+  | { type: 'FULL_SYNC'; dataSyncId?: string; runId?: string }
+  | { type: 'CANCEL_SYNC'; dataSyncId: string; runId: string }
   | { type: 'OPPORTUNISTIC_SYNC'; dataSyncId?: string }
   | { type: 'REPORT_SESSION'; payload: SessionInfo }
-  | { type: 'SAVE_ACCOUNT_SETTINGS'; dataSyncId: string; settings: AppSettings }
+  | { type: 'SAVE_ACCOUNT_SETTINGS'; dataSyncId: string; settings: AppSettings; syncChangedPlaylist?: true }
   | { type: 'REMOVE_CACHED_VIDEO'; dataSyncId: string; playlistId: string; videoId: string }
   | { type: 'APPEND_LOG'; payload: LogEntry }
 );

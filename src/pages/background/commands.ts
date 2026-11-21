@@ -132,6 +132,8 @@ export async function handleQuickSync(): Promise<void> {
 
     if (result.ok) {
       sendTabToast(activeTabId, 'Watch Later synced.', TOAST_DURATION_RESULT_MS);
+    } else if (result.cancelled) {
+      sendTabToast(activeTabId, 'Sync cancelled.', TOAST_DURATION_RESULT_MS);
     } else if (result.error !== 'Another sync is already running') {
       sendTabToast(activeTabId, 'Sync failed.', TOAST_DURATION_ERROR_MS);
     }

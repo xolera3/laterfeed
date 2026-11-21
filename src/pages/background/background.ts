@@ -7,7 +7,7 @@ import {
   setupAlarms,
   syncAlarmsOnSettingsChange,
 } from './alarms';
-import { cancelActiveSync, runSingleSync } from './syncRunner';
+import { cancelActiveSync, cancelRequestedSync, runSingleSync } from './syncRunner';
 import { fetchRemoteConfig } from './remoteConfig';
 import {
   appendSyncLog,
@@ -203,7 +203,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
 });
 
 function isOptionsSender(sender: chrome.runtime.MessageSender): boolean {
-  // Content scripts share our extension ID; only the popup/options page owns auth.
+  // Content scripts share our extension ID; these controls belong to the popup/options page.
   const optionsUrl = chrome.runtime.getURL('src/pages/options/index.html');
   const senderUrl = sender.url?.split(/[?#]/, 1)[0];
   return sender.id === chrome.runtime.id && senderUrl === optionsUrl;
@@ -257,7 +257,7 @@ function dispatchDomainMessage(
       sendResponse({ ok: false, error: 'Settings can only be changed from extension controls' });
       return;
     }
-    saveAccountSettings(validMessage.dataSyncId, validMessage.settings)
+    saveAccountSettings(validMessage.dataSyncId, validMessage.settings, validMessage.syncChangedPlaylist)
       .then(() => sendResponse({ ok: true }))
       .catch((error: unknown) => {
         bgLogger.error('Settings', 'Failed to save account settings', error);
@@ -294,12 +294,23 @@ function dispatchDomainMessage(
 
   if (validMessage.type === 'MANUAL_SYNC' || validMessage.type === 'FULL_SYNC') {
     const syncType: SyncType = validMessage.type === 'FULL_SYNC' ? 'full' : 'quick';
-    runSingleSync(syncType, 'manual', validMessage.dataSyncId)
+    runSingleSync(syncType, 'manual', validMessage.dataSyncId, validMessage.runId)
       .then((result) => sendResponse(result))
       .catch((error) => {
         bgLogger.error('Sync', 'Manual sync failed unexpectedly', error);
         const errorMessage = error instanceof Error ? error.message : String(error);
         sendResponse({ ok: false, syncType, error: errorMessage } satisfies SyncResult);
+      });
+    return;
+  }
+
+  if (validMessage.type === 'CANCEL_SYNC') {
+    if (!isOptionsSender(sender)) { sendResponse({ ok: false }); return; }
+    cancelRequestedSync(validMessage.dataSyncId, validMessage.runId)
+      .then(cancelled => sendResponse({ ok: true, cancelled }))
+      .catch((error: unknown) => {
+        bgLogger.error('Sync', 'Could not cancel sync', error);
+        sendResponse({ ok: false });
       });
     return;
   }

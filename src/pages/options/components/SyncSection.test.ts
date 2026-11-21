@@ -2,11 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import SyncSection from './SyncSection.svelte';
-import type { SettingsStore } from '../stores/settings.svelte';
+import { SettingsStore } from '../stores/settings.svelte';
 import { DEFAULT_PLAYLIST_ID } from '../../../shared/types';
 
 describe('SyncSection', () => {
-  function createMockStore(overrides?: Partial<SettingsStore>): SettingsStore {
+  function createMockStore(overrides?: Partial<Pick<SettingsStore, 'settings' | 'syncMeta' | 'syncProgress' | 'activeAccountId'>>): SettingsStore {
     const defaultSettings = {
       enabled: true,
       syncInterval: '30',
@@ -29,35 +29,22 @@ describe('SyncSection', () => {
       lastFullSyncTime: Date.now() - 3600000,
     };
 
-    const settings = {
+    const store = new SettingsStore();
+    store.settings = {
       ...defaultSettings,
       ...(overrides?.settings ?? {}),
     };
 
-    const updateSetting = vi.fn((key: string, value: unknown) => {
-      (settings as Record<string, unknown>)[key] = value;
-    });
-
-    return {
-      syncProgress: null,
-      syncStatus: 'idle',
-      syncStatusPrimary: '',
-      syncStatusSecondary: '',
-      isSyncing: false,
-      canEdit: true,
-      canSync: true,
-      selectedAccountIsActive: true,
-      syncingType: null,
-      save: vi.fn(() => Promise.resolve()),
-      triggerSync: vi.fn(),
-      ...overrides,
-      settings,
-      syncMeta: {
-        ...defaultSyncMeta,
-        ...(overrides?.syncMeta ?? {}),
-      },
-      updateSetting,
-    } as unknown as SettingsStore;
+    store.loaded = true;
+    store.selectedAccountId = 'account-a';
+    store.activeAccountId = overrides?.activeAccountId === undefined ? 'account-a' : overrides.activeAccountId;
+    store.syncMeta = { ...defaultSyncMeta, ...overrides?.syncMeta };
+    store.syncProgress = overrides?.syncProgress ?? null;
+    vi.spyOn(store, 'savePlaylistId').mockImplementation(async id => { store.updateSetting('playlistId', id); });
+    vi.spyOn(store, 'updateSetting');
+    vi.spyOn(store, 'triggerSync').mockImplementation(() => {});
+    vi.spyOn(store, 'cancelSync').mockImplementation(async () => {});
+    return store;
   }
 
   it('renders default Watch Later state correctly in View Mode', () => {
@@ -85,7 +72,7 @@ describe('SyncSection', () => {
   });
 
   it('does not offer sync or show another account cache while editing an inactive profile', () => {
-    render(SyncSection, { store: createMockStore({ canSync: false, selectedAccountIsActive: false }) });
+    render(SyncSection, { store: createMockStore({ activeAccountId: 'account-b' }) });
     expect(screen.getByText('Open this account on YouTube to sync its playlist.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /quick sync/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /full sync/i })).toBeDisabled();
@@ -183,7 +170,6 @@ describe('SyncSection', () => {
     await fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PL_new_list');
-    expect(store.save).toHaveBeenCalled();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
     // Status bar shows playlist changed
@@ -218,7 +204,6 @@ describe('SyncSection', () => {
     await fireEvent.blur(input);
 
     expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PL_blur_saved');
-    expect(store.save).toHaveBeenCalled();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
@@ -244,10 +229,43 @@ describe('SyncSection', () => {
     await vi.waitFor(() => {
       expect(store.updateSetting).toHaveBeenCalledWith('playlistId', 'PLpasted_id_999');
     });
-    expect(store.save).toHaveBeenCalled();
 
     const link = screen.getByTitle('Open playlist on YouTube') as HTMLAnchorElement;
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=PLpasted_id_999');
+  });
+
+  it.each(['quick', 'full'] as const)('uses the running %s button to cancel', async syncingType => {
+    const store = createMockStore({ syncProgress: { runId: 'test-run', type: syncingType, phase: 'fetching', fetched: 20, total: 500, page: 1, startedAt: 1000 } });
+    render(SyncSection, { store });
+    const button = screen.getByRole('button', { name: 'Cancel Sync' });
+    expect(button).toHaveAttribute('id', syncingType === 'quick' ? 'sync-btn' : 'full-sync-btn');
+    expect(button).toBeEnabled();
+    await fireEvent.click(button);
+    expect(store.cancelSync).toHaveBeenCalledOnce();
+    expect(store.triggerSync).not.toHaveBeenCalled();
+  });
+
+  it('shows saving in the status row and makes the Full Sync button unavailable', async () => {
+    const store = createMockStore({ syncProgress: { runId: 'test-run', type: 'full', phase: 'saving', fetched: 20, total: 500, page: 1, startedAt: 1000 } });
+    render(SyncSection, { store });
+    const button = screen.getByRole('button', { name: 'Full Sync' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Saving 20 videos…')).toBeVisible();
+    await fireEvent.click(button);
+    expect(store.cancelSync).not.toHaveBeenCalled();
+    expect(store.triggerSync).not.toHaveBeenCalled();
+  });
+
+  it('saves and displays the canonical ID for lowercase ll', async () => {
+    const store = createMockStore();
+    render(SyncSection, { store });
+    await fireEvent.click(screen.getByTitle('Edit playlist'));
+    const input = screen.getByRole('textbox');
+    await fireEvent.input(input, { target: { value: 'll' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(store.updateSetting).toHaveBeenCalledExactlyOnceWith('playlistId', 'LL');
+    expect(screen.getByText('Liked Videos')).toBeInTheDocument();
+    expect(screen.getByTitle('Open playlist on YouTube')).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=LL');
   });
 });

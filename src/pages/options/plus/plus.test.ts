@@ -315,7 +315,7 @@ describe('Plus in the extension settings', () => {
     await fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'real-profile',
+      type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: 'real-profile', syncChangedPlaylist: true,
       settings: expect.objectContaining({ playlistId: 'WL' }),
     })));
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();

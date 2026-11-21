@@ -675,6 +675,7 @@ describe('SettingsStore scoped sync results', () => {
     [{ ok: true, syncType: 'full', videoCount: 88, isTruncated: true }, 'Partial sync complete', 3500],
     [{ ok: true, syncType: 'full', videoCount: 120 }, 'Full sync complete', 3500],
     [{ ok: false, syncType: 'quick', error: 'Network error' }, 'Sync failed', 5000],
+    [{ ok: false, syncType: 'full', error: 'Sync cancelled', cancelled: true }, 'Sync cancelled', 3500],
   ])('scopes sync commands and resets the visible result', async (result, label, delay) => {
     sendMessage.mockImplementation((_message: unknown, callback: (response: SyncResult) => void) => callback(result));
     const store = new SettingsStore();
@@ -684,6 +685,22 @@ describe('SettingsStore scoped sync results', () => {
     expect(store.syncStatusPrimary).toBe(label);
     vi.advanceTimersByTime(delay);
     expect(store.syncStatus).toBe('idle');
+    store.destroy();
+  });
+
+  it('can cancel a full sync started by the worker after opening the popup', async () => {
+    const runId = crypto.randomUUID();
+    vi.mocked(storage.loadSyncProgress).mockResolvedValueOnce({
+      dataSyncId: ACCOUNT_A, runId, type: 'full', phase: 'fetching', fetched: 0, total: 500, page: 1, startedAt: 1000,
+    });
+    sendMessage.mockResolvedValue({ ok: true, cancelled: true });
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.canCancelSync).toBe(true);
+    await store.cancelSync();
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'CANCEL_SYNC', dataSyncId: ACCOUNT_A, runId }));
+    expect(store.isSyncing).toBe(false);
+    expect(store.syncStatusPrimary).toBe('Sync cancelled');
     store.destroy();
   });
 

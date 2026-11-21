@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DEFAULT_PLAYLIST_ID } from '../../../shared/types';
+  import { DEFAULT_PLAYLIST_ID, type SyncType } from '../../../shared/types';
   import { getSettingsContext, type SettingsStore } from '../stores/settings.svelte';
   import { extractPlaylistId, getPlaylistDisplayName } from '../formatters';
   import SyncStatusBar from './SyncStatusBar.svelte';
@@ -19,53 +19,20 @@
   const plus = getPlusContext();
   const needsPlaylistAccess = $derived(store.settings.playlistId === DEFAULT_PLAYLIST_ID && plus?.canUsePlaylist === false);
 
-  function getInitialPlaylistId(): string {
-    const s = props.store ?? getSettingsContext();
-    return s.settings.playlistId === DEFAULT_PLAYLIST_ID ? '' : s.settings.playlistId;
-  }
-
-  let localPlaylistId = $state(getInitialPlaylistId());
-  let isEditing = $state(false);
-  let draftPlaylistId = $state(getInitialPlaylistId());
+  let editor = $state<'view' | 'edit' | 'saving'>('view');
+  let draftPlaylistId = $state('');
   let inputRef = $state<HTMLInputElement | null>(null);
   let editButton = $state<HTMLButtonElement | null>(null);
 
-  $effect(() => {
-    // Keep local input in sync if store changes from storage (e.g. sync between tabs)
-    const normalized =
-      store.settings.playlistId === DEFAULT_PLAYLIST_ID ? '' : store.settings.playlistId;
-    if (!isEditing && localPlaylistId !== normalized) {
-      localPlaylistId = normalized;
-      draftPlaylistId = normalized;
-    }
-  });
-
-  async function applyPlaylistId(raw: string) {
-    const extracted = extractPlaylistId(raw);
-    const finalVal = extracted === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
-    if (finalVal !== store.settings.playlistId && finalVal !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
-      plus.request();
-      return false;
-    }
-    localPlaylistId = finalVal === DEFAULT_PLAYLIST_ID ? '' : finalVal;
-    draftPlaylistId = localPlaylistId;
-
-    if (store.settings.playlistId !== finalVal) {
-      store.updateSetting('playlistId', finalVal);
-      await store.save();
-    }
-    return true;
-  }
-
   function startEditing() {
-    if (!store.canEdit) return;
+    if (!store.canEdit || editor !== 'view') return;
     // A saved custom source must remain editable so Free users can return to WL.
     if (needsPlaylistAccess && plus) {
       plus.request();
       return;
     }
-    draftPlaylistId = localPlaylistId;
-    isEditing = true;
+    draftPlaylistId = currentTargetId === DEFAULT_PLAYLIST_ID ? '' : currentTargetId;
+    editor = 'edit';
     queueMicrotask(() => {
       inputRef?.focus();
       inputRef?.select();
@@ -73,18 +40,28 @@
   }
 
   function cancelEditing() {
-    draftPlaylistId = localPlaylistId;
-    isEditing = false;
+    editor = 'view';
     queueMicrotask(() => editButton?.focus());
   }
 
-  async function saveEditing() {
-    if (!isEditing) return true;
+  async function saveEditing(raw = draftPlaylistId) {
+    if (editor !== 'edit') return;
     const restoreFocus = document.activeElement === inputRef;
-    const applied = await applyPlaylistId(draftPlaylistId);
-    isEditing = false;
-    if (applied && restoreFocus) queueMicrotask(() => editButton?.focus());
-    return applied;
+    const previous = store.settings.playlistId;
+    const playlistId = extractPlaylistId(raw);
+    editor = 'saving';
+    try {
+      if (playlistId !== previous) {
+        if (playlistId !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
+          plus.request();
+          return;
+        }
+        await store.savePlaylistId(playlistId);
+      }
+    } finally {
+      editor = 'view';
+      if (restoreFocus) queueMicrotask(() => editButton?.focus());
+    }
   }
 
   function handleBlur() {
@@ -95,20 +72,14 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       void saveEditing();
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && editor === 'edit') {
       e.preventDefault();
       cancelEditing();
     }
   }
 
-  function handleCardClick() {
-    if (!isEditing) {
-      startEditing();
-    }
-  }
-
   function handleCardKeyDown(e: KeyboardEvent) {
-    if (!isEditing && (e.key === 'Enter' || e.key === ' ')) {
+    if (editor === 'view' && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       startEditing();
     }
@@ -118,13 +89,11 @@
     const pasted = e.clipboardData?.getData('text');
     if (pasted && /[?&]list=/i.test(pasted)) {
       e.preventDefault();
-      void applyPlaylistId(pasted).then(() => {
-        isEditing = false;
-      });
+      void saveEditing(pasted);
     }
   }
 
-  const currentTargetId = $derived(extractPlaylistId(localPlaylistId));
+  const currentTargetId = $derived(store.settings.playlistId);
   const syncedTargetId = $derived(store.syncMeta.syncedPlaylistId);
   const isPlaylistChanged = $derived(currentTargetId !== syncedTargetId);
   const activePlaylistTitle = $derived(
@@ -133,24 +102,26 @@
   const playlistDisplayName = $derived(
     getPlaylistDisplayName(currentTargetId, activePlaylistTitle)
   );
-  const playlistUrl = $derived(`https://www.youtube.com/playlist?list=${currentTargetId}`);
+  const playlistUrl = $derived(`https://www.youtube.com/playlist?list=${encodeURIComponent(currentTargetId)}`);
 
-  async function handleQuickSync() {
-    if (isEditing) {
-      if (!await saveEditing()) return;
-    } else {
-      if (!await applyPlaylistId(localPlaylistId)) return;
-    }
-    store.triggerSync('MANUAL_SYNC');
-  }
+  const syncActions = [
+    { type: 'quick', id: 'sync-btn', label: 'Quick Sync', Icon: QuickSyncIcon },
+    { type: 'full', id: 'full-sync-btn', label: 'Full Sync', Icon: FullSyncIcon },
+  ] as const;
+  const cancelLabel = 'Cancel Sync';
 
-  async function handleFullSync() {
-    if (isEditing) {
-      if (!await saveEditing()) return;
-    } else {
-      if (!await applyPlaylistId(localPlaylistId)) return;
+  async function handleSync(type: SyncType) {
+    if (store.isSyncing) {
+      if (store.syncingType === type && store.canCancelSync) await store.cancelSync();
+    } else if (editor === 'edit') {
+      const changed = extractPlaylistId(draftPlaylistId) !== currentTargetId;
+      await saveEditing();
+      if (!changed && store.canSync && (type === 'full' || !isPlaylistChanged)) {
+        store.triggerSync(type === 'full' ? 'FULL_SYNC' : 'MANUAL_SYNC');
+      }
+    } else if (editor === 'view' && store.canSync && (type === 'full' || !isPlaylistChanged)) {
+      store.triggerSync(type === 'full' ? 'FULL_SYNC' : 'MANUAL_SYNC');
     }
-    store.triggerSync('FULL_SYNC');
   }
 </script>
 
@@ -162,15 +133,15 @@
 
   <!-- Living Input Container / Card -->
   <div
-    class="playlist-card {isEditing ? 'editing' : ''}"
+    class="playlist-card {editor !== 'view' ? 'editing' : ''}"
     role="button"
-    tabindex={store.canEdit && !isEditing ? 0 : -1}
+    tabindex={store.canEdit && editor === 'view' ? 0 : -1}
     aria-disabled={!store.canEdit}
-    onclick={handleCardClick}
+    onclick={startEditing}
     onkeydown={handleCardKeyDown}
-    title={isEditing ? '' : 'Click to change playlist ID or URL'}
+    title={editor !== 'view' ? '' : 'Click to change playlist ID or URL'}
   >
-    {#if !isEditing}
+    {#if editor === 'view'}
       <div class="playlist-meta">
         <span class="playlist-title" title={playlistDisplayName}>
           {playlistDisplayName}
@@ -222,6 +193,7 @@
         class="playlist-inline-input"
         autocomplete="off"
         spellcheck="false"
+        readonly={editor === 'saving'}
         bind:value={draftPlaylistId}
         onblur={handleBlur}
         onkeydown={handleKeyDown}
@@ -237,27 +209,38 @@
   {/if}
 
   <div class="sync-actions-row">
-    <button
-      id="sync-btn"
-      class="btn btn-secondary sync-btn"
-      title={isPlaylistChanged ? 'Full Sync is required when changing playlist' : 'Syncs the latest 20 videos (Shortcut: Alt + Shift + S)'}
-      disabled={!store.canSync || store.isSyncing || isPlaylistChanged}
-      onclick={handleQuickSync}
-    >
-      <QuickSyncIcon class="btn-icon {store.syncingType === 'quick' && store.isSyncing ? 'spinning' : ''}" />
-      <span>Quick Sync</span>
-    </button>
-
-    <button
-      id="full-sync-btn"
-      class="btn {isPlaylistChanged ? 'btn-primary' : 'btn-secondary'} sync-btn"
-      title="Deep syncs the entire playlist (up to {store.settings.maxVideos} videos)"
-      disabled={!store.canSync || store.isSyncing}
-      onclick={handleFullSync}
-    >
-      <FullSyncIcon class="btn-icon {store.syncingType === 'full' && store.isSyncing ? 'spinning' : ''}" />
-      <span>Full Sync</span>
-    </button>
+    {#each syncActions as { type, id, label, Icon } (type)}
+      {@const active = store.syncingType === type}
+      {@const canCancel = active && store.canCancelSync}
+      {@const idleTitle = type === 'full' ? `Syncs the playlist (up to ${store.settings.maxVideos} videos)`
+        : isPlaylistChanged ? 'Full Sync is required after changing playlists' : 'Syncs the latest 20 videos (Shortcut: Alt + Shift + S)'}
+      <button
+        {id}
+        type="button"
+        class="btn {type === 'full' && isPlaylistChanged && !store.isSyncing ? 'btn-primary' : 'btn-secondary'} sync-btn"
+        class:can-cancel={canCancel}
+        aria-label={canCancel ? cancelLabel : label}
+        title={canCancel ? cancelLabel : active ? undefined : idleTitle}
+        disabled={!active && (!store.canSync || store.isSyncing || editor === 'saving' || (type === 'quick' && isPlaylistChanged))}
+        aria-disabled={active && !canCancel}
+        onpointerdown={(event) => {
+          // The click handles an open draft. Blur would save first and could turn this click into Cancel Sync.
+          if (editor === 'edit' && event.button === 0) event.preventDefault();
+        }}
+        onclick={() => { void handleSync(type); }}
+      >
+        <span class="sync-button-content sync-label" aria-hidden="true">
+          <Icon class="btn-icon {active ? 'spinning' : ''}" />
+          {label}
+        </span>
+        <span class="sync-button-content cancel-label" aria-hidden="true">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <rect x="4" y="4" width="8" height="8" rx="1" />
+          </svg>
+          {cancelLabel}
+        </span>
+      </button>
+    {/each}
   </div>
 </section>
 
@@ -405,17 +388,51 @@ a.ghost-icon-btn:hover :global(svg) {
 }
 
 .sync-actions-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     width: 100%;
 }
 
 .sync-btn {
-    flex: 1;
+    display: grid;
     justify-content: center;
     padding: 8px 12px;
     font-size: var(--text-sm);
     font-weight: 500;
+}
+
+/* Both labels occupy the same grid cell so changing visibility preserves its size. */
+.sync-button-content {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: inherit;
+}
+
+.sync-label {
+    visibility: var(--sync-label-visibility, visible);
+}
+
+.cancel-label {
+    visibility: var(--cancel-label-visibility, hidden);
+}
+
+.sync-btn.can-cancel:is(:hover, :focus-visible) {
+    --sync-label-visibility: hidden;
+    --cancel-label-visibility: visible;
+}
+
+@media (hover: none) {
+    .sync-btn.can-cancel {
+        --sync-label-visibility: hidden;
+        --cancel-label-visibility: visible;
+    }
+}
+
+.sync-btn[aria-disabled='true'] {
+    cursor: wait;
 }
 
 :global(:where(html.is-compact)) .playlist-card {

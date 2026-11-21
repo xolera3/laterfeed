@@ -1,6 +1,7 @@
 import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
 import * as v from 'valibot';
 import type { LaterFeedPlusState } from '../../../shared/laterfeedPlus';
+import type { SyncType } from '../../../shared/types';
 import { accountSettingsKey, DEFAULT_SYNC_META } from '../../../shared/storage';
 import { SettingsStore } from '../stores/settings.svelte';
 import {
@@ -33,6 +34,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   offerState = $state<PlusOfferState>({ status: 'ready', offer: PREVIEW_OFFER });
   onRequest = () => { window.location.hash = 'plus'; };
   private stopPreviewListener: (() => void) | undefined;
+  private previewSyncTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
@@ -111,7 +113,35 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     else this.showToast(this.error, true);
   }
 
-  override triggerSync(): void { this.showToast('UI preview — no YouTube sync was started'); }
+  override async savePlaylistId(playlistId: string): Promise<void> {
+    this.updateSetting('playlistId', playlistId);
+    if (!this.persist()) {
+      this.showToast(this.error, true);
+      return;
+    }
+    if (!this.canSync) return;
+    clearTimeout(this.previewSyncTimer);
+    this.simulateSync('full');
+  }
+
+  override triggerSync(type: 'FULL_SYNC' | 'MANUAL_SYNC'): void {
+    if (this.canSync && !this.isSyncing) this.simulateSync(type === 'FULL_SYNC' ? 'full' : 'quick');
+  }
+
+  private simulateSync(type: SyncType): void {
+    this.syncProgress = { type, runId: crypto.randomUUID(), phase: 'fetching', fetched: 20, total: this.settings.maxVideos, page: 1, startedAt: Date.now() };
+    this.previewSyncTimer = setTimeout(() => {
+      this.syncProgress = null;
+      this.showToast('Preview sync complete');
+    }, 12000);
+  }
+
+  override async cancelSync(): Promise<void> {
+    if (!this.canCancelSync) return;
+    clearTimeout(this.previewSyncTimer);
+    this.syncProgress = null;
+    this.showSyncCancelled();
+  }
 
   override setupListeners(): () => void {
     const update = (event: StorageEvent) => {
@@ -123,6 +153,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   }
 
   override destroy(): void {
+    clearTimeout(this.previewSyncTimer);
     this.stopPreviewListener?.();
     super.destroy();
   }

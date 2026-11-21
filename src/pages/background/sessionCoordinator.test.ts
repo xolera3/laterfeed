@@ -16,6 +16,7 @@ vi.mock('../../shared/storage', async () => {
     loadSessionInfo: vi.fn(),
     loadSettings: vi.fn(),
     saveSettings: vi.fn(() => Promise.resolve()),
+    resetFullSyncFailureCount: vi.fn(() => Promise.resolve()),
     resetAccountSession: vi.fn(),
   };
 });
@@ -26,6 +27,7 @@ vi.mock('./innertubeCache', () => ({
 
 vi.mock('./syncRunner', () => ({
   cancelActiveSync: vi.fn(() => Promise.resolve()),
+  startSync: vi.fn(async () => ({ result: Promise.resolve({ ok: true, syncType: 'full', videoCount: 20 }) })),
   runSingleSync: vi.fn(() => Promise.resolve({ ok: true, syncType: 'quick', videoCount: 20 })),
 }));
 
@@ -224,5 +226,27 @@ describe('sessionCoordinator', () => {
 
     expect(storage.saveSettings).toHaveBeenCalledWith(nextSettings, 'account-a||');
     expect(alarms.syncAlarmsOnSettingsChange).toHaveBeenCalledWith(DEFAULT_SETTINGS, nextSettings);
+  });
+
+  it('starts full sync only after an active profile saves a different playlist', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
+    const settings = { ...DEFAULT_SETTINGS, playlistId: 'PL_new' };
+    await saveAccountSettings('account-b||', settings, true);
+    await saveAccountSettings('account-a||', DEFAULT_SETTINGS, true);
+    const previous = { ...settings, playlistId: 'PL_other' };
+    await saveAccountSettings('account-a||', previous);
+    expect(syncRunner.startSync).not.toHaveBeenCalled();
+
+    vi.mocked(storage.loadSettings).mockResolvedValue(previous);
+    await saveAccountSettings('account-a||', settings, true);
+    expect(syncRunner.startSync).toHaveBeenCalledExactlyOnceWith('full', 'playlist-change', 'account-a||');
+    expect(storage.saveSettings).toHaveBeenCalledBefore(vi.mocked(syncRunner.startSync));
+  });
+
+  it('does not auto-sync a failed playlist save', async () => {
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
+    vi.mocked(storage.saveSettings).mockRejectedValueOnce(new Error('Write failed'));
+    await expect(saveAccountSettings('account-a||', { ...DEFAULT_SETTINGS, playlistId: 'PL_new' }, true)).rejects.toThrow('Write failed');
+    expect(syncRunner.startSync).not.toHaveBeenCalled();
   });
 });

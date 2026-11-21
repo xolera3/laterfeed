@@ -77,6 +77,19 @@ describe('SyncStatusBar', () => {
     expect(dot).toHaveClass('spinning');
   });
 
+  it('keeps an empty secondary row when cancellation has no details', () => {
+    const store = {
+      syncStatus: 'cancelled',
+      syncStatusPrimary: 'Sync cancelled',
+      syncStatusSecondary: '',
+      syncMeta: { cachedVideoCount: 42 },
+    } as unknown as SettingsStore;
+
+    const { container } = render(SyncStatusBar, { store });
+    expect(screen.getByText('Sync cancelled')).toBeVisible();
+    expect(container.querySelector('.sync-secondary-row')).toBeEmptyDOMElement();
+  });
+
   it('error state takes precedence over isPlaylistChanged: true', () => {
     const mockStore = {
       syncStatus: 'error',

@@ -11,9 +11,11 @@
   const store = $derived(propStore ?? getSettingsContext());
 
   const effectiveStatus = $derived.by(() => {
+    if (store.isCancellingSync || store.syncProgress != null) return 'syncing';
     if (store.syncStatus === 'error') return 'error';
     if (store.syncStatus === 'success') return 'success';
-    if (store.syncStatus === 'syncing' || store.syncProgress != null) return 'syncing';
+    if (store.syncStatus === 'cancelled') return 'cancelled';
+    if (store.syncStatus === 'syncing') return 'syncing';
     return 'idle';
   });
 
@@ -32,13 +34,13 @@
   const idleSecondaryFull = $derived(formatRelativeTime(store.syncMeta.lastFullSyncTime));
 
   const displayStatus = $derived.by(() => {
+    if (store.isCancellingSync) return { isError: false, primary: 'Cancelling sync…', secondary: '' };
     if (effectiveStatus === 'syncing' && store.syncProgress) {
       const p = store.syncProgress;
       const typeStr = p.type === 'full' ? 'Full sync' : 'Quick sync';
       
-      // Saving is instant, so there's no need for a separate 'Saving...' status.
-      // Errors during saving will be caught and displayed by the error state.
-      const primary = `Fetching page ${p.page} (${p.fetched} videos)…`;
+      const primary = p.phase === 'saving' ? `Saving ${p.fetched} videos…`
+        : p.page === 0 ? 'Connecting to YouTube…' : `Fetching page ${p.page} (${p.fetched} videos)…`;
 
       return {
         isError: false,
@@ -89,9 +91,9 @@
         {#if displayStatus.isError}<span class="sync-error-text">{displayStatus.primary}</span>
         {:else}{displayStatus.primary}{/if}
       </span>
-      {#if displayStatus.secondary}
-        <span class="sync-secondary-row"><span>{displayStatus.secondary}</span></span>
-      {/if}
+      <span class="sync-secondary-row">
+        {#if displayStatus.secondary}<span>{displayStatus.secondary}</span>{/if}
+      </span>
     {/if}
   </span>
 </div>
@@ -107,7 +109,6 @@
     border-radius: var(--radius-md);
     font-size: 13px;
     color: var(--text-muted);
-    min-height: 52px;
 }
 
 .sync-info-compact .status-dot {
@@ -120,6 +121,11 @@
     gap: 3px;
     flex: 1;
     min-width: 0;
+}
+
+.sync-primary-row,
+.sync-secondary-row {
+    min-block-size: 1lh;
 }
 
 .sync-primary-row {

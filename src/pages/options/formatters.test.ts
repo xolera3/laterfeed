@@ -154,6 +154,9 @@ describe('formatters', () => {
     it('preserves raw alphanumeric playlist IDs', () => {
       expect(extractPlaylistId('PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau')).toBe('PL4fGSIndQ_t0U3iAejkqG0Lco1hReaoau');
       expect(extractPlaylistId('LL')).toBe('LL');
+      expect(extractPlaylistId('  ll  ')).toBe('LL');
+      expect(extractPlaylistId('https://www.youtube.com/playlist?list=lm')).toBe('LM');
+      expect(extractPlaylistId('PLlowerAndUpper')).toBe('PLlowerAndUpper');
       expect(extractPlaylistId('RD12345')).toBe('RD12345');
     });
   });

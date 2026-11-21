@@ -62,10 +62,12 @@ export type SessionReportResult =
 export type SyncResult =
   | { ok: true; syncType: 'quick'; freshCount: number; totalCached: number }
   | { ok: true; syncType: 'full'; videoCount: number; isTruncated?: boolean }
-  | { ok: false; syncType: SyncType; error: string };
+  | { ok: false; syncType: SyncType; error: string; cancelled?: true };
 
 /** Volatile sync progress — stored in chrome.storage.session for live UI updates. */
 export interface SyncProgress {
+  /** Identifies the running operation across options views; absent on older session records. */
+  runId?: string;
   /** Owner of this volatile update; legacy unscoped progress is not displayed. */
   dataSyncId?: string;
   type: SyncType;

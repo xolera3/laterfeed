@@ -62,36 +62,26 @@ export function clampWatchedThreshold(value: string | number): number {
   return clampNumber(value, MIN_WATCHED_THRESHOLD, MAX_WATCHED_THRESHOLD, DEFAULT_WATCHED_THRESHOLD);
 }
 
-/** Extracts a normalized playlist ID from a raw ID or YouTube playlist/video URL. */
+const SYSTEM_PLAYLIST_NAMES = new Map([
+  [DEFAULT_PLAYLIST_ID, 'Watch Later'],
+  ['LL', 'Liked Videos'],
+  ['LM', 'Liked Music'],
+]);
+
+/** Extracts a playlist ID and canonicalizes only known system aliases. */
 export function extractPlaylistId(input?: string): string {
   const trimmed = (input ?? '').trim();
-  if (!trimmed || trimmed.toUpperCase() === DEFAULT_PLAYLIST_ID) {
-    return DEFAULT_PLAYLIST_ID;
-  }
-
   const listMatch = /[?&]list=([a-zA-Z0-9_-]+)/i.exec(trimmed);
-  if (listMatch?.[1]) {
-    const extracted = listMatch[1];
-    return extracted.toUpperCase() === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : extracted;
-  }
-
-  return trimmed;
+  const id = listMatch?.[1] ?? trimmed;
+  const upper = id.toUpperCase();
+  if (!id) return DEFAULT_PLAYLIST_ID;
+  return SYSTEM_PLAYLIST_NAMES.has(upper) ? upper : id;
 }
 
 /** Returns a human-friendly display name for standard YouTube system playlists or fallback for custom ones. */
 export function getPlaylistDisplayName(playlistId?: string, customTitle?: string): string {
-  const normalized = (playlistId || '').trim().toUpperCase();
-
-  // Canonical YouTube system playlists always use consistent UI names
-  if (!normalized || normalized === DEFAULT_PLAYLIST_ID) {
-    return 'Watch Later';
-  }
-  if (normalized === 'LL') {
-    return 'Liked Videos';
-  }
-  if (normalized === 'LM') {
-    return 'Liked Music';
-  }
+  const systemName = SYSTEM_PLAYLIST_NAMES.get(extractPlaylistId(playlistId));
+  if (systemName) return systemName;
 
   // Custom user playlists prioritize their real YouTube title
   const trimmedTitle = customTitle?.trim();

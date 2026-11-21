@@ -5,7 +5,7 @@ import { loadSessionInfo, loadSettings, resetAccountSession, resetFullSyncFailur
 import type { AppSettings, SessionInfo, SessionReportResult } from '../../shared/types';
 import { clearAllAlarms, setupAlarms, syncAlarmsOnSettingsChange, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './alarms';
 import { bgLogger } from './backgroundLogger';
-import { cancelActiveSync, runSingleSync } from './syncRunner';
+import { cancelActiveSync, runSingleSync, startSync } from './syncRunner';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { runAccountOperation } from './accountOperations';
 import { hasPlusAccess } from './plusAccount';
@@ -92,7 +92,7 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
 }
 
 /** All preference writes go through the worker, including keyboard shortcuts. */
-export function saveAccountSettings(dataSyncId: string, settings: AppSettings): Promise<void> {
+export function saveAccountSettings(dataSyncId: string, settings: AppSettings, syncChangedPlaylist = false): Promise<void> {
   return runAccountOperation(async () => {
     if ((settings.displayMode === 'full-feed' || settings.horizontalTopRow || settings.playlistId !== DEFAULT_PLAYLIST_ID || settings.maxVideos > FREE_SYNC_LIMIT)
       && !await hasPlusAccess()) throw new Error('Plus access is required for this setting.');
@@ -104,9 +104,22 @@ export function saveAccountSettings(dataSyncId: string, settings: AppSettings): 
     }
     await saveSettings(settings, dataSyncId);
     if (previous) {
-      if (previous.playlistId !== settings.playlistId) await resetFullSyncFailureCount();
-      try { await syncAlarmsOnSettingsChange(previous, settings); }
+      const playlistChanged = previous.playlistId !== settings.playlistId;
+      try {
+        if (playlistChanged) await resetFullSyncFailureCount();
+        await syncAlarmsOnSettingsChange(previous, settings);
+      }
       catch (error) { bgLogger.error('Alarms', 'Could not update alarms after saving account settings', error); }
+      if (syncChangedPlaylist && playlistChanged && settings.enabled) {
+        try {
+          // Claim the run under the same account operation as the save. Fetching itself runs outside the queue.
+          const { result } = await startSync('full', 'playlist-change', dataSyncId);
+          void result.catch(error => bgLogger.error('Sync', 'Playlist change full sync failed unexpectedly', error));
+        } catch (error) {
+          bgLogger.error('Sync', 'Could not start full sync after saving the playlist', error);
+        }
+        return;
+      }
       if (!previous.enabled && settings.enabled) {
         try {
           await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {

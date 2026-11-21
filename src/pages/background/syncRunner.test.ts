@@ -4,7 +4,7 @@ import * as storage from '../../shared/storage';
 import * as sync from './sync';
 import * as alarms from './alarms';
 import { bgLogger } from './backgroundLogger';
-import { cancelActiveSync, runSingleSync } from './syncRunner';
+import { cancelActiveSync, cancelRequestedSync, runSingleSync } from './syncRunner';
 
 vi.mock('./sync', () => ({
   syncWatchLaterQuick: vi.fn(),
@@ -98,6 +98,37 @@ describe('syncRunner cancellation', () => {
 
     await expect(result).resolves.toEqual({ ok: false, syncType: 'quick', error: 'Sync aborted' });
     expect(receivedSignal!.aborted).toBe(true);
+  });
+
+  it('cancels only the displayed run for the matching account without scheduling a retry', async () => {
+    const runId = crypto.randomUUID();
+    vi.mocked(sync.syncWatchLaterFull).mockImplementationOnce(async (_limit, _progress, { signal }) => {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
+    const result = runSingleSync('full', 'manual', signedInSession.dataSyncId, runId);
+    await vi.waitFor(() => expect(sync.syncWatchLaterFull).toHaveBeenCalledOnce());
+    await expect(cancelRequestedSync('account-b||', runId)).resolves.toBe(false);
+    await expect(cancelRequestedSync('account-a||', crypto.randomUUID())).resolves.toBe(false);
+    await expect(cancelRequestedSync('account-a||', runId)).resolves.toBe(true);
+    await expect(result).resolves.toMatchObject({ ok: false, cancelled: true });
+    expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
+    expect(storage.clearSyncProgress).toHaveBeenCalledOnce();
+  });
+
+  it('lets a sync that entered the saving phase complete', async () => {
+    const runId = crypto.randomUUID();
+    const commit = Promise.withResolvers<{ videoCount: number }>();
+    vi.mocked(sync.syncWatchLaterFull).mockImplementationOnce(async (_limit, progress) => {
+      await progress?.({ type: 'full', phase: 'saving', fetched: 20, total: 500, page: 1, startedAt: 1000 });
+      return commit.promise;
+    });
+    const result = runSingleSync('full', 'manual', signedInSession.dataSyncId, runId);
+    await vi.waitFor(() => expect(storage.saveSyncProgress).toHaveBeenCalledWith(expect.objectContaining({ runId, phase: 'saving' })));
+    await expect(cancelRequestedSync('account-a||', runId)).resolves.toBe(false);
+    commit.resolve({ videoCount: 20 });
+    await expect(result).resolves.toMatchObject({ ok: true, videoCount: 20 });
   });
 
   it('aborts sync with tab-required message when sessionIndex is undefined', async () => {
