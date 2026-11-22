@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../shared/schemas';
 import type { AppSettings } from '../../shared/types';
+import { IDENTITY_STORAGE_KEY } from './identityStore';
 
 vi.mock('./syncRunner', () => ({
   cancelActiveSync: vi.fn(() => Promise.resolve()),
@@ -34,7 +35,7 @@ describe('background storage and alarm lifecycle integration', () => {
   async function createAlarm(name: string, info: chrome.alarms.AlarmCreateInfo): Promise<void> {
     alarms.set(name, {
       name,
-      scheduledTime: Date.now() + (info.delayInMinutes ?? info.periodInMinutes ?? 0) * 60_000,
+      scheduledTime: info.when ?? Date.now() + (info.delayInMinutes ?? info.periodInMinutes ?? 0) * 60_000,
       ...(info.periodInMinutes === undefined ? {} : { periodInMinutes: info.periodInMinutes }),
     });
   }
@@ -52,7 +53,7 @@ describe('background storage and alarm lifecycle integration', () => {
             for (const key of typeof keys === 'string' ? [keys] : keys) delete stored[key];
           }),
         },
-        session: { remove: vi.fn(async () => undefined) },
+        session: { remove: vi.fn(async () => undefined), set: vi.fn(async () => undefined) },
         onChanged: { addListener: vi.fn() },
       },
       alarms: {
@@ -70,6 +71,7 @@ describe('background storage and alarm lifecycle integration', () => {
         getURL: vi.fn(() => 'chrome-extension://test/'),
       },
       commands: { onCommand: { addListener: vi.fn() } },
+      identity: {},
     };
   }
 
@@ -190,6 +192,30 @@ describe('background storage and alarm lifecycle integration', () => {
     expect(alarms.get(quick.name)).toEqual(quick);
     expect(alarms.get(full.name)).toEqual(full);
     expect(alarms.get(retry.name)).toEqual(retry);
+  });
+
+  it('restores a missing LaterFeed renewal alarm and preserves it across the next worker activation', async () => {
+    const origin = 'https://api.example.test';
+    const name = 'laterfeed-session-renewal';
+    const retryAt = initialTime + 37_500;
+    vi.stubGlobal('__LATERFEED_API_ORIGIN__', origin);
+    stored[IDENTITY_STORAGE_KEY] = { version: 1, origin, session: {
+      accessToken: 'test-bearer', subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11',
+      expiresAt: new Date(initialTime + 150_000).toISOString(), account: { email: null },
+    } };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetch);
+    await activateWorker();
+    await vi.waitFor(() => expect(alarms.get(name)?.scheduledTime).toBe(retryAt));
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(`${origin}/v1/auth/session/renew`, expect.objectContaining({ method: 'POST' }));
+
+    vi.mocked(Date.now).mockReturnValue(initialTime + 10_000);
+    vi.mocked(chrome.alarms.get).mockClear();
+    vi.resetModules();
+    await activateWorker();
+    await vi.waitFor(() => expect(chrome.alarms.get).toHaveBeenCalledWith(name));
+    expect(alarms.get(name)?.scheduledTime).toBe(retryAt);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('repairs a missing periodic full alarm without disturbing the retry deadline', async () => {

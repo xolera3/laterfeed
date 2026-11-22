@@ -433,8 +433,7 @@ initSupportLogging('worker', message => {
 // Listener registration is complete before asynchronous initialization starts.
 // Reconcile persisted alarms from the final migrated settings snapshot once.
 void initializeStorageWithBadge().then(async () => {
-  await reconcileAlarms();
-  await initializeLaterFeedAccess();
+  await Promise.all([reconcileAlarms(), initializeLaterFeedAccess()]);
 }).catch((error: unknown) => {
   if (isStorageReady()) bgLogger.error('Alarms', 'Initial alarm reconciliation failed', error);
   // Storage failures stay console-only: bgLogger persists through the path that failed.

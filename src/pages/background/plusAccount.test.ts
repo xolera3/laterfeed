@@ -206,6 +206,71 @@ describe('LaterFeed account workflow', () => {
     expect(setRenewalAlarm).toHaveBeenLastCalledWith(null);
   });
 
+  it('retries a failed renewal across worker activations and returns to the normal schedule', async () => {
+    const now = Date.now();
+    const initial = { ...savedPlus(), expiresAt: new Date(now + 150_000).toISOString() };
+    saved = initial;
+    const renewSession = vi.fn<LaterFeedApi['renewSession']>()
+      .mockResolvedValueOnce({ ok: false, error: { kind: 'network' } })
+      .mockResolvedValueOnce({ ok: false, error: { kind: 'timeout' } })
+      .mockResolvedValueOnce({ ok: true, value: { expiresAt: new Date(now + 367_500).toISOString() } });
+    const getSession = vi.fn<LaterFeedApi['getSession']>().mockResolvedValue({ ok: false, error: { kind: 'server', status: 503 } });
+    const wake = () => account(new LaterFeedIdentity({
+      origin: 'https://api.example.test', renewSession, getSession,
+      createAuthAttempt: vi.fn(), exchangeCode: vi.fn(), revokeSession: vi.fn(),
+    }, store, { getRedirectURL: vi.fn(), launchWebAuthFlow: vi.fn() }, notify))
+      .handle('LATERFEED_PLUS_REFRESH', false, 'renewal-alarm');
+
+    expect(await wake()).toEqual(expect.objectContaining({ ok: false, error: 'unavailable', state: expect.any(Object) }));
+    expect(saved).toEqual(initial);
+    expect(setRenewalAlarm).toHaveBeenLastCalledWith(now + 37_500);
+    vi.setSystemTime(now + 37_500);
+    await wake();
+    expect(setRenewalAlarm).toHaveBeenLastCalledWith(now + 67_500);
+    vi.setSystemTime(now + 67_500);
+    await wake();
+    expect(saved?.expiresAt).toBe(new Date(now + 367_500).toISOString());
+    expect(setRenewalAlarm).toHaveBeenLastCalledWith(now + 217_500);
+    expect(renewSession.mock.calls).toEqual(Array.from({ length: 3 }, () => [initial.accessToken]));
+    expect(getSession).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { remaining: 150_000, error: { kind: 'rate-limited', status: 429 }, wait: 37_500 },
+    { remaining: 150_000, retryAfter: 90_000, error: { kind: 'rate-limited', status: 429 }, wait: 90_000 },
+    { remaining: 150_000, retryAfter: 140_000, error: { kind: 'rate-limited', status: 429 }, wait: null },
+    { remaining: 50_000, error: { kind: 'server', status: 503 }, wait: null },
+    { remaining: 14 * 24 * 60 * 60_000, error: { kind: 'server', status: 503 }, wait: 60 * 60_000 },
+    { remaining: 150_000, error: { kind: 'unauthorized', status: 401 }, wait: null },
+    { remaining: 150_000, error: { kind: 'rejected', status: 404 }, wait: undefined },
+  ] satisfies { remaining: number; error: ApiError; retryAfter?: number; wait: number | null | undefined }[])(
+    'plans the next alarm for $error.kind with $remaining ms left and Retry-After $retryAfter', async ({ remaining, error, retryAfter, wait }) => {
+      const now = Date.now();
+      saved = { ...savedPlus(), expiresAt: new Date(now + remaining).toISOString() };
+      const auth = new LaterFeedIdentity({
+        origin: 'https://api.example.test', getSession: vi.fn(), createAuthAttempt: vi.fn(), exchangeCode: vi.fn(), revokeSession: vi.fn(),
+        renewSession: async () => ({ ok: false, error: retryAfter === undefined ? error : { ...error, retryAt: now + retryAfter } }),
+      }, store, { getRedirectURL: vi.fn(), launchWebAuthFlow: vi.fn() }, notify);
+
+      const result = await account(auth).handle('LATERFEED_PLUS_REFRESH', false, 'renewal-alarm');
+      expect(result).not.toHaveProperty('renewal');
+      if (wait === undefined) expect(setRenewalAlarm).not.toHaveBeenCalled();
+      else expect(setRenewalAlarm).toHaveBeenCalledExactlyOnceWith(wait === null ? null : now + wait);
+      if (error.kind === 'unauthorized') expect(saved).toBeNull();
+      else expect(saved).not.toBeNull();
+    },
+  );
+
+  it('checks identity on the alarm while trial activation stays pending', async () => {
+    const now = Date.now();
+    saved = { ...session(), expiresAt: new Date(now + 300_000).toISOString(), plus: { activationPending: true, snapshot: null, checkout: null } };
+    await account().handle('LATERFEED_PLUS_REFRESH', false, 'renewal-alarm');
+    expect(identity.handle).toHaveBeenCalledExactlyOnceWith('LATERFEED_AUTH_STATE');
+    expect(setRenewalAlarm).toHaveBeenCalledExactlyOnceWith(now + 150_000);
+    expect(saved?.plus?.activationPending).toBe(true);
+    expectNoApiCalls();
+  });
+
   it('keeps a receipt on a renewal outage and the next Plus refresh recovers the same bearer', async () => {
     const initial = { ...savedPlus(continuation), expiresAt: new Date(Date.now() - 1).toISOString() };
     saved = initial;

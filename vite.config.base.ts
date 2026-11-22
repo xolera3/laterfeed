@@ -15,6 +15,12 @@ const identityEnv = loadEnv(isDev ? 'development' : 'production', import.meta.di
 const devPlus = identityEnv.LATERFEED_DEV_PLUS === 'true';
 if (devPlus && !isDev) throw new Error('LATERFEED_DEV_PLUS is only available in development builds');
 
+const renewalWindow = identityEnv.LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES;
+const renewalWindowMinutes = renewalWindow ? Number(renewalWindow) : null;
+if (renewalWindowMinutes !== null && (!/^\d+$/.test(renewalWindow) || renewalWindowMinutes < 1 || renewalWindowMinutes > 129_600)) {
+  throw new Error('LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES must be an integer between 1 and 129600');
+}
+
 // Explicit opt-in for the development/testing identity server; no production default.
 const identityOrigin = devPlus ? null : identityEnv.LATERFEED_API_ORIGIN || null;
 const receiptKeyPath = devPlus ? undefined : identityEnv.LATERFEED_RECEIPT_PUBLIC_JWK;
@@ -58,6 +64,7 @@ export default defineConfig({
     __LATERFEED_DEV_PLUS__: JSON.stringify(devPlus),
     __LATERFEED_API_ORIGIN__: JSON.stringify(identityOrigin),
     __LATERFEED_RECEIPT_KEY__: JSON.stringify(receiptKey),
+    'import.meta.env.LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES': JSON.stringify(renewalWindowMinutes),
   },
   plugins: [
     svelte(),

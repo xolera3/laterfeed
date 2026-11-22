@@ -73,6 +73,17 @@ describe('LaterFeed HTTP and DTO boundary', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it('reads both Retry-After formats and ignores a malformed header', async () => {
+    const now = Date.parse('2026-11-21T13:00:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    for (const value of ['120', new Date(now + 120_000).toUTCString()]) {
+      request.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': value } }));
+      expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'rate-limited', status: 429, retryAt: now + 120_000 } });
+    }
+    request.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '1.5' } }));
+    expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'rate-limited', status: 429 } });
+  });
+
   it('leaves unauthorized revocation interpretation to the service and rejects unexpected success statuses', async () => {
     request.mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(Response.json({}));
     expect(await api.revokeSession(token)).toEqual({ ok: false, error: { kind: 'unauthorized', status: 401 } });

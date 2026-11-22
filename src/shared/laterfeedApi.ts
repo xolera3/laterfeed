@@ -29,17 +29,27 @@ const PlusOfferSchema = v.object({
   trialDurationDays: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
 });
 export type PlusOffer = v.InferOutput<typeof PlusOfferSchema>;
+export const LATERFEED_REQUEST_TIMEOUT_MS = 20_000;
 export type ApiError =
   | { kind: 'network' | 'timeout' | 'invalid-response' }
-  | { kind: 'unauthorized' | 'rate-limited' | 'rejected' | 'server'; status: number };
+  | { kind: 'unauthorized' | 'rejected' | 'server'; status: number }
+  | { kind: 'rate-limited'; status: number; retryAt?: number };
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError };
 interface RequestOptions { token?: string; timeoutMs?: number }
+
+function retryAfter(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After');
+  if (!value) return;
+  const retryAt = /^\d+$/.test(value) ? Date.now() + Number(value) * 1000
+    : /^[a-z]/i.test(value) ? Date.parse(value) : NaN;
+  return Number.isSafeInteger(retryAt) ? retryAt : undefined;
+}
 
 /** One request per call. Session changes, retries and UI outcomes belong to the caller. */
 export class LaterFeedApi {
   constructor(readonly origin: string, private readonly fetcher: typeof fetch = (...args) => fetch(...args)) {}
 
-  private async send(path: string, init: RequestInit, options: RequestOptions, deadline = AbortSignal.timeout(options.timeoutMs ?? 20_000)): Promise<ApiResult<Response>> {
+  private async send(path: string, init: RequestInit, options: RequestOptions, deadline = AbortSignal.timeout(options.timeoutMs ?? LATERFEED_REQUEST_TIMEOUT_MS)): Promise<ApiResult<Response>> {
     try {
       const response = await this.fetcher(`${this.origin}/v1/${path}`, {
         ...init,
@@ -50,7 +60,10 @@ export class LaterFeedApi {
       if (response.ok) return { ok: true, value: response };
       const status = response.status;
       if (status === 401) return { ok: false, error: { kind: 'unauthorized', status } };
-      if (status === 429) return { ok: false, error: { kind: 'rate-limited', status } };
+      if (status === 429) {
+        const retryAt = retryAfter(response);
+        return { ok: false, error: { kind: 'rate-limited', status, ...(retryAt === undefined ? {} : { retryAt }) } };
+      }
       if (status >= 500) return { ok: false, error: { kind: 'server', status } };
       if (status >= 400) return { ok: false, error: { kind: 'rejected', status } };
       return { ok: false, error: { kind: 'invalid-response' } };
@@ -60,7 +73,7 @@ export class LaterFeedApi {
   }
 
   private async json<T>(path: string, schema: v.GenericSchema<unknown, T>, init: RequestInit = {}, options: RequestOptions = {}): Promise<ApiResult<T>> {
-    const deadline = AbortSignal.timeout(options.timeoutMs ?? 20_000);
+    const deadline = AbortSignal.timeout(options.timeoutMs ?? LATERFEED_REQUEST_TIMEOUT_MS);
     const result = await this.send(path, init, options, deadline);
     if (!result.ok) return result;
     let raw: unknown;

@@ -6,8 +6,9 @@ import type { IdentitySession, IdentityStore } from './identityStore';
 import type { ApiError, ApiResult, LaterFeedApi } from '../../shared/laterfeedApi';
 
 type IdentityApi = Pick<LaterFeedApi, 'origin' | 'createAuthAttempt' | 'exchangeCode' | 'getSession' | 'renewSession' | 'revokeSession'>;
-export const SESSION_RENEWAL_WINDOW_MS = 14 * 24 * 60 * 60_000;
+export const SESSION_RENEWAL_WINDOW_MS = (import.meta.env.LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES ?? 14 * 24 * 60) * 60_000;
 type SessionCheck = 'renew-if-due' | 'verify-only';
+export type IdentityResult = LaterFeedAuthResult & { renewal?: 'renewed' | { retryAt: number } };
 const CallbackParametersSchema = v.object({
   codes: v.strictTuple([v.pipe(v.string(), v.minLength(1), v.maxLength(4096))]),
   states: v.strictTuple([v.pipe(v.string(), v.minLength(1), v.maxLength(128))]),
@@ -59,7 +60,7 @@ export class LaterFeedIdentity {
       account: session ? { subjectId: session.subjectId, expiresAt: session.expiresAt, email: session.account.email } : null };
   }
 
-  async handle(action: LaterFeedAuthAction, check: SessionCheck = 'renew-if-due'): Promise<LaterFeedAuthResult> {
+  async handle(action: LaterFeedAuthAction, check: SessionCheck = 'renew-if-due'): Promise<IdentityResult> {
     if (!this.api) return action === 'LATERFEED_AUTH_STATE'
       ? { ok: true, state: this.publicState(null) } : { ok: false, error: 'unconfigured' };
     if (action === 'LATERFEED_AUTH_STATE') {
@@ -93,23 +94,32 @@ export class LaterFeedIdentity {
     return { ok: false, error: 'failed' };
   }
 
-  private async getState(api: IdentityApi, check: SessionCheck): Promise<LaterFeedAuthResult> {
+  private async getState(api: IdentityApi, check: SessionCheck): Promise<IdentityResult> {
     const session = await this.store.load();
     const remaining = session ? Date.parse(session.expiresAt) - Date.now() : 0;
     if (!session || this.busy || (check === 'verify-only' && remaining <= 0)) {
       return { ok: true, state: this.publicState(remaining > 0 ? session : null) };
     }
+    let renewed = false;
     try {
       if (check === 'renew-if-due' && remaining <= SESSION_RENEWAL_WINDOW_MS) {
         // A lost reply can leave the server expiry ahead of our saved date. Try once, even when locally expired.
         const renewal = await api.renewSession(session.accessToken);
-        if (!renewal.ok && renewal.error.kind === 'unauthorized') {
-          await this.store.removeIfCurrent(session.accessToken);
-          return { ok: true, state: this.publicState(await this.activeSession()) };
+        if (!renewal.ok) {
+          const error = renewal.error;
+          if (error.kind === 'unauthorized') {
+            await this.store.removeIfCurrent(session.accessToken);
+            return { ok: true, state: this.publicState(await this.activeSession()) };
+          }
+          const retryAt = error.kind === 'rate-limited' ? error.retryAt ?? Date.now()
+            : error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server' ? Date.now() : undefined;
+          return { ...this.failure(apiError(error)), state: this.publicState(await this.activeSession()),
+            renewal: retryAt === undefined ? undefined : { retryAt } };
         }
-        const { expiresAt } = apiValue(renewal);
+        const { expiresAt } = renewal.value;
         if (Date.parse(expiresAt) <= Date.now()) throw new IdentityError('invalid-response');
         await this.store.extendExpiryIfCurrent(session.accessToken, expiresAt);
+        renewed = true;
       }
       const result = await api.getSession(session.accessToken);
       if (!result.ok && result.error.kind === 'unauthorized') await this.store.removeIfCurrent(session.accessToken);
@@ -121,7 +131,7 @@ export class LaterFeedIdentity {
     } catch (error) {
       if (!(error instanceof IdentityError) && !(error instanceof v.ValiError)) throw error;
       // Show the saved account with the verification error, never grant Plus from it.
-      return { ...this.failure(error), state: this.publicState(await this.activeSession()) };
+      return { ...this.failure(error), state: this.publicState(await this.activeSession()), renewal: renewed ? 'renewed' : undefined };
     }
     // A login/logout can commit while GET is in flight. Return the latest local state.
     return { ok: true, state: this.publicState(await this.activeSession()) };

@@ -1,10 +1,10 @@
 import * as v from 'valibot';
 import { EMPTY_PLUS_STATE, type AccessSnapshot, type LaterFeedPlusState, type PlusSession } from '../../shared/laterfeedPlus';
-import { LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
+import { LATERFEED_REQUEST_TIMEOUT_MS, LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
 import type { LaterFeedAccountProgress, LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
 import { canReplaceReceipt, receiptHasAccess, receiptMatchesSnapshot, verifyPlusReceipt, type ReceiptClaims, type ReceiptKey } from '../../shared/plusAccess';
-import { LaterFeedIdentity, SESSION_RENEWAL_WINDOW_MS } from './identity';
+import { LaterFeedIdentity, SESSION_RENEWAL_WINDOW_MS, type IdentityResult } from './identity';
 import { createIdentityStore, type IdentitySession, type IdentityStore } from './identityStore';
 import { LATERFEED_AUTH_CHANGED_KEY } from '../../shared/laterfeedAuth';
 import { logger } from '../../shared/logger';
@@ -13,6 +13,7 @@ import { resetPlusSettings } from './plusSettings';
 export const PLUS_EXPIRY_ALARM = 'laterfeed-plus-expiry';
 export const SESSION_RENEWAL_ALARM = 'laterfeed-session-renewal';
 const MIN_RENEWAL_ALARM_DELAY_MS = 30_000;
+const MAX_RENEWAL_RETRY_DELAY_MS = 60 * 60_000;
 type Action = LaterFeedAccountAction;
 type OperationSource = 'interactive' | 'renewal-alarm';
 type AccountApi = Pick<LaterFeedApi, 'getAccess' | 'activateTrial' | 'createCheckout' | 'getCheckout'>;
@@ -74,8 +75,8 @@ export class LaterFeedAccount {
       return this.runningState();
     }
     this.changedDuringOperation = false;
-    const operation = this.run(action, openFullView, source).then(async result => {
-      await this.planSessionRenewal(action, result);
+    const operation = this.run(action, openFullView, source).then(async ({ renewal, ...result }) => {
+      await this.planSessionRenewal(action, result.ok, renewal);
       return result;
     });
     this.operation = { action, progress: 'checking-access', result: operation };
@@ -97,20 +98,28 @@ export class LaterFeedAccount {
     }
   }
 
-  private async planSessionRenewal(action: Action, result: LaterFeedAuthResult): Promise<void> {
-    if (!this.setRenewalAlarm || !this.api || !this.key) return;
+  private async planSessionRenewal(action: Action, succeeded: boolean, renewal: IdentityResult['renewal']): Promise<void> {
+    if (!this.setRenewalAlarm || !this.api) return;
     try {
       const session = await this.store.load();
-      // Scheduled Plus checks must not resume a pending trial activation.
-      if (!session || session.plus?.activationPending) {
+      if (!session) {
         await this.setRenewalAlarm(null);
         return;
       }
       if (action === 'LATERFEED_CHECKOUT_STATE') return;
       const now = Date.now();
-      const remaining = Date.parse(session.expiresAt) - now;
-      // Keep any already scheduled alarm, but don't start an automatic retry loop after a failed renewal.
-      if (!result.ok && remaining <= SESSION_RENEWAL_WINDOW_MS) return;
+      const expiresAt = Date.parse(session.expiresAt);
+      const remaining = expiresAt - now;
+      if (typeof renewal === 'object') {
+        const { retryAt } = renewal;
+        if (remaining <= 0) return;
+        const delay = Math.max(MIN_RENEWAL_ALARM_DELAY_MS, Math.min(MAX_RENEWAL_RETRY_DELAY_MS, remaining / 4));
+        const when = Math.max(now + delay, retryAt);
+        await this.setRenewalAlarm(when + LATERFEED_REQUEST_TIMEOUT_MS < expiresAt ? when : null);
+        return;
+      }
+      // Leave an existing deadline alone after an unrelated error inside the renewal window.
+      if (!succeeded && renewal !== 'renewed' && remaining <= SESSION_RENEWAL_WINDOW_MS) return;
       // Short test lifetimes may be smaller than the entire renewal window. Leave time on both sides of the alarm.
       const delay = Math.max(MIN_RENEWAL_ALARM_DELAY_MS, remaining - Math.min(SESSION_RENEWAL_WINDOW_MS, remaining / 2));
       if (delay < remaining) await this.setRenewalAlarm(now + delay);
@@ -182,9 +191,8 @@ export class LaterFeedAccount {
     return { ok: true, state: await this.state(error) };
   }
 
-  private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE'>, openFullView: boolean, source: OperationSource): Promise<LaterFeedAuthResult> {
+  private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE'>, openFullView: boolean, source: OperationSource): Promise<IdentityResult> {
     const existing = await this.store.load();
-    if (source === 'renewal-alarm' && existing?.plus?.activationPending) return { ok: true, state: await this.state() };
     const purchasing = action === 'LATERFEED_CHECKOUT' || action === 'LATERFEED_CHECKOUT_RESTART';
     const authAction = purchasing
       ? existing ? 'LATERFEED_AUTH_STATE' : 'LATERFEED_SIGN_IN'
@@ -224,6 +232,8 @@ export class LaterFeedAccount {
       }
       return { ok: true, state: await this.state() };
     }
+    // Scheduled checks maintain the session while pending trial activation waits for the panel.
+    if (source === 'renewal-alarm' && session.plus?.activationPending) return { ok: true, state: await this.state() };
     if (Date.parse(session.expiresAt) <= Date.now() || auth.state.busy) {
       if (session?.plus) {
         const claims = await this.claims(session);
@@ -420,10 +430,12 @@ export async function initializeLaterFeedAccess(): Promise<void> {
     await chrome.alarms.clear(SESSION_RENEWAL_ALARM);
     return;
   }
-  if (!__LATERFEED_API_ORIGIN__ || !__LATERFEED_RECEIPT_KEY__) return;
+  if (!__LATERFEED_API_ORIGIN__) return;
   const session = await createIdentityStore(__LATERFEED_API_ORIGIN__).load();
-  // An unfinished activation resumes on a panel visit, not every worker activation.
-  if (session && !session.plus?.activationPending) await handleLaterFeedAccount('LATERFEED_PLUS_REFRESH');
+  if (!session) return;
+  // A regular worker wake-up can occur during the retry delay. An existing alarm owns that check.
+  if (await chrome.alarms.get(SESSION_RENEWAL_ALARM)) return;
+  await handleSessionRenewalAlarm();
 }
 
 /** Local access decision; never refreshes the API, opens Google or starts trial. */
