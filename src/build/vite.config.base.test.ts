@@ -48,7 +48,12 @@ describe('session renewal build configuration', () => {
   });
 
   it('rejects an invalid renewal window', async () => {
-    expect(await config(false, 'false', '', '2.5')).toEqual({ error: 'LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES must be an integer between 1 and 129600' });
+    expect(await config(false, 'false', '', '2.5')).toEqual({ error: 'LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES must be positive whole minutes representable in milliseconds' });
+    expect(await config(false, 'false', '', '150119987580')).toEqual({ error: 'LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES must be positive whole minutes representable in milliseconds' });
+  });
+
+  it('accepts a window longer than 90 days', async () => {
+    expect(await config(false, 'false', '', '129601')).toMatchObject({ define: { 'import.meta.env.LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES': '129601' } });
   });
 });
 

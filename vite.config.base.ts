@@ -17,8 +17,9 @@ if (devPlus && !isDev) throw new Error('LATERFEED_DEV_PLUS is only available in 
 
 const renewalWindow = identityEnv.LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES;
 const renewalWindowMinutes = renewalWindow ? Number(renewalWindow) : null;
-if (renewalWindowMinutes !== null && (!/^\d+$/.test(renewalWindow) || renewalWindowMinutes < 1 || renewalWindowMinutes > 129_600)) {
-  throw new Error('LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES must be an integer between 1 and 129600');
+if (renewalWindowMinutes !== null && (!/^\d+$/.test(renewalWindow) || renewalWindowMinutes < 1
+  || !Number.isSafeInteger(renewalWindowMinutes * 60_000))) {
+  throw new Error('LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES must be positive whole minutes representable in milliseconds');
 }
 
 // Explicit opt-in for the development/testing identity server; no production default.

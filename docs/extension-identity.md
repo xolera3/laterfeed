@@ -25,7 +25,7 @@ LATERFEED_RECEIPT_PUBLIC_JWK=C:/path/to/public.jwk.json
 
 Vite loads the environment for the dev/production build mode; explicit process environment values take precedence. The development-local file is not loaded for production builds. Both dev watchers watch the local environment files; restart an already-running watcher once after updating its watch configuration. Reload the installed extension after rebuilding so its updated permissions and configured origin take effect.
 
-`LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES` optionally overrides how soon before expiry the extension can renew a session. The default is `20160` (14 days). Set it in `.env.development.local` for a development build or `.env.production.local` for a production-mode build. Rebuild and reload the extension after changing it. For short-lifetime QA the default already puts a five-minute session inside the window. The server separately controls the actual lifetime.
+`LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES` optionally overrides how soon before expiry the extension can renew a session. The default is `20160` (14 days). The value must be positive whole minutes representable as a safe integer in milliseconds. Set it in `.env.development.local` for a development build or `.env.production.local` for a production-mode build. Rebuild and reload the extension after changing it. For short-lifetime QA the default already puts a five-minute session inside the window. The server separately controls the actual lifetime.
 
 Alternatively, pass the values in the shell that starts the watcher:
 
