@@ -111,6 +111,7 @@ describe('loadSettings / saveSettings', () => {
       displayMode: 'full-feed',
       previousDisplayMode: 'first-row',
       horizontalTopRow: false,
+      scrollTopRowWithWheel: false,
       videoOrder: 'shuffle',
       filterAds: true,
       filterWatched: true,
@@ -131,6 +132,7 @@ describe('loadSettings / saveSettings', () => {
     expect(loaded.filterAds).toBe(false);
     expect(loaded.previousDisplayMode).toBe('first-row');
     expect(loaded.horizontalTopRow).toBe(false);
+    expect(loaded.scrollTopRowWithWheel).toBe(true);
   });
 
   it('persists the horizontal toggle and rejects an invalid persisted toggle', async () => {

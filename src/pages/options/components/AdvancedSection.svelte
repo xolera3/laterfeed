@@ -40,6 +40,11 @@
     store.updateSetting('fullSyncInterval', val);
     void store.save();
   }
+
+  function handleScrollTopRowWithWheelChange(event: Event & { currentTarget: HTMLInputElement }) {
+    store.updateSetting('scrollTopRowWithWheel', event.currentTarget.checked);
+    void store.save();
+  }
 </script>
 
 <section class="settings-group">
@@ -47,7 +52,7 @@
     <summary class="advanced-summary">
       <div class="setting-info">
         <h2>Advanced Settings</h2>
-        <span class="description">Sync cadence and cache limits</span>
+        <span class="description">Sync, cache, and scroll behavior</span>
       </div>
       <svg
         class="disclosure-chevron"
@@ -115,6 +120,27 @@
         clampCustom={clampMaxVideos}
         onchange={handleMaxVideosChange}
       />
+
+      <div class="setting-item">
+        <div class="setting-info">
+          <label for="scroll-top-row-with-wheel">Scroll Top Row with Mouse Wheel</label>
+          <span class="description" id="scroll-top-row-with-wheel-description">
+            Scroll the Scrollable Top Row sideways with the mouse wheel while hovering over it. Turn off to scroll the page instead (use Shift + wheel for sideways). Reload YouTube to apply.
+          </span>
+        </div>
+        <div class="setting-control">
+          <label class="switch">
+            <input
+              type="checkbox"
+              id="scroll-top-row-with-wheel"
+              aria-describedby="scroll-top-row-with-wheel-description"
+              checked={store.settings.scrollTopRowWithWheel}
+              onchange={handleScrollTopRowWithWheelChange}
+            />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
     </div>
   </details>
 </section>

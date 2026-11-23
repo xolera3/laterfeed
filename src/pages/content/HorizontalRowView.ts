@@ -54,6 +54,7 @@ export class HorizontalRowView {
     private readonly contents: HTMLElement,
     private readonly videos: CachedVideo[],
     private readonly options: CreateCardOptions,
+    scrollTopRowWithWheel: boolean,
     private readonly onFailure: (reason: HorizontalRowFailureReason, error?: unknown) => void,
   ) {
     this.root.className = 'ytwl-horizontal-row';
@@ -83,16 +84,18 @@ export class HorizontalRowView {
     this.viewport.addEventListener('scrollend', (event) => {
       if (event.target === this.viewport) this.scrolling = false;
     }, { passive: true, signal });
-    this.viewport.addEventListener('wheel', (event) => {
-      if (!this.active) return;
-      const delta = horizontalWheelDelta(event, this.viewport.scrollLeft,
-        this.maximumOffset(), this.rowWidth);
-      if (delta === null) return;
-      event.preventDefault();
-      this.scrolling = false;
-      this.viewport.scrollLeft += delta;
-      this.offset = this.viewport.scrollLeft;
-    }, { passive: false, signal });
+    if (scrollTopRowWithWheel) {
+      this.viewport.addEventListener('wheel', (event) => {
+        if (!this.active) return;
+        const delta = horizontalWheelDelta(event, this.viewport.scrollLeft,
+          this.maximumOffset(), this.rowWidth);
+        if (delta === null) return;
+        event.preventDefault();
+        this.scrolling = false;
+        this.viewport.scrollLeft += delta;
+        this.offset = this.viewport.scrollLeft;
+      }, { passive: false, signal });
+    }
     this.previous.element.addEventListener('click', () => this.move(-this.columns), { signal });
     this.next.element.addEventListener('click', () => this.move(this.columns), { signal });
     this.viewport.addEventListener('keydown', (event) => {

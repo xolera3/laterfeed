@@ -44,6 +44,7 @@ const settings: AppSettings = {
   displayMode: 'first-row',
   previousDisplayMode: 'first-row',
   horizontalTopRow: false,
+  scrollTopRowWithWheel: true,
   videoOrder: 'default',
   filterAds: false,
   filterWatched: false,

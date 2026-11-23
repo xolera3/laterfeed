@@ -24,6 +24,24 @@ let native: Element;
 let availableWidth: number;
 const tick = async () => { await vi.advanceTimersByTimeAsync(20); };
 
+function mountRow(scrollTopRowWithWheel: boolean): void {
+  const contents = document.getElementById('contents');
+  if (!contents) throw new Error('Missing fixture contents');
+  row = new HorizontalRowView(contents, Array.from({ length: 5000 }, (_, index) => ({
+    id: `video${index}`, title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg',
+  })), {}, scrollTopRowWithWheel, failure);
+  row.mount();
+  const element = row.root.querySelector('.ytwl-horizontal-viewport');
+  if (!(element instanceof HTMLElement)) throw new Error('Missing viewport');
+  viewport = element;
+  Object.defineProperty(viewport, 'onscrollend', { configurable: true, value: null });
+  viewport.scrollTo = vi.fn((options?: ScrollToOptions | number) => {
+    if (typeof options !== 'object') return;
+    viewport.scrollLeft = options.left ?? 0;
+    viewport.dispatchEvent(new Event('scroll'));
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('ResizeObserver', class {
@@ -47,19 +65,7 @@ beforeEach(() => {
   availableWidth = 1744;
   Object.defineProperty(contents, 'clientWidth', { get: () => availableWidth });
   failure = vi.fn();
-  row = new HorizontalRowView(contents, Array.from({ length: 5000 }, (_, index) => ({
-    id: `video${index}`, title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg',
-  })), {}, failure);
-  row.mount();
-  const element = row.root.querySelector('.ytwl-horizontal-viewport');
-  if (!(element instanceof HTMLElement)) throw new Error('Missing viewport');
-  viewport = element;
-  Object.defineProperty(viewport, 'onscrollend', { configurable: true, value: null });
-  viewport.scrollTo = vi.fn((options?: ScrollToOptions | number) => {
-    if (typeof options !== 'object') return;
-    viewport.scrollLeft = options.left ?? 0;
-    viewport.dispatchEvent(new Event('scroll'));
-  });
+  mountRow(true);
 });
 afterEach(() => {
   row.dispose();
@@ -70,6 +76,16 @@ afterEach(() => {
 });
 
 describe('custom viewport observable behavior', () => {
+  it('leaves vertical wheel events to the browser when wheel scrolling is disabled', async () => {
+    row.dispose();
+    mountRow(false);
+    await tick();
+    const wheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    viewport.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    expect(viewport.scrollLeft).toBe(0);
+  });
+
   it('preserves wheel movement even before the asynchronous scroll event arrives', async () => {
     await tick();
     viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, cancelable: true }));
@@ -113,7 +129,7 @@ describe('custom viewport observable behavior', () => {
     card.querySelector('img')?.remove();
     row.dispose();
     vi.mocked(createNativeCardElement).mockReturnValueOnce(card);
-    row = new HorizontalRowView(contents, [{ id: 'saved', title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg' }], {}, failure);
+    row = new HorizontalRowView(contents, [{ id: 'saved', title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg' }], {}, true, failure);
     row.mount();
     row.setActive(false);
     await vi.advanceTimersByTimeAsync(4000);

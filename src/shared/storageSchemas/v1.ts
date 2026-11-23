@@ -11,6 +11,7 @@ export const AppSettingsSchema = v.object({
   displayMode: v.optional(v.picklist(['first-row', 'mixed', 'first-row-and-mixed', 'full-feed']), 'first-row'),
   previousDisplayMode: v.optional(v.picklist(['first-row', 'mixed', 'first-row-and-mixed']), 'first-row'),
   horizontalTopRow: v.optional(v.boolean(), false),
+  scrollTopRowWithWheel: v.optional(v.boolean(), true),
   videoOrder: v.optional(v.picklist(['default', 'shuffle']), 'default'),
   filterAds: v.optional(v.boolean(), false),
   filterWatched: v.optional(v.boolean(), false),

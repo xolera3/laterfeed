@@ -156,7 +156,8 @@ export class CustomHorizontalRow {
       }
     }
     this.view = new HorizontalRowView(contents, ordered,
-      { ...this.options, playlistId: bridge.cachePlaylistId }, (reason, error) => this.fail(reason, error));
+      { ...this.options, playlistId: bridge.cachePlaylistId }, bridge.settings.scrollTopRowWithWheel,
+      (reason, error) => this.fail(reason, error));
     this.view.mount();
     this.removal = new MutationObserver(() => {
       if (this.view && (!this.view.isAttached || this.view.root.parentElement !== grid || !this.homeBrowse())) {

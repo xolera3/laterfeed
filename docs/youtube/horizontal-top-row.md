@@ -44,7 +44,7 @@ Browser standards own horizontal scrolling, wheel/keyboard input, `ResizeObserve
 - Observe native contents/reference and mounted saved cards only after mounting. The broad readiness observer stops after mount or its 15-second deadline. The initial card probe has a 3-second active deadline. These deadlines are compatibility budgets, not assumptions about YouTube animation durations.
 - Keep the largest saved-card height for the current measured geometry; recycling shorter cards must not shrink the row. Width/column/available-space changes start a new height measurement. An unseen taller card can increase height once; bounded rendering cannot predict every unseen title's height.
 - Ignore repeated smooth page commands until the browser's own `scrollend`. Home/End, wheel and layout changes may interrupt. Reduced motion or unavailable `scrollend` uses immediate movement; do not add animation-duration timers or queued turns.
-- Preserve horizontal gestures, Shift-wheel, zoom and page scrolling at the row's edges. Convert dominant vertical wheel input only while the viewport can move. Keep card input native and viewport keyboard handling local.
+- With **Scroll Top Row with Mouse Wheel** enabled (the default), convert dominant vertical wheel input only while the viewport can move. When disabled, leave wheel input to the browser so the page scrolls normally. Preserve horizontal gestures, browser-handled Shift-wheel, zoom and page scrolling at the row's edges in both modes. Keep card input native and viewport keyboard handling local.
 - Failure removes the owned row and releases view/readiness/ownership/chip resources. Do not suppress native rendering, reload the page or retry on storage noise. A new feed/navigation lifecycle permits another bounded attempt. Ordinary chip deselection can restore a healthy row without a page response.
 - Production code contains no URL-driven benchmark, alternate shelf renderer, diagnostic settings override or permanent document-wide repair observer. Historical experiments remain in Git.
 
@@ -56,7 +56,8 @@ Browser standards own horizontal scrolling, wheel/keyboard input, `ResizeObserve
 | Either top-row mode, toggle on, cache exceeds one row | Horizontal saved row; native recommendations remain below; mixed mode continues mixing. |
 | Eligible cache has fewer cards than columns, or exactly fills them | Ordinary Top Row: saved cards followed immediately by native items, with no separate partially empty viewport. Zero eligible cards leaves native items alone. |
 | No eligible cache, wrong owner, unsupported cards/geometry, RTL | No custom row; native YouTube remains usable. RTL is explicitly unsupported. |
-| Mouse wheel, trackpad, arrows, Home/End, repeated paging | Smooth or reduced-motion-appropriate movement, correct edge state, no vertical trap or restart spam. |
+| Vertical wheel over the row | Scrolls the row while it can move in that direction and the page at the edge by default. With **Scroll Top Row with Mouse Wheel** disabled in Advanced Settings, leaves vertical wheel input to scroll the page. The setting takes effect on reload. |
+| Horizontal gestures, Shift-wheel, arrows, Home/End, repeated paging | Smooth or reduced-motion-appropriate movement, correct edge state, no restart spam. |
 | Card title/menu/focus | Native navigation/menu handling; next scroll closes the opened menu; focused card is not recycled. |
 | Browser zoom, guide resize, long titles | Card widths follow native measurements; saved metadata fits; row does not shrink while scrolling back. |
 | Home → video → Back, both visibility/event orders | Retained native home reuses the saved row/card instances, height and offset. Actual native replacement starts a new lifetime. |

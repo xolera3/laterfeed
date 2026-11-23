@@ -137,6 +137,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     displayMode: settings.displayMode,
     previousDisplayMode: settings.previousDisplayMode,
     horizontalTopRow: settings.horizontalTopRow,
+    scrollTopRowWithWheel: settings.scrollTopRowWithWheel,
     videoOrder: settings.videoOrder,
     filterAds: settings.filterAds,
     filterWatched: settings.filterWatched,

@@ -12,8 +12,8 @@ const fake = vi.hoisted(() => ({
 vi.mock('./HorizontalRowView', () => ({
   HorizontalRowView: class {
     root = document.createElement('section');
-    constructor(private contents: HTMLElement, videos: CachedVideo[], options: unknown, onFailure: (reason: unknown) => void) {
-      fake.mounts(videos, options);
+    constructor(private contents: HTMLElement, videos: CachedVideo[], options: unknown, scrollTopRowWithWheel: boolean, onFailure: (reason: unknown) => void) {
+      fake.mounts(videos, options, scrollTopRowWithWheel);
       fake.fail = onFailure;
     }
     mount() { this.contents.before(this.root); }
