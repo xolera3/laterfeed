@@ -1,11 +1,11 @@
 import { YTNodes, type Innertube, type YT } from 'youtubei.js/web';
 import type { CachedVideo } from '../../shared/types';
 import { mapPageVideos, readNonEmptyString, textOf } from './videoMapper';
-import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
 
 interface PlaylistPage {
   videos: CachedVideo[];
+  hadVideoCandidates: boolean;
   pageNumber: number;
   playlistTitle?: string;
 }
@@ -50,13 +50,7 @@ export async function* fetchPlaylistPages(
   const playlistTitle = extractPlaylistTitle(playlist);
 
   while (true) {
-    const { videos, failedCount } = mapPageVideos(playlist);
-
-    if (failedCount > 0) {
-      bgLogger.warn('Playlist', `Skipped ${failedCount} playlist item${failedCount === 1 ? '' : 's'} that could not be mapped on page ${pageNumber}.`);
-    }
-
-    yield { videos, pageNumber, playlistTitle };
+    yield { ...mapPageVideos(playlist), pageNumber, playlistTitle };
 
     if (!playlist.has_continuation) {
       return;

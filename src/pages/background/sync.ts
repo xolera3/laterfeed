@@ -15,6 +15,7 @@ import { buildSapisidCookie, createWatchLaterClient } from './innertubeClient';
 import { fetchPlaylistPages } from './playlistFetcher';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import { fetchRemoteConfig } from './remoteConfig';
+import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
 import type { Innertube } from 'youtubei.js/web';
 
@@ -62,13 +63,15 @@ async function collectVideos(
   syncType: SyncType,
   startedAt: number,
   onProgress: ProgressReporter | undefined
-): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string }> {
+): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string; hadVideoCandidates: boolean }> {
   const videos: CachedVideo[] = [];
   let page = 1;
   let playlistTitle: string | undefined;
+  let hadVideoCandidates = false;
 
   for await (const pageData of fetchPlaylistPages(client, playlistId)) {
     playlistTitle ??= pageData.playlistTitle;
+    hadVideoCandidates ||= pageData.hadVideoCandidates;
     const remainingSlots = maxVideos - videos.length;
     videos.push(...pageData.videos.slice(0, remainingSlots));
 
@@ -88,7 +91,7 @@ async function collectVideos(
     }
   }
 
-  return { videos, page, playlistTitle };
+  return { videos, page, playlistTitle, hadVideoCandidates };
 }
 
 export async function syncWatchLaterQuick(
@@ -235,7 +238,7 @@ export async function syncWatchLaterFull(
       options.signal,
     );
 
-    const { videos, page, playlistTitle } = await collectVideos(
+    const { videos, page, playlistTitle, hadVideoCandidates } = await collectVideos(
       client,
       settings.playlistId,
       maxVideos,
@@ -259,6 +262,10 @@ export async function syncWatchLaterFull(
 
     if (options.signal.aborted) {
       throw new Error('Sync aborted before saving full cache');
+    }
+
+    if (hadVideoCandidates && videos.length === 0) {
+      bgLogger.warn('Playlist', 'Full sync could not map any of the playlist video candidates.');
     }
 
     await saveSyncResult(videos, buildFullSyncMeta(meta, videos.length, settings.playlistId, playlistTitle));

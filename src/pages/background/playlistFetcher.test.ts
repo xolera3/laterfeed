@@ -2,31 +2,23 @@ import { describe, it, expect, vi } from 'vitest';
 import { fetchPlaylistPages } from './playlistFetcher';
 import type { Innertube } from 'youtubei.js/web';
 
-const backgroundLog = vi.hoisted(() => ({ warn: vi.fn() }));
-vi.mock('./backgroundLogger', () => ({ bgLogger: backgroundLog }));
-
 vi.mock('./videoMapper', () => ({
-  mapPageVideos: vi.fn(() => ({ videos: [{ id: 'v1', title: 'Video 1' }], failedCount: 0 })),
+  mapPageVideos: vi.fn(() => ({ videos: [{ id: 'v1', title: 'Video 1' }], hadVideoCandidates: true })),
   readNonEmptyString: vi.fn((s) => (typeof s === 'string' && s.trim() ? s.trim() : undefined)),
   textOf: vi.fn((t) => (typeof t === 'string' ? t.trim() : t?.text?.trim() ?? (t ? String(t) : undefined))),
 }));
 
 describe('fetchPlaylistPages', () => {
-  it('records one aggregate warning for mapping failures without playlist identifiers', async () => {
+  it('preserves the candidate signal when no videos could be mapped', async () => {
     const page = { has_continuation: false };
     const { mapPageVideos } = await import('./videoMapper');
-    vi.mocked(mapPageVideos).mockReturnValueOnce({ videos: [], failedCount: 3 });
+    vi.mocked(mapPageVideos).mockReturnValueOnce({ videos: [], hadVideoCandidates: true });
 
     const mockClient = { getPlaylist: vi.fn().mockResolvedValue(page) } as unknown as Innertube;
     const pages = [];
     for await (const pageData of fetchPlaylistPages(mockClient, 'private-playlist-id')) pages.push(pageData);
 
-    expect(pages).toHaveLength(1);
-    expect(backgroundLog.warn).toHaveBeenCalledTimes(1);
-    expect(backgroundLog.warn).toHaveBeenCalledWith(
-      'Playlist', 'Skipped 3 playlist items that could not be mapped on page 1.',
-    );
-    expect(JSON.stringify(backgroundLog.warn.mock.calls)).not.toContain('private-playlist-id');
+    expect(pages).toEqual([{ videos: [], hadVideoCandidates: true, pageNumber: 1 }]);
   });
 
   it('yields each page and stops when the response has no continuation', async () => {

@@ -1,13 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { Helpers, YTNodes } from 'youtubei.js/web';
-import { mapLockupView, mapPageVideos, mapPlaylistVideo, mapToCachedVideo } from './videoMapper';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Helpers, YTNodes, type YT } from 'youtubei.js/web';
+import { mapLockupView, mapPageVideos, mapPlaylistVideo } from './videoMapper';
 import { BADGE_STYLE_SPECIAL } from '../../shared/types';
+import { bgLogger } from './backgroundLogger';
 
-// Mirrors YTNode.prototype.is() so plain fixture objects satisfy ObservedArray's
-// firstOfType/filterType (both call node.is(...) internally) without needing full
-// class instances built from raw (camelCase, pre-parse) InnerTube JSON.
-function fakeNode<T extends object>(type: string, data: T): T & { type: string; is: (...types: { type: string }[]) => boolean } {
-  return { type, ...data, is: (...types: { type: string }[]) => types.some((t) => t.type === type) };
+vi.mock('./backgroundLogger', () => ({ bgLogger: { warn: vi.fn(), error: vi.fn() } }));
+
+// Use the library's type checks with fixtures in the shape emitted by the parser.
+function fakeNode<T extends object>(type: string, data: T): T & Helpers.YTNode {
+  return Object.assign(new Helpers.YTNode(), data, { type });
 }
 
 // content_image.overlays is a real ObservedArray in production (mapLockupView calls
@@ -103,6 +104,8 @@ const lockupViewSample = fakeNode('LockupView', {
 });
 
 describe('videoMapper', () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it('maps LockupView correctly', () => {
     const cached = mapLockupView(lockupViewSample as any);
     expect(cached).toEqual({
@@ -404,19 +407,6 @@ describe('videoMapper', () => {
     expect('publishedTimeText' in (cached ?? {})).toBe(false);
   });
 
-  it('mapToCachedVideo chooses the correct mapper based on node type', () => {
-    const lockupMapped = mapToCachedVideo(lockupViewSample as any);
-    expect(lockupMapped?.id).toBe('MGmrCV6AbAI');
-  });
-
-  it('mapToCachedVideo returns null for an unsupported node type', () => {
-    expect(mapToCachedVideo(fakeNode('SomethingElse', {}) as any)).toBeNull();
-  });
-
-  it('mapToCachedVideo returns null for an unplayable PlaylistVideo', () => {
-    expect(mapToCachedVideo(fakeNode('PlaylistVideo', { is_playable: false }) as any)).toBeNull();
-  });
-
   it('mapPlaylistVideo returns null when the mandatory thumbnail is missing', () => {
     const playlistVideoMock = {
       id: 'v123',
@@ -436,40 +426,68 @@ describe('videoMapper', () => {
     expect(mapLockupView(brokenLockup as any)).toBeNull();
   });
 
-  it('mapPageVideos extracts videos from playlist containing LockupView and PlaylistVideo', () => {
-    const playlistMock = {
-      videos: {
-        filterType: () => [lockupViewSample],
-        length: 1,
-      },
-      messages: [],
-    } as any;
+  function playlistWith(...nodes: Helpers.YTNode[]): YT.Playlist {
+    return { videos: Helpers.observe(nodes), messages: [] } as unknown as YT.Playlist;
+  }
 
-    const { videos } = mapPageVideos(playlistMock);
-    expect(videos.length).toBe(1);
-    expect(videos[0].id).toBe('MGmrCV6AbAI');
+  it('maps playable PlaylistVideo and LockupView and quietly skips unsupported or unavailable rows', () => {
+    const playable = fakeNode('PlaylistVideo', {
+      is_playable: true,
+      id: 'legacy-video',
+      title: { text: 'Legacy title' },
+      thumbnails: [{ url: 'https://img/legacy' }],
+      thumbnail_overlays: Helpers.observe([]),
+      author: {},
+    });
+    const playlist = playlistWith(
+      fakeNode('PlaylistVideo', { is_playable: false }),
+      fakeNode('ShortsLockupView', {}),
+      playable,
+      lockupViewSample,
+    );
+
+    const { videos, hadVideoCandidates } = mapPageVideos(playlist);
+    expect(videos.map(video => video.id)).toEqual(['legacy-video', 'MGmrCV6AbAI']);
+    expect(hadVideoCandidates).toBe(true);
+    expect(bgLogger.warn).not.toHaveBeenCalled();
+    expect(bgLogger.error).not.toHaveBeenCalled();
   });
 
-  it('mapPageVideos skips items that fail to map without throwing', () => {
-    const playlistMock = {
-      videos: {
-        filterType: () => [fakeNode('PlaylistVideo', { id: 'bad', thumbnails: [] })],
-        length: 1,
-      },
-      messages: [],
-    } as any;
+  it('quietly skips a lockup without a title and retains the candidate signal', () => {
+    const untitled = fakeNode('LockupView', { ...lockupViewSample, metadata: { title: undefined } });
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 1 });
+    expect(mapPageVideos(playlistWith(untitled))).toEqual({ videos: [], hadVideoCandidates: true });
+    expect(bgLogger.warn).not.toHaveBeenCalled();
+    expect(bgLogger.error).not.toHaveBeenCalled();
   });
 
-  it('counts unexpected per-item errors and continues mapping the page', () => {
-    const malformedNode = { is: () => { throw new Error('malformed item'); } };
-    const playlistMock = {
-      videos: { filterType: () => [malformedNode], length: 1 },
-      messages: [],
-    } as any;
+  it('reports all invalid required fields on a playable PlaylistVideo without logging values', () => {
+    const playable = fakeNode('PlaylistVideo', { is_playable: true, id: ' ', thumbnails: [] });
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 1 });
+    expect(mapPageVideos(playlistWith(playable))).toEqual({ videos: [], hadVideoCandidates: true });
+    expect(bgLogger.warn).toHaveBeenCalledExactlyOnceWith(
+      'Playlist', 'Playable PlaylistVideo has invalid required fields: id, title, thumbnailUrl.',
+    );
+  });
+
+  it('skips unavailable legacy rows before validation and reports a missing playability flag', () => {
+    const unavailable = fakeNode('PlaylistVideo', { is_playable: false });
+    const missingFlag = fakeNode('PlaylistVideo', {});
+
+    expect(mapPageVideos(playlistWith(unavailable))).toEqual({ videos: [], hadVideoCandidates: false });
+    expect(bgLogger.warn).not.toHaveBeenCalled();
+    expect(mapPageVideos(playlistWith(missingFlag))).toEqual({ videos: [], hadVideoCandidates: false });
+    expect(bgLogger.warn).toHaveBeenCalledExactlyOnceWith('Playlist', 'PlaylistVideo has an invalid isPlayable flag.');
+  });
+
+  it('logs an unexpected per-item error and continues mapping the page', () => {
+    const failure = new Error('malformed item');
+    const malformedNode = fakeNode('LockupView', {});
+    Object.defineProperty(malformedNode, 'content_id', { get() { throw failure; } });
+    const { videos } = mapPageVideos(playlistWith(malformedNode, lockupViewSample));
+
+    expect(videos.map(video => video.id)).toEqual(['MGmrCV6AbAI']);
+    expect(bgLogger.error).toHaveBeenCalledExactlyOnceWith('Playlist', 'Unexpected error mapping playlist item.', failure);
   });
 
   it('mapPageVideos returns [] for genuinely empty playlist (YouTube sends empty-state message)', () => {
@@ -478,7 +496,7 @@ describe('videoMapper', () => {
       messages: [{ type: 'Message', text: 'No videos in this playlist yet' }],
     } as any;
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 0 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], hadVideoCandidates: false });
   });
 
   it('mapPageVideos returns [] when playlist has unrecognized node types (valid 200 — e.g. Shorts, ReelItem)', () => {
@@ -491,7 +509,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 0 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], hadVideoCandidates: false });
   });
 
   it('mapPageVideos throws on schema drift when 0 total nodes and no empty-state message', () => {

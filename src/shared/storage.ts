@@ -128,7 +128,7 @@ export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
 export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Promise<void> {
   try {
     await set({ cachedVideos: videos, syncMeta: meta });
-    logger.withContext('Cache').event('cache-committed', { count: videos.length, metadataCount: meta.cachedVideoCount });
+    logger.withContext('Cache').event('cache-committed', { count: videos.length });
   } catch (err) {
     const cause = err instanceof StorageAccessError && err.code === 'storage-io-failed' ? err.cause : err;
     const message = cause instanceof Error ? cause.message : String(cause);

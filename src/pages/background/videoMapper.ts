@@ -1,8 +1,10 @@
 /** Video mapping adapter module for normalizing YouTube playlist items (PlaylistVideo & LockupView) into CachedVideo. */
 
 import { YTNodes, type YT, type Misc } from 'youtubei.js/web';
+import * as v from 'valibot';
 import { BADGE_STYLE_DEFAULT, BADGE_STYLE_LIVE, BADGE_STYLE_SPECIAL, type CachedVideo } from '../../shared/types';
 import { logger } from '../../shared/logger';
+import { bgLogger } from './backgroundLogger';
 
 /**
  * Maps InnerTube ThumbnailOverlayTimeStatus.style values to Desktop Kevlar thumbnailBadgeViewModel badgeStyle.
@@ -89,16 +91,30 @@ function parseVideoInfo(videoInfo: Misc.Text | undefined): {
 // Mappers
 // ============================================================================
 
+const NonEmptyText = v.pipe(v.string(), v.trim(), v.nonEmpty());
+const RequiredVideoFields = v.object({
+  id: NonEmptyText,
+  title: NonEmptyText,
+  thumbnailUrl: v.pipe(v.string(), v.nonEmpty()),
+});
+
 /**
  * Maps a legacy InnerTube PlaylistVideo node to a CachedVideo object.
- * Returns null (and logs a warning) when a mandatory field is missing.
+ * Reports invalid required fields on explicitly playable videos.
  */
 export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null {
-  const id = readNonEmptyString(raw.id);
-  const title = textOf(raw.title);
-  const bestThumbnail = raw.thumbnails[0];
+  const bestThumbnail = raw.thumbnails?.[0];
+  const required = v.safeParse(RequiredVideoFields, {
+    id: raw.id,
+    title: raw.title?.text,
+    thumbnailUrl: bestThumbnail?.url,
+  });
 
-  if (!id || !title || !bestThumbnail?.url) {
+  if (!required.success) {
+    if (raw.is_playable === true) {
+      const fields = required.issues.map(issue => v.getDotPath(issue)).join(', ');
+      bgLogger.warn('Playlist', `Playable PlaylistVideo has invalid required fields: ${fields}.`);
+    }
     return null;
   }
 
@@ -126,11 +142,9 @@ export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null
   const badgeStyle = style ? PLAYLIST_STYLE_TO_BADGE_STYLE[style] : undefined;
 
   return {
-    id,
-    title,
-    thumbnailUrl: bestThumbnail.url,
-    ...(bestThumbnail.width !== undefined ? { thumbnailWidth: bestThumbnail.width } : {}),
-    ...(bestThumbnail.height !== undefined ? { thumbnailHeight: bestThumbnail.height } : {}),
+    ...required.output,
+    ...(bestThumbnail?.width !== undefined ? { thumbnailWidth: bestThumbnail.width } : {}),
+    ...(bestThumbnail?.height !== undefined ? { thumbnailHeight: bestThumbnail.height } : {}),
     ...(durationText ? { durationText } : {}),
     ...(badgeStyle ? { badgeStyle } : {}),
     ...(raw.author.name ? { authorName: raw.author.name } : {}),
@@ -160,19 +174,20 @@ export function mapPlaylistVideo(raw: YTNodes.PlaylistVideo): CachedVideo | null
  * Maps a modern ViewModel LockupView node to a CachedVideo object.
  * Field paths below are snake_case only — confirmed against real youtubei.js output;
  * there is no camelCase variant to fall back to.
- * Returns null (and logs a warning) when a mandatory field is missing.
  */
 export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
-  const id = readNonEmptyString(raw.content_id);
-  const title = textOf(raw.metadata?.title);
-
   // content_image is a union (video lockups use ThumbnailView; collection lockups use
   // CollectionThumbnailView, which has no image/overlays) — narrow with 'in' rather than `any`.
   const contentImage = raw.content_image;
   const thumbnailView = contentImage && 'image' in contentImage ? contentImage : undefined;
-  const bestImage = thumbnailView?.image[0];
+  const bestImage = thumbnailView?.image?.[0];
+  const required = v.safeParse(RequiredVideoFields, {
+    id: raw.content_id,
+    title: raw.metadata?.title?.text,
+    thumbnailUrl: bestImage?.url,
+  });
 
-  if (!id || !title || !bestImage?.url) {
+  if (!required.success) {
     return null;
   }
 
@@ -200,11 +215,9 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
   const authorId = avatarContext?.payload?.browseId;
 
   return {
-    id,
-    title,
-    thumbnailUrl: bestImage.url,
-    ...(bestImage.width !== undefined ? { thumbnailWidth: bestImage.width } : {}),
-    ...(bestImage.height !== undefined ? { thumbnailHeight: bestImage.height } : {}),
+    ...required.output,
+    ...(bestImage?.width !== undefined ? { thumbnailWidth: bestImage.width } : {}),
+    ...(bestImage?.height !== undefined ? { thumbnailHeight: bestImage.height } : {}),
     ...(durationText ? { durationText } : {}),
     ...(badgeStyle ? { badgeStyle } : {}),
     ...(authorName ? { authorName } : {}),
@@ -216,42 +229,20 @@ export function mapLockupView(raw: YTNodes.LockupView): CachedVideo | null {
   };
 }
 
-export type SupportedPlaylistNode = YTNodes.LockupView | YTNodes.PlaylistVideo;
-
-/**
- * Maps a supported playlist item (LockupView or PlaylistVideo) to a CachedVideo object.
- * Returns null if the item cannot be mapped, is unplayable, or has an unsupported type.
- */
-export function mapToCachedVideo(node: SupportedPlaylistNode): CachedVideo | null {
-  if (node.is(YTNodes.LockupView)) {
-    return mapLockupView(node);
-  }
-  if (node.is(YTNodes.PlaylistVideo)) {
-
-    if (!node.is_playable) {
-      return null;
-    }
-    return mapPlaylistVideo(node);
-  }
-
-  return null;
-}
-
 // ============================================================================
 // Page Orchestration
 // ============================================================================
+
+interface MappedPageVideos {
+  videos: CachedVideo[];
+  hadVideoCandidates: boolean;
+}
 
 /**
  * Extracts and maps all playable videos from a playlist page.
  * Isolates per-item mapping failures with a try/catch at this boundary so one
  * unexpectedly-shaped item can't abort the whole page.
  */
-interface MappedPageVideos {
-  videos: CachedVideo[];
-  /** Supported, playable nodes omitted because mandatory data was missing or mapping failed. */
-  failedCount: number;
-}
-
 export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
   // Capture once: `playlist.videos` is a getter that builds from memo on each call.
   // It returns ALL known video-type nodes (Video, GridVideo, ReelItem, ShortsLockupView,
@@ -275,7 +266,7 @@ export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
       logger.debug(
         'mapPageVideos: 0 recognized nodes (empty state message present). Returning [].'
       );
-      return { videos: [], failedCount: 0 };
+      return { videos: [], hadVideoCandidates: false };
     }
 
     if (hasTotalContent) {
@@ -286,7 +277,7 @@ export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
         logger.debug(
           'mapPageVideos: 0 recognized nodes, but all nodes are known ignored types. Returning [].'
         );
-        return { videos: [], failedCount: 0 };
+        return { videos: [], hadVideoCandidates: false };
       }
     }
 
@@ -300,23 +291,28 @@ export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
   }
 
   const validVideos: CachedVideo[] = [];
-  let failedCount = 0;
+  let hadVideoCandidates = false;
 
   for (const video of rawVideos) {
     try {
-      if (video.is(YTNodes.PlaylistVideo) && video.is_playable === false) continue;
-      const mapped = mapToCachedVideo(video);
+      const isPlaylistVideo = video.is(YTNodes.PlaylistVideo);
+      if (isPlaylistVideo && video.is_playable !== true) {
+        if (video.is_playable !== false) {
+          bgLogger.warn('Playlist', 'PlaylistVideo has an invalid isPlayable flag.');
+        }
+        continue;
+      }
+
+      hadVideoCandidates = true;
+      const mapped = isPlaylistVideo ? mapPlaylistVideo(video) : mapLockupView(video);
       if (mapped) {
         validVideos.push(mapped);
-      } else {
-        failedCount++;
       }
-    } catch {
-      // A malformed item must not abort mapping the remaining page.
-      failedCount++;
+    } catch (error) {
+      bgLogger.error('Playlist', 'Unexpected error mapping playlist item.', error);
     }
   }
 
-  return { videos: validVideos, failedCount };
+  return { videos: validVideos, hadVideoCandidates };
 }
 

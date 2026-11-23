@@ -2,6 +2,13 @@
 
 Only unresolved work with a current code location belongs here. Move completed items into the relevant contract or remove them. Recheck each item against the current implementation before starting work.
 
+## DEBT-0008: Surface failures inside the YouTube.js playlist parser
+
+- **Location:** `src/pages/background/playlistFetcher.ts` (`getPlaylist` and `getContinuation`).
+- **Status:** Deferred by the owner on 2026-11-23.
+
+YouTube.js can drop a playlist row before LaterFeed's mapper receives it. A Watch Later capture replay reproduced this for a private row without `title.accessibility`. Removing that field from an explicitly playable row in a copy of the capture reproduced a silent omission at the mapper boundary as well. Reassess the installed parser on current captures and evaluate its error handler as a way to surface failures on explicitly playable rows. Keep expected private or unavailable rows out of the ordinary sync journal.
+
 ## DEBT-0007: Reuse an open Plus tab after payment
 
 - **Location:** `src/pages/options/plus/PlusPage.svelte` and the worker's page-opening flow in `src/pages/background/plusAccount.ts`.
