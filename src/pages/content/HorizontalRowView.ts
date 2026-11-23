@@ -3,7 +3,7 @@ import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
-import { createHorizontalArrow, closeNativePopup } from '../../adapters/youtube/horizontalControls';
+import { createHorizontalArrow, closeNativePopup, type HorizontalArrow } from '../../adapters/youtube/horizontalControls';
 import type { HorizontalRowFailureReason } from './feedLogging';
 import { logger } from '../../shared/logger';
 
@@ -295,9 +295,16 @@ export class HorizontalRowView {
     // overflow in our viewport instead of clipping or changing YouTube's internals.
     this.viewport.style.padding = `${inset}px`;
     this.viewport.style.margin = `${-inset}px`;
-    this.previous.setDisabled(this.viewport.scrollLeft <= 1);
-    this.next.setDisabled(this.viewport.scrollLeft >= this.maximumOffset() - 1);
+    this.setArrowDisabled(this.previous, this.viewport.scrollLeft <= 1);
+    this.setArrowDisabled(this.next, this.viewport.scrollLeft >= this.maximumOffset() - 1);
     this.root.dataset.ytwlReady = 'true';
+  }
+
+  private setArrowDisabled(arrow: HorizontalArrow, disabled: boolean): void {
+    if (disabled && arrow.element.contains(document.activeElement)) {
+      this.viewport.focus({ preventScroll: true });
+    }
+    arrow.setDisabled(disabled);
   }
 
   private maximumOffset(): number {

@@ -156,10 +156,10 @@ describe('custom first row leaves native rendering intact', () => {
       expect(items.map(getContentId)).toEqual([
         ...bridgeData.videos.map(video => video.id), ...original.map(getContentId),
       ]);
-      expect(captureFirstRow).toHaveBeenLastCalledWith(items, false);
+      expect(captureFirstRow).toHaveBeenLastCalledWith({ items, horizontal: false });
       modifyResponseData(data, 'Tier 2 replay', context);
       expect(items).toHaveLength(count + original.length);
-      expect(captureFirstRow).toHaveBeenLastCalledWith(items, false);
+      expect(captureFirstRow).toHaveBeenLastCalledWith({ items, horizontal: false });
     },
   );
 
@@ -176,12 +176,12 @@ describe('custom first row leaves native rendering intact', () => {
     expect(items.map(getContentId)).toEqual(['wl1', 'native1', 'native2', 'native3', 'native4', 'native5']);
     bridgeData.videos = makeBridgeData('first-row', 10).videos;
     modifyResponseData(data, 'cached payload', context);
-    expect(captureFirstRow).toHaveBeenLastCalledWith(items, false);
+    expect(captureFirstRow).toHaveBeenLastCalledWith({ items, horizontal: false });
     expect(items).toHaveLength(6);
     const fresh = makeNativeItems(5);
     modifyResponseData(makeInitialData(fresh), 'fresh payload', context);
     expect(fresh.map(getContentId)).toEqual(['native1', 'native2', 'native3', 'native4', 'native5']);
-    expect(captureFirstRow).toHaveBeenLastCalledWith(fresh, true);
+    expect(captureFirstRow).toHaveBeenLastCalledWith({ items: fresh, horizontal: true });
   });
 
   it('uses the ordinary first row when the horizontal toggle is off', () => {
@@ -231,6 +231,30 @@ describe('custom first row leaves native rendering intact', () => {
     } finally { vi.mocked(Math.random).mockRestore(); }
   });
 
+  it.each(['onNewFeed', 'captureFirstRow'] as const)('still inserts mixed videos when %s throws', callback => {
+    const items = makeNativeItems(8);
+    const data = makeInitialData(items);
+    const fail = vi.fn(() => { throw new Error('Row callback failed'); });
+    const context = {
+      bridgeData: makeBridgeData('first-row-and-mixed', 8),
+      currentPage: 'home' as const,
+      feedSession: sessionManager,
+      [callback]: fail,
+    };
+
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
+    try {
+      expect(modifyResponseData(data, 'horizontal plus mixed', context).modified).toBe(true);
+      expect(fail).toHaveBeenCalledOnce();
+      expect(issueSpy).toHaveBeenCalledWith('horizontal-row-capture-failed', context, expect.any(Error));
+      expect(getContentId(items[0])).toBe('native1');
+      expect(items.some(item => getContentId(item)?.startsWith('wl'))).toBe(true);
+      expect(modifyResponseData(data, 'replay', context).modified).toBe(false);
+    } finally {
+      issueSpy.mockRestore();
+    }
+  });
+
   it('captures native metadata without changing recommendations or reflow', () => {
     const nativeItems = makeNativeItems(3);
     const data = makeInitialData(nativeItems);
@@ -244,7 +268,7 @@ describe('custom first row leaves native rendering intact', () => {
     const before = structuredClone(data);
     expect(modifyResponseData(data, 'initial', context).modified).toBe(false);
     expect(data).toEqual(before);
-    expect(captureFirstRow).toHaveBeenCalledWith(nativeItems, true);
+    expect(captureFirstRow).toHaveBeenCalledWith({ items: nativeItems, horizontal: true });
     expect(getColumnCount).toHaveBeenCalledTimes(1);
 
     const continuation = makeNativeItems(4);
@@ -278,7 +302,7 @@ describe('custom first row leaves native rendering intact', () => {
     expect(modifyResponseData(data, 'Tier 2 replay', {
       bridgeData: makeBridgeData('first-row', 5), currentPage: 'home', feedSession: sessionManager, captureFirstRow,
     }).modified).toBe(false);
-    expect(captureFirstRow).toHaveBeenCalledWith(items, true);
+    expect(captureFirstRow).toHaveBeenCalledWith({ items, horizontal: true });
     expect(sessionManager.fullFeedVideos).toHaveLength(0);
   });
 });

@@ -18,6 +18,7 @@ const issues = {
   'bridge-not-ready': ['warn', 'Bridge was not ready at Home publication; this publication stays native.'],
   'bootstrap-unavailable': ['warn', 'Bootstrap property is not configurable; using page publication only.'],
   'bootstrap-interception-failed': ['error', 'Bootstrap interception failed; using page publication only.'],
+  'horizontal-row-capture-failed': ['warn', 'Saved row capture failed; feed processing continues.'],
   'horizontal-row-unavailable': ['warn', 'Saved row omitted; native feed preserved.'],
   'experiments-read-failed': ['warn', 'Live experiment diagnostics unavailable.'],
 } as const;

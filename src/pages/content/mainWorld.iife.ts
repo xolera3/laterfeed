@@ -10,11 +10,11 @@
 import { TAB_DIAGNOSTICS_REQUEST_EVENT, TAB_DIAGNOSTICS_RESPONSE_EVENT, REMOVE_CACHED_VIDEO_EVENT, on, emit, listenForDataViaPostMessage, MAIN_WORLD_READY_EVENT } from '../../shared/bridge';
 
 import { resolvePageType } from '../../shared/pageRouter';
-import type { BridgePayload, YtWindow, YtFeedItem } from '../../shared/types';
+import type { BridgePayload, YtWindow } from '../../shared/types';
 import { dispatchSessionInfo, initSessionTracking } from './dispatchSessionInfo';
 import { initYtEventDebugger } from './eventDebugger';
 import { initYtExperimentDebugger } from './experimentDebugger';
-import { isCacheOwnerValid, modifyResponseData } from './feedModifier';
+import { isCacheOwnerValid, modifyResponseData, type ModifyContext } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
 import { acceptPageBridgeData } from './pageBridgeData';
@@ -40,12 +40,12 @@ let patchedInitialData: unknown = null;
 
 let sessionManager = new FeedSessionManager();
 const log = logger.withContext('Feed');
-const getModifyContext = () => ({
+const getModifyContext = (): ModifyContext => ({
   bridgeData,
   currentPage: resolvePageType(window.location.pathname),
   feedSession: sessionManager,
   onNewFeed: () => customRow.beginFeed(),
-  captureFirstRow: (items: YtFeedItem[], horizontal: boolean) => customRow.captureFeed(items, horizontal),
+  captureFirstRow: selection => customRow.captureFeed(selection),
 });
 const customRow = new CustomHorizontalRow(getModifyContext);
 

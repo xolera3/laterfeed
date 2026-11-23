@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
 import * as feedLogging from './feedLogging';
+import * as feedInjector from '../../adapters/youtube/feedInjector';
 import { FeedSessionManager } from './FeedSessionManager';
 import { DEFAULT_SETTINGS, type BridgePayload, type CachedVideo } from '../../shared/types';
 import type { ModifyContext } from './feedModifier';
@@ -33,6 +34,13 @@ let row: CustomHorizontalRow;
 let grid: HTMLElement;
 const tick = async () => { await vi.advanceTimersByTimeAsync(20); };
 
+function setNativeGeometry(contents: Element): void {
+  const native = contents.querySelector('ytd-rich-item-renderer');
+  if (!native) throw new Error('Missing native card fixture');
+  vi.spyOn(native, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 320));
+  Object.defineProperty(contents, 'clientWidth', { value: 1744 });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   fake.mounts.mockClear();
@@ -40,15 +48,12 @@ beforeEach(() => {
   fake.activity.mockClear();
   document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents" style="--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:4"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
   if (!customElements.get('ytd-rich-item-renderer')) customElements.define('ytd-rich-item-renderer', class extends HTMLElement {});
-  const native = document.querySelector('ytd-rich-item-renderer');
-  if (!native) throw new Error('Missing fixture');
-  vi.spyOn(native, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 320));
   const element = document.querySelector('ytd-rich-grid-renderer');
   if (!(element instanceof HTMLElement)) throw new Error('Missing fixture grid');
   grid = element;
   const contents = grid.querySelector('#contents');
   if (!contents) throw new Error('Missing fixture contents');
-  Object.defineProperty(contents, 'clientWidth', { value: 1744 });
+  setNativeGeometry(contents);
   bridge = {
     videos: Array.from({ length: 5 }, (_, index) => ({ id: `saved${index}`, title: `Saved ${index}`, thumbnailUrl: 'https://example.com/image.jpg' })),
     settings: { ...DEFAULT_SETTINGS, enabled: true, displayMode: 'first-row', horizontalTopRow: true, filterWatched: true },
@@ -56,7 +61,7 @@ beforeEach(() => {
   };
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
   row = new CustomHorizontalRow(() => context);
-  row.captureFeed([], true);
+  row.captureFeed({ items: [], horizontal: true });
 });
 afterEach(async () => {
   bridge.settings.enabled = false;
@@ -76,12 +81,16 @@ describe('custom row lifecycle and degradation', () => {
     row.refresh();
     await tick();
     expect(fake.mounts).not.toHaveBeenCalled();
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     const native = grid.querySelector('#contents')?.firstElementChild;
-    row.captureFeed([], false);
+    const palette = vi.spyOn(feedInjector, 'extractThemedPalette');
+    const labels = vi.spyOn(feedInjector, 'extractMenuLabels');
+    row.captureFeed({ items: [], horizontal: false });
     await tick();
+    expect(palette).not.toHaveBeenCalled();
+    expect(labels).not.toHaveBeenCalled();
     expect(fake.disposals).toHaveBeenCalledTimes(1);
     expect(grid.querySelector('#contents')?.firstElementChild).toBe(native);
     row.refresh();
@@ -154,7 +163,7 @@ describe('custom row lifecycle and degradation', () => {
     row.navigateStart();
     // A page-data notification does not imply that the native container changed.
     row.beginFeed();
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     if (!unhideAfterFinish) home?.removeAttribute('hidden');
     context.currentPage = 'home';
     row.navigateFinish();
@@ -187,6 +196,44 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])('mounts a newly selected row after container replacement (publication first: %s)', async publishFirst => {
+    const originalSelection = { items: [], horizontal: true };
+    row.captureFeed(originalSelection);
+    await tick();
+    const oldRoot = grid.querySelector('section');
+    const publish = () => {
+      row.beginFeed();
+      row.captureFeed({ items: [], horizontal: true });
+    };
+    if (publishFirst) {
+      row.navigateStart();
+      publish();
+      row.navigateFinish();
+      await tick();
+      expect(grid.querySelector('section')).toBe(oldRoot);
+    } else {
+      // Replaying the same selection does not select a row for a new container.
+      row.captureFeed(originalSelection);
+    }
+
+    const contents = grid.querySelector('#contents');
+    if (!contents) throw new Error('Missing fixture contents');
+    const replacement = contents.cloneNode(true);
+    if (!(replacement instanceof HTMLElement)) throw new Error('Missing replacement contents');
+    setNativeGeometry(replacement);
+    contents.replaceWith(replacement);
+    await tick();
+    expect(oldRoot?.isConnected).toBe(false);
+    if (!publishFirst) {
+      expect(grid.querySelector('section')).toBeNull();
+      publish();
+      await tick();
+    }
+    expect(grid.querySelector('section')?.nextElementSibling).toBe(replacement);
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
+    expect(fake.disposals).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the same view when navigation returns to the visible home', async () => {
     row.refresh();
     await tick();
@@ -201,6 +248,10 @@ describe('custom row lifecycle and degradation', () => {
     row.nativeChipChanged(true);
     expect(context.feedSession.isNativeChipActive).toBe(true);
     expect(fake.disposals).toHaveBeenCalledTimes(1);
+    context.feedSession.setNativeChipActive(false);
+    row.nativeChipChanged(false);
+    await tick();
+    expect(fake.mounts).toHaveBeenCalledTimes(2);
   });
 
   it('mounts using a regular video when an ad occupies the first rich item', async () => {
@@ -217,14 +268,14 @@ describe('custom row lifecycle and degradation', () => {
     bridge.videos[1].percentDurationWatched = 100;
     const contents = grid.querySelector('#contents');
     const native = contents?.firstElementChild;
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     row.refresh();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     expect(fake.mounts.mock.calls[0][0].map((video: CachedVideo) => video.id)).toEqual(['saved0', 'saved2', 'saved3', 'saved4']);
     expect(bridge.videos).toHaveLength(5);
     expect(contents?.firstElementChild).toBe(native);
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
   });
@@ -300,7 +351,7 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.disposals).toHaveBeenCalledTimes(1);
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     row.navigateStart();
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     row.navigateFinish();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(2);
@@ -320,7 +371,7 @@ describe('custom row lifecycle and degradation', () => {
     row.refresh();
     await tick();
     expect(fake.mounts).not.toHaveBeenCalled();
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     row.navigateFinish();
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(1);
@@ -337,7 +388,7 @@ describe('custom row lifecycle and degradation', () => {
     expect(fake.mounts).toHaveBeenCalledTimes(1);
     expect(grid.querySelector('#contents > ytd-rich-item-renderer')).not.toBeNull();
     row.beginFeed();
-    row.captureFeed([], true);
+    row.captureFeed({ items: [], horizontal: true });
     await tick();
     expect(fake.mounts).toHaveBeenCalledTimes(2);
   });

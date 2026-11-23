@@ -6,6 +6,11 @@ export interface ResetFullFeedOptions {
   menuLabels?: ExtractedMenuLabels;
 }
 
+export interface HorizontalFeedSelection {
+  items: YtFeedItem[];
+  horizontal: boolean;
+}
+
 export class FeedSessionManager {
   private activeFeedOwner: object | undefined;
   private readonly feedSnapshots = new WeakMap<object, FeedSnapshot>();
@@ -30,7 +35,7 @@ export class FeedSessionManager {
   public readonly patchedResponses = new WeakSet<object>();
 
   /** Retains default-feed data even while native grid.contents holds a topic. */
-  public readonly horizontalFeeds = new WeakMap<object, { items: YtFeedItem[]; horizontal: boolean }>();
+  public readonly horizontalFeeds = new WeakMap<object, HorizontalFeedSelection>();
 
   /** Saves the outgoing feed on owner changes; the active feed lives in these fields. */
   activateFeed(owner: object): boolean {

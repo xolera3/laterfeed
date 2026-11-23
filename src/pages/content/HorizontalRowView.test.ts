@@ -76,6 +76,26 @@ afterEach(() => {
 });
 
 describe('custom viewport observable behavior', () => {
+  it.each(['prev', 'next'])('keeps focus in the row when the %s arrow is hidden at the edge', async direction => {
+    await tick();
+    viewport.scrollLeft = 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    const arrow = row.root.querySelector(`.ytwl-horizontal-${direction}`);
+    const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
+    if (!(arrow instanceof HTMLElement) || !track) throw new Error('Missing arrow or track fixture');
+    arrow.focus();
+    expect(document.activeElement).toBe(arrow);
+
+    const offset = direction === 'prev' ? 0 : parseFloat(track.style.width) - parseFloat(row.root.style.width);
+    viewport.scrollLeft = offset;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    expect(arrow.hidden).toBe(true);
+    expect(document.activeElement).toBe(viewport);
+    expect(viewport.scrollLeft).toBe(offset);
+  });
+
   it('leaves vertical wheel events to the browser when wheel scrolling is disabled', async () => {
     row.dispose();
     mountRow(false);

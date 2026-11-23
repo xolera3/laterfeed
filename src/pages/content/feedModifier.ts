@@ -20,6 +20,7 @@ import { isActivePage } from '../../shared/pageRouter';
 import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode } from '../../shared/types';
 import { reportFeedIssue, traceFeed } from './feedLogging';
 import { logger } from '../../shared/logger';
+import type { FeedSessionManager, HorizontalFeedSelection, ResetFullFeedOptions } from './FeedSessionManager';
 
 const log = logger.withContext('Feed');
 
@@ -31,7 +32,7 @@ export interface ModifyContext {
   currentPage: YtPageType;
   feedSession: FeedSessionManager;
   onNewFeed?: () => void;
-  captureFirstRow?: (items: YtFeedItem[], horizontal: boolean) => void;
+  captureFirstRow?: (selection: HorizontalFeedSelection) => void;
 }
 
 export interface ModifyResult {
@@ -42,8 +43,6 @@ export interface ModifyResult {
 export function usesHorizontalTopRow(settings: AppSettings): boolean {
   return settings.horizontalTopRow && (settings.displayMode === 'first-row' || settings.displayMode === 'first-row-and-mixed');
 }
-
-import { FeedSessionManager, type ResetFullFeedOptions } from './FeedSessionManager';
 
 function shuffleArray<T>(arr: T[]): T[] {
   const result = [...arr];
@@ -75,7 +74,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     const grid = !isContinuation ? extractRichGrid(data) : null;
     if (grid) {
       isNewFeed = context.feedSession.activateFeed(grid);
-      if (isNewFeed) context.onNewFeed?.();
+      if (isNewFeed) notifyHorizontalRow(context, () => context.onNewFeed?.());
     }
 
     // Publication without a bridge is deliberately native for this lifecycle.
@@ -89,7 +88,7 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     if (context.feedSession.isNativeChipActive) {
       log.event('feed-native', { reason: 'native-chip', continuation: isContinuation });
       const captured = grid ? context.feedSession.horizontalFeeds.get(grid) : undefined;
-      if (captured) context.captureFirstRow?.(captured.items, captured.horizontal);
+      if (captured) notifyHorizontalRow(context, () => context.captureFirstRow?.(captured));
       return { data, modified: false };
     }
 
@@ -103,9 +102,9 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
 
     if (context.feedSession.patchedResponses.has(feedItems)) {
       log.event('feed-replayed', { continuation: isContinuation });
-      if (context.bridgeData?.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
-        if (!isContinuation) context.captureFirstRow?.(feedItems, selectHorizontalRow(feedItems, data, context));
-        return { data, modified: false };
+      if (!isContinuation && context.bridgeData.settings.enabled && usesHorizontalTopRow(context.bridgeData.settings)) {
+        const selection = selectHorizontalRow(feedItems, data, context);
+        notifyHorizontalRow(context, () => context.captureFirstRow?.(selection));
       }
       return { data, modified: false };
     }
@@ -255,17 +254,26 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
   }
 }
 
-function selectHorizontalRow(feedItems: YtFeedItem[], data: unknown, context: ModifyContext): boolean {
+function notifyHorizontalRow(context: ModifyContext, notify: () => void): void {
+  try {
+    notify();
+  } catch (error) {
+    reportFeedIssue('horizontal-row-capture-failed', context, error);
+  }
+}
+
+function selectHorizontalRow(feedItems: YtFeedItem[], data: unknown, context: ModifyContext): HorizontalFeedSelection {
   const owner = extractRichGrid(data) ?? feedItems;
   const previous = context.feedSession.horizontalFeeds.get(owner);
-  if (previous) return previous.horizontal;
+  if (previous) return previous;
   const count = context.bridgeData ? getInjectableVideos(context.bridgeData).length : 0;
   // A cache that fits one row needs no viewport: native Top Row naturally flows
   // recommendations into the remaining cells. Use its existing column strategy.
   const horizontal = count > getColumnCount(document.documentElement.clientWidth, data, true);
   log.event('row-selected', { horizontal, eligibleCount: count });
-  context.feedSession.horizontalFeeds.set(owner, { items: feedItems, horizontal });
-  return horizontal;
+  const selection = { items: feedItems, horizontal };
+  context.feedSession.horizontalFeeds.set(owner, selection);
+  return selection;
 }
 
 function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, context: ModifyContext, isContinuation: boolean, isNewFeed = false): boolean {
@@ -290,8 +298,9 @@ function modifyFeedItems(feedItems: YtFeedItem[], data: unknown, label: string, 
   let horizontal = false;
   if (usesHorizontalTopRow(settings)) {
     if (!isContinuation) {
-      horizontal = selectHorizontalRow(feedItems, data, context);
-      context.captureFirstRow?.(feedItems, horizontal);
+      const selection = selectHorizontalRow(feedItems, data, context);
+      horizontal = selection.horizontal;
+      notifyHorizontalRow(context, () => context.captureFirstRow?.(selection));
     }
     if (settings.displayMode === 'first-row' && (isContinuation || horizontal)) return modified;
   }

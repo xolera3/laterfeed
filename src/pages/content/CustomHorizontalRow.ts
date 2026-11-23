@@ -1,19 +1,33 @@
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/feedInjector';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
-import type { YtFeedItem } from '../../shared/types';
 import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './feedLogging';
 import { isActivePage } from '../../shared/pageRouter';
 import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
 import { HorizontalRowView } from './HorizontalRowView';
 import { logger } from '../../shared/logger';
 import type { RowDiagnostics } from '../../shared/tabDiagnostics';
+import type { HorizontalFeedSelection } from './FeedSessionManager';
 
 const log = logger.withContext('Row');
+const HOME = 'ytd-browse[page-subtype="home"]';
+
+interface CapturedSelection {
+  feed: HorizontalFeedSelection;
+  options: CreateCardOptions;
+}
+
+interface MountedRow {
+  view: HorizontalRowView;
+  selection: CapturedSelection;
+  home: HTMLElement;
+  grid: HTMLElement;
+  contents: HTMLElement;
+}
 
 /** Bounded, cancellable readiness wait; no observer remains to repair YouTube's DOM. */
 export class CustomHorizontalRow {
-  private view: HorizontalRowView | null = null;
+  private mounted: MountedRow | null = null;
   private waiting: MutationObserver | null = null;
   private removal: MutationObserver | null = null;
   private deadline: ReturnType<typeof setTimeout> | undefined;
@@ -21,17 +35,16 @@ export class CustomHorizontalRow {
   private failed = false;
   private navigating = false;
   private waitingFailureReason: HorizontalRowFailureReason | undefined;
-  private options: CreateCardOptions = {};
-  private horizontalSelected = false;
+  private selection: CapturedSelection | null = null;
 
   constructor(private readonly context: () => ModifyContext) {}
 
   /** Current owned fields only; no diagnostic state participates in reconciliation. */
   getDiagnostics(): RowDiagnostics {
-    const view = this.view?.getDiagnostics();
+    const view = this.mounted?.view.getDiagnostics();
     return {
       state: this.failed ? 'omitted' : view ? !view.active ? 'paused' : view.ready ? 'visible' : 'mounted-hidden'
-        : this.waiting ? 'waiting' : this.horizontalSelected ? 'selected' : 'not-selected',
+        : this.waiting ? 'waiting' : this.selection?.feed.horizontal ? 'selected' : 'not-selected',
       attached: view?.attached ?? false,
       cardCount: view?.cardCount ?? 0,
     };
@@ -39,28 +52,29 @@ export class CustomHorizontalRow {
 
   resetAccount(): void {
     this.clear('account-reset');
-    this.horizontalSelected = false;
-    this.options = {};
+    this.selection = null;
     this.failed = false;
     this.navigating = false;
   }
 
   beginFeed(): void {
     this.failed = false;
-    this.options = {};
     // A refreshed payload does not invalidate a snapshot still owned by the
     // native cached home. Native container replacement is observed separately.
-    if (this.view?.isAttached && this.homeBrowse()) {
+    if (this.mounted?.view.isAttached) {
+      this.selection = this.mounted.selection;
       this.stopWaiting();
       return;
     }
-    this.horizontalSelected = false;
+    this.selection = null;
     this.clear('new-feed');
   }
 
-  captureFeed(items: YtFeedItem[], horizontal: boolean): void {
-    this.horizontalSelected = horizontal;
-    this.options = { themedPalette: extractThemedPalette(items), menuLabels: extractMenuLabels(items) };
+  captureFeed(feed: HorizontalFeedSelection): void {
+    this.selection = {
+      feed,
+      options: feed.horizontal ? { themedPalette: extractThemedPalette(feed.items), menuLabels: extractMenuLabels(feed.items) } : {},
+    };
     this.refresh();
   }
 
@@ -101,7 +115,7 @@ export class CustomHorizontalRow {
     if (this.navigating) return;
     const context = this.context();
     const bridge = context.bridgeData;
-    if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings) || !this.horizontalSelected) {
+    if (!bridge?.settings.enabled || !usesHorizontalTopRow(bridge.settings) || this.selection?.feed.horizontal === false) {
       this.clear('not-selected');
       return;
     }
@@ -109,33 +123,29 @@ export class CustomHorizontalRow {
       this.clear('owner-or-routing-mismatch');
       return;
     }
-    if (this.view && (!this.view.isAttached || !this.homeBrowse())) this.clear('detached');
+    this.updateMount();
     if (!isActivePage(context.currentPage)) {
       this.stopWaiting();
-      this.view?.setActive(this.isHomeVisible());
       return;
     }
     if (context.feedSession.isNativeChipActive) {
       this.clear('native-chip');
       return;
     }
-    if (this.failed) return;
     // Keep the owned snapshot across storage updates and cached navigation.
     // Native container replacement or explicit clearing ends its lifetime.
-    if (this.view) {
-      const visible = this.isHomeVisible();
-      this.view.setActive(visible);
-      return;
-    }
+    if (this.failed || this.mounted || !this.selection?.feed.horizontal) return;
+    const selection = this.selection;
     const videos = getInjectableVideos(bridge);
     if (!bridge.cachePlaylistId || videos.length === 0) {
       this.clear('no-eligible-videos');
       return;
     }
 
-    const grid = document.querySelector('ytd-browse[page-subtype="home"]:not([hidden]) ytd-rich-grid-renderer');
+    const grid = document.querySelector(`${HOME}:not([hidden]) ytd-rich-grid-renderer`);
     const contents = grid?.querySelector(':scope > #contents');
-    if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement)) {
+    const home = grid?.closest(HOME);
+    if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement) || !(home instanceof HTMLElement)) {
       this.wait('native-grid-unavailable');
       return;
     }
@@ -155,35 +165,33 @@ export class CustomHorizontalRow {
         [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
       }
     }
-    this.view = new HorizontalRowView(contents, ordered,
-      { ...this.options, playlistId: bridge.cachePlaylistId }, bridge.settings.scrollTopRowWithWheel,
+    const view = new HorizontalRowView(contents, ordered,
+      { ...selection.options, playlistId: bridge.cachePlaylistId }, bridge.settings.scrollTopRowWithWheel,
       (reason, error) => this.fail(reason, error));
-    this.view.mount();
+    this.mounted = { view, selection, home, grid, contents };
+    view.mount();
     this.removal = new MutationObserver(() => {
-      if (this.view && (!this.view.isAttached || this.view.root.parentElement !== grid || !this.homeBrowse())) {
-        this.fail('native-row-removed');
-        return;
-      }
-      this.view?.setActive(this.isHomeVisible());
+      this.updateMount();
       if (!this.navigating) this.refresh();
     });
     this.removal.observe(grid, { childList: true });
-    const home = grid.closest('ytd-browse[page-subtype="home"]');
     if (grid.parentElement && grid.parentElement !== home) this.removal.observe(grid.parentElement, { childList: true });
-    if (home) {
-      this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden', 'page-subtype'] });
-      if (home.parentElement) this.removal.observe(home.parentElement, { childList: true });
+    this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden', 'page-subtype'] });
+    if (home.parentElement) this.removal.observe(home.parentElement, { childList: true });
+  }
+
+  private updateMount(): void {
+    if (!this.mounted) return;
+    const { view, selection, home, grid, contents } = this.mounted;
+    if (!grid.isConnected || grid.closest(HOME) !== home || contents.parentElement !== grid) {
+      // A newer publication may already have selected a row for the replacement.
+      if (this.selection?.feed === selection.feed) this.selection = null;
+      this.clear('native-owner-changed');
+    } else if (view.root.parentElement !== grid) {
+      this.fail('native-row-removed');
+    } else {
+      view.setActive(!home.hidden);
     }
-  }
-
-  private homeBrowse(): HTMLElement | null {
-    const home = this.view?.root.closest('ytd-browse[page-subtype="home"]');
-    return home instanceof HTMLElement ? home : null;
-  }
-
-  private isHomeVisible(): boolean {
-    const home = this.homeBrowse();
-    return home !== null && home.isConnected && !home.hidden;
   }
 
   private wait(reason: HorizontalRowFailureReason): void {
@@ -212,11 +220,11 @@ export class CustomHorizontalRow {
   }
 
   private clear(reason: string): void {
-    if (this.view || this.waiting) log.event('row-cleared', { reason });
+    if (this.mounted || this.waiting) log.event('row-cleared', { reason });
     this.stopWaiting();
     this.removal?.disconnect();
     this.removal = null;
-    this.view?.dispose();
-    this.view = null;
+    this.mounted?.view.dispose();
+    this.mounted = null;
   }
 }
