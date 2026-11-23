@@ -31,6 +31,44 @@
     background-color: var(--input-bg);
 }
 
+@supports (appearance: base-select) and selector(::picker(select)) {
+    .custom-select,
+    .custom-select::picker(select) {
+        appearance: base-select;
+    }
+
+    .custom-select::picker-icon {
+        display: none;
+    }
+
+    .custom-select::picker(select) {
+        background-color: var(--input-bg);
+        color: var(--text-main);
+        border: 1px solid var(--border-hover);
+        border-radius: var(--radius-md);
+        padding: 4px;
+    }
+
+    .custom-select option {
+        padding: 6px 8px;
+        border-radius: var(--radius-sm);
+    }
+
+    .custom-select option:checked {
+        background-color: rgba(var(--accent-blue-rgb), 0.16);
+    }
+
+    .custom-select option:hover,
+    .custom-select option:focus-visible {
+        background-color: var(--border-hover);
+    }
+
+    .custom-select option:focus-visible {
+        outline: 1px solid var(--border-focus);
+        outline-offset: -1px;
+    }
+}
+
 .sync-control-group {
     gap: 8px;
     flex-wrap: wrap;
