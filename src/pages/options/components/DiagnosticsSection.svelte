@@ -49,7 +49,7 @@
   <div class="setting-item vertical-mobile">
     <div class="setting-info">
       <span class="setting-title">Support Diagnostics</span>
-      <span class="description">Download a snapshot of settings, recent errors, and any saved support recording.</span>
+      <span class="description">Download a snapshot of settings, recent errors, and any saved support recording. Keep a YouTube tab open to export.</span>
     </div>
     <div class="setting-control setting-actions">
       <button id="export-diagnostics-btn" class="btn btn-secondary" title="Download diagnostics as JSON" onclick={() => exportDiagnostics(store.showToast, controls.generate)}>
