@@ -98,7 +98,6 @@ const meta = {
   fullSyncFailureCount: 0,
   syncedPlaylistId: PRIVATE_PLAYLIST_ID,
   syncedPlaylistTitle: PRIVATE_VIDEO_TITLE,
-  isTruncated: false,
 };
 const cachedVideos = [{
   id: PRIVATE_VIDEO_ID,

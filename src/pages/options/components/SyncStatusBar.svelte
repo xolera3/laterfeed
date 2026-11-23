@@ -19,13 +19,11 @@
     return 'idle';
   });
 
-  const isTruncated = $derived(Boolean(store.syncMeta.isTruncated));
-
   const dotClass = $derived(
     effectiveStatus === 'syncing' ? 'status-dot warning spinning' :
     effectiveStatus === 'error' ? 'status-dot error' :
     effectiveStatus === 'success' ? 'status-dot success' :
-    isPlaylistChanged || isTruncated ? 'status-dot warning' :
+    isPlaylistChanged ? 'status-dot warning' :
     'status-dot idle'
   );
 
@@ -65,18 +63,6 @@
         <span class="sync-primary-row">Playlist changed</span>
         <span class="sync-secondary-row">
           <span class="sync-stat-item">Run Full Sync to load videos</span>
-        </span>
-      {:else if isTruncated}
-        <span
-          class="sync-primary-row"
-          title="YouTube stopped pagination early. Existing videos were merged and preserved."
-        >
-          Partial sync <span class="sync-subtext">(YouTube limited)</span>
-        </span>
-        <span class="sync-secondary-row">
-          <span class="sync-stat-item"><strong>{store.syncMeta.cachedVideoCount}</strong> videos preserved</span>
-          <span class="sync-stat-divider">•</span>
-          <span class="sync-stat-item">Full sync: <strong>{idleSecondaryFull}</strong></span>
         </span>
       {:else}
         <span class="sync-primary-row"><strong>{store.syncMeta.cachedVideoCount}</strong> videos cached</span>
@@ -142,12 +128,6 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-main);
-}
-
-.sync-subtext {
-    font-size: 12px;
-    color: var(--text-muted);
-    font-weight: 400;
 }
 
 .sync-secondary-row {

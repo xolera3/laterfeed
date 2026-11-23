@@ -17,21 +17,11 @@ describe('AboutPage', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the partial sync FAQ entry explaining YouTube limitation and preservation', () => {
-    render(AboutPage, { onBack: vi.fn(), diagnostics: createPreviewDiagnostics(null) });
-
-    expect(screen.getByText(/Why does sync show "Partial sync \(YouTube limited\)"\?/i)).toBeInTheDocument();
-    expect(screen.getByText(/YouTube changes prevented loading your full playlist/i)).toBeInTheDocument();
-    expect(screen.getByText(/Existing videos remain safely preserved/i)).toBeInTheDocument();
-    expect(screen.getByText(/once a fix is released/i)).toBeInTheDocument();
-  });
-
   it('renders FAQ entries with thread structure', () => {
     render(AboutPage, { onBack: vi.fn(), diagnostics: createPreviewDiagnostics(null) });
 
     expect(screen.getByText('How are videos ordered in the feed?')).toBeInTheDocument();
     expect(screen.getByText('Why don\'t animated previews play when hovering?')).toBeInTheDocument();
     expect(screen.getByText('When do newly added playlist videos appear?')).toBeInTheDocument();
-    expect(screen.getByText(/Why does sync show "Partial sync/i)).toBeInTheDocument();
   });
 });

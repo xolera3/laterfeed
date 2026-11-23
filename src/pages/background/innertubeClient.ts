@@ -26,9 +26,9 @@ export async function buildSapisidCookie(): Promise<string> {
 
 let configuredClientVersion: string | null = null;
 
-function applyInnertubeOverrides(clientVersion?: string): void {
+function applyInnertubeOverrides(clientVersion: string): void {
   Log.setLevel(Log.Level.WARNING);
-  if (clientVersion && clientVersion !== configuredClientVersion) {
+  if (clientVersion !== configuredClientVersion) {
     configuredClientVersion = clientVersion;
     // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
     // but does not provide a public per-client version configuration API.
@@ -68,10 +68,8 @@ export async function createWatchLaterClient(
   sessionInfo: SessionInfo,
   playlistId: string,
   signal: AbortSignal,
-  clientVersion?: string,
 ): Promise<Innertube> {
-  const version = clientVersion ?? (await getEffectiveClientVersion());
-  applyInnertubeOverrides(version);
+  applyInnertubeOverrides(await getEffectiveClientVersion());
   return Innertube.create({
     retrieve_player: false,
     retrieve_innertube_config: false,

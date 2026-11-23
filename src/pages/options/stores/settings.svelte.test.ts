@@ -672,7 +672,6 @@ describe('SettingsStore scoped sync results', () => {
 
   it.each<[SyncResult, string, number]>([
     [{ ok: true, syncType: 'quick', freshCount: 20, totalCached: 42 }, 'Quick sync complete', 3500],
-    [{ ok: true, syncType: 'full', videoCount: 88, isTruncated: true }, 'Partial sync complete', 3500],
     [{ ok: true, syncType: 'full', videoCount: 120 }, 'Full sync complete', 3500],
     [{ ok: false, syncType: 'quick', error: 'Network error' }, 'Sync failed', 5000],
     [{ ok: false, syncType: 'full', error: 'Sync cancelled', cancelled: true }, 'Sync cancelled', 3500],

@@ -194,7 +194,7 @@ async function performFullSync(trigger: string, signal: AbortSignal, reportProgr
       bgLogger.error('Alarms', 'Could not schedule the next quick sync after a successful full sync', error);
     }
     logSyncOutcome(trigger, 'full', outcome.videoCount);
-    return { ok: true, syncType: 'full', videoCount: outcome.videoCount, isTruncated: outcome.isTruncated };
+    return { ok: true, syncType: 'full', videoCount: outcome.videoCount };
   } catch (error) {
     if (signal.aborted) {
       return abortedSync('full', signal, 'Sync aborted');

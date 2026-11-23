@@ -246,9 +246,8 @@ export function mapToCachedVideo(node: SupportedPlaylistNode): CachedVideo | nul
  * Isolates per-item mapping failures with a try/catch at this boundary so one
  * unexpectedly-shaped item can't abort the whole page.
  */
-export interface MappedPageVideos {
+interface MappedPageVideos {
   videos: CachedVideo[];
-  rawCount: number;
   /** Supported, playable nodes omitted because mandatory data was missing or mapping failed. */
   failedCount: number;
 }
@@ -276,7 +275,7 @@ export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
       logger.debug(
         'mapPageVideos: 0 recognized nodes (empty state message present). Returning [].'
       );
-      return { videos: [], rawCount: 0, failedCount: 0 };
+      return { videos: [], failedCount: 0 };
     }
 
     if (hasTotalContent) {
@@ -287,7 +286,7 @@ export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
         logger.debug(
           'mapPageVideos: 0 recognized nodes, but all nodes are known ignored types. Returning [].'
         );
-        return { videos: [], rawCount: 0, failedCount: 0 };
+        return { videos: [], failedCount: 0 };
       }
     }
 
@@ -318,6 +317,6 @@ export function mapPageVideos(playlist: YT.Playlist): MappedPageVideos {
     }
   }
 
-  return { videos: validVideos, rawCount: allVideos.length, failedCount };
+  return { videos: validVideos, failedCount };
 }
 

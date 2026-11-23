@@ -69,15 +69,6 @@
         </p>
       </div>
     </div>
-
-    <div class="faq-item">
-      <span class="faq-question">Why does sync show "Partial sync (YouTube limited)"?</span>
-      <div class="faq-thread">
-        <p class="faq-answer">
-          YouTube changes prevented loading your full playlist. Existing videos remain safely preserved, and full sync will resume automatically once a fix is released.
-        </p>
-      </div>
-    </div>
   </div>
 </section>
 

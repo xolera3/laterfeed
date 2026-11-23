@@ -148,7 +148,6 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     lastFullSyncTime: meta.lastFullSyncTime,
     cachedVideoCount: meta.cachedVideoCount,
     fullSyncFailureCount: meta.fullSyncFailureCount,
-    isTruncated: meta.isTruncated,
     matchesCurrentSource: settings ? meta.syncedPlaylistId === settings.playlistId : undefined,
   } : null;
   return JSON.stringify({

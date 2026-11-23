@@ -258,9 +258,8 @@ export class SettingsStore {
         this.syncStatusSecondary = `Refreshed first ${result.freshCount} videos (${result.totalCached} total in cache)`;
       } else if (result?.ok && result.syncType === 'full') {
         this.syncStatus = 'success';
-        this.syncStatusPrimary = result.isTruncated ? 'Partial sync complete' : 'Full sync complete';
-        this.syncStatusSecondary = result.isTruncated
-          ? `${result.videoCount} videos preserved (YouTube limited output)` : `${result.videoCount} videos cached`;
+        this.syncStatusPrimary = 'Full sync complete';
+        this.syncStatusSecondary = `${result.videoCount} videos cached`;
       }
 
       this.scheduleSyncStatusReset(failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS);

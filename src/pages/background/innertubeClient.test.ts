@@ -12,6 +12,7 @@ import { handleSessionReport } from './sessionCoordinator';
 import { cancelActiveSync, runSingleSync } from './syncRunner';
 import { isTransientSyncError } from './syncErrorClassifier';
 import { scheduleFullSyncRetry } from './alarms';
+import { getEffectiveClientVersion } from './remoteConfig';
 
 vi.mock('./remoteConfig', () => ({
   getEffectiveClientVersion: vi.fn(async () => 'test-version'),
@@ -103,12 +104,22 @@ afterEach(async () => {
 
 async function getFetch(signal = new AbortController().signal) {
   const client = await createWatchLaterClient(
-    'SAPISID=test', { sessionIndex: 0, dataSyncId: 'account-a' }, 'WL', signal, 'test-version',
+    'SAPISID=test', { sessionIndex: 0, dataSyncId: 'account-a' }, 'WL', signal,
   );
   return client.session.http.fetch_function;
 }
 
 describe('Innertube response lifecycle', () => {
+  it('uses the configured MWEB version', async () => {
+    const clientVersion = '2.20261117.01.00';
+    vi.mocked(getEffectiveClientVersion).mockResolvedValueOnce(clientVersion);
+    const client = await createWatchLaterClient(
+      'SAPISID=test', { sessionIndex: 0, dataSyncId: 'account-a' }, 'WL', new AbortController().signal,
+    );
+
+    expect(client.session.client_version).toBe(clientVersion);
+  });
+
   it('cancels a native response body after headers when the sync is aborted', async () => {
     const controller = new AbortController();
     const fetcher = await getFetch(controller.signal);

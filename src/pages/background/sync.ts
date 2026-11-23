@@ -16,7 +16,6 @@ import { fetchPlaylistPages } from './playlistFetcher';
 import { mergeByIdAnchor } from './cacheReconciliation';
 import { fetchRemoteConfig } from './remoteConfig';
 import { logger } from '../../shared/logger';
-import { bgLogger } from './backgroundLogger';
 import type { Innertube } from 'youtubei.js/web';
 
 // MWEB returns 20 items per page with high-quality thumbnails (unlike WEB which returns 100 with lower quality).
@@ -47,11 +46,6 @@ interface SyncOptions {
   signal: AbortSignal;
 }
 
-interface FullSyncOutcome {
-  videoCount: number;
-  isTruncated?: boolean;
-}
-
 async function reportProgress(
   onProgress: ProgressReporter | undefined,
   progress: SyncProgress,
@@ -68,19 +62,13 @@ async function collectVideos(
   syncType: SyncType,
   startedAt: number,
   onProgress: ProgressReporter | undefined
-): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string; isTruncated?: boolean }> {
+): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string }> {
   const videos: CachedVideo[] = [];
   let page = 1;
   let playlistTitle: string | undefined;
-  let isTruncated = false;
 
   for await (const pageData of fetchPlaylistPages(client, playlistId)) {
-    if (!playlistTitle && pageData.playlistTitle) {
-      playlistTitle = pageData.playlistTitle;
-    }
-    if (pageData.isTruncated) {
-      isTruncated = true;
-    }
+    playlistTitle ??= pageData.playlistTitle;
     const remainingSlots = maxVideos - videos.length;
     videos.push(...pageData.videos.slice(0, remainingSlots));
 
@@ -100,7 +88,7 @@ async function collectVideos(
     }
   }
 
-  return { videos, page, playlistTitle, isTruncated };
+  return { videos, page, playlistTitle };
 }
 
 export async function syncWatchLaterQuick(
@@ -181,9 +169,7 @@ export async function syncWatchLaterQuick(
 /**
  * Builds a fresh SyncMeta for a completed full sync.
  *
- * WHY explicit field enumeration instead of spread: avoids propagating stale
- * fields (sortOrder, partial, partialCount) from existing storage into the new
- * record. Users upgrading from older extension versions will have those fields
+ * Write a fresh record so retired metadata fields disappear on the next successful full sync.
  * WHY update lastQuickSyncTime: Full sync is a strict superset of quick sync,
  * fetching page 1 (the newest videos) plus all subsequent pages. Marking both
  * as fresh prevents confusing UI state ('Quick sync: 12m ago • Full sync: Just now').
@@ -194,7 +180,6 @@ export function buildFullSyncMeta(
   playlistId: string,
   playlistTitle?: string,
   now: number = Date.now(),
-  isTruncated: boolean = false,
 ): SyncMeta {
   return {
     lastQuickSyncTime: now,
@@ -204,7 +189,6 @@ export function buildFullSyncMeta(
     syncedPlaylistId: playlistId,
     syncedPlaylistTitle:
       playlistTitle ?? (playlistId === meta.syncedPlaylistId ? meta.syncedPlaylistTitle : undefined),
-    isTruncated,
   };
 }
 
@@ -214,7 +198,7 @@ export async function syncWatchLaterFull(
   maxVideos: number,
   onProgress: ProgressReporter | undefined,
   options: SyncOptions,
-): Promise<FullSyncOutcome> {
+): Promise<{ videoCount: number }> {
   return withKeepalive(async () => {
     const startedAt = Date.now();
     if (options.signal.aborted) {
@@ -251,7 +235,7 @@ export async function syncWatchLaterFull(
       options.signal,
     );
 
-    const { videos, page, playlistTitle, isTruncated } = await collectVideos(
+    const { videos, page, playlistTitle } = await collectVideos(
       client,
       settings.playlistId,
       maxVideos,
@@ -277,44 +261,7 @@ export async function syncWatchLaterFull(
       throw new Error('Sync aborted before saving full cache');
     }
 
-    // WHY loadSyncMeta here (after fetch): reads the freshest metadata
-    // immediately before writing, minimising the stale-read window.
-    const previousMeta = await loadSyncMeta();
-    let finalVideos = videos;
-    // CACHE RESCUE ON TRUNCATION:
-    // If YouTube prematurely terminated pagination, merge the fresh prefix with the
-    // existing cache to protect the user's library from being shrunken down to 20-40 videos.
-    // Crucially, ONLY merge if the cache belongs to the SAME playlist: if the user switched
-    // to a different playlist, old videos must never leak into the new playlist's cache.
-    const isSamePlaylist = previousMeta.syncedPlaylistId === settings.playlistId;
-
-    if (isTruncated) {
-      if (isSamePlaylist && previousMeta.cachedVideoCount > videos.length) {
-        bgLogger.warn(
-          'Sync',
-          `Full sync ended early (${videos.length} fetched vs ${previousMeta.cachedVideoCount} cached); merged the fresh prefix to preserve the cache.`,
-        );
-        const oldCache = await loadCachedVideos();
-        finalVideos = mergeByIdAnchor(videos, oldCache);
-      } else if (!isSamePlaylist) {
-        bgLogger.warn(
-          'Sync',
-          `Full sync for a newly selected playlist ended early after ${videos.length} fetched items; previous cache was not merged.`,
-        );
-      }
-    }
-
-    await saveSyncResult(
-      finalVideos,
-      buildFullSyncMeta(
-        previousMeta,
-        finalVideos.length,
-        settings.playlistId,
-        playlistTitle,
-        Date.now(),
-        Boolean(isTruncated),
-      ),
-    );
-    return { videoCount: finalVideos.length, isTruncated: Boolean(isTruncated) };
+    await saveSyncResult(videos, buildFullSyncMeta(meta, videos.length, settings.playlistId, playlistTitle));
+    return { videoCount: videos.length };
   });
 }

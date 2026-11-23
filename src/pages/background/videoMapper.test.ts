@@ -445,10 +445,9 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    const { videos, rawCount } = mapPageVideos(playlistMock);
+    const { videos } = mapPageVideos(playlistMock);
     expect(videos.length).toBe(1);
     expect(videos[0].id).toBe('MGmrCV6AbAI');
-    expect(rawCount).toBe(1);
   });
 
   it('mapPageVideos skips items that fail to map without throwing', () => {
@@ -460,7 +459,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 1, failedCount: 1 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 1 });
   });
 
   it('counts unexpected per-item errors and continues mapping the page', () => {
@@ -470,7 +469,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 1, failedCount: 1 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 1 });
   });
 
   it('mapPageVideos returns [] for genuinely empty playlist (YouTube sends empty-state message)', () => {
@@ -479,7 +478,7 @@ describe('videoMapper', () => {
       messages: [{ type: 'Message', text: 'No videos in this playlist yet' }],
     } as any;
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 0, failedCount: 0 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 0 });
   });
 
   it('mapPageVideos returns [] when playlist has unrecognized node types (valid 200 — e.g. Shorts, ReelItem)', () => {
@@ -492,7 +491,7 @@ describe('videoMapper', () => {
       messages: [],
     } as any;
 
-    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], rawCount: 0, failedCount: 0 });
+    expect(mapPageVideos(playlistMock)).toEqual({ videos: [], failedCount: 0 });
   });
 
   it('mapPageVideos throws on schema drift when 0 total nodes and no empty-state message', () => {
