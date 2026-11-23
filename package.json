@@ -3,7 +3,7 @@
   "version": "1.4.0",
   "description": "Browser extension that replaces the YouTube homepage feed with your Watch Later playlist in-place.",
   "author": "Xolera",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/xolera3/laterfeed.git"

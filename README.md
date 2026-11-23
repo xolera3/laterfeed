@@ -1,104 +1,120 @@
-# LaterFeed – Watch Later Feed for YouTube™ (`yt-watchlater`)
+# LaterFeed
 
-A local-first browser extension for Google Chrome and Mozilla Firefox (Manifest V3) that seamlessly resurfaces videos from your **Watch Later** playlist directly into the YouTube homepage feed.
+<img src="public/icon-128.png" alt="LaterFeed icon" width="92" height="92" align="left" />
 
-Requires **Chrome 124+** or **Firefox 128+**. Chrome 124 provides native request deadlines with `TimeoutError` semantics; Firefox 128 provides manifest-declared MAIN-world content scripts. These are API requirements, not a claim of completed browser testing on those versions. See [browser requirements](docs/architecture.md#browser-requirements).
+**Watch Later videos, right on your YouTube homepage.**
 
-It modifies YouTube's internal JSON payloads (*Kevlar*) before native rendering. An optional horizontal top row uses its own scroll viewport with native YouTube cards.
+A Chrome and Firefox extension that brings your Watch Later playlist into the YouTube home feed using native YouTube cards.
 
----
+<!-- TODO: Replace placeholder store links and badge labels once published -->
+[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Coming_Soon-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/placeholder-id)
+[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Coming_Soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/placeholder-id/)
 
-## ✨ Features
+<br clear="left" />
 
-- **Zero-Flicker Native Rendering:** Modifies YouTube's `ytInitialData` and `/youtubei/v1/browse` response payloads in-place. Cards are rendered by YouTube's native engine.
-- **Multiple Display Modes:**
-  - **Top Row (Default):** Prepends Watch Later items to the top row of your feed, pushing algorithmic recommendations down.
-  - **Mixed:** Interleaves your saved videos at regular intervals into the feed.
-  - **Top Row & Mixed:** Top row prepending plus periodic interleaving into subsequent rows.
-  - **Full Feed:** Dedicated distraction-free feed filled entirely from your playlist.
-- **Horizontal Top Row (Opt-In):** Scroll saved videos with wheel, trackpad, arrows or keyboard in either top-row mode. Cards follow native grid sizing; only a small card window is mounted. Reload YouTube to apply homepage settings changes. See [compatibility and known limits](docs/youtube/horizontal-top-row.md).
-- **Smart Sorting & Filtering:**
-  - **Order:** Chronological (default) or random shuffle (Fisher-Yates).
-  - **Filter Watched:** Automatically hides videos exceeding a configurable watch progress threshold (1–100%).
-  - **Ad Blocker Integration:** Cleans out promotional slots from the injected feed items.
-  - **Custom Playlists:** Option to target any custom playlist ID instead of the default `WL` (Watch Later).
-- **Multi-Account & Session Isolation:** Automatically tracks YouTube account switches and isolates caches across sessions.
-- **Local-First Feed Processing:** YouTube feed processing, settings and cache are local. Optional LaterFeed account sign-in communicates with the configured API and stores its session locally. The extension includes no analytics or advertising SDKs.
+Watch Later is easy to add to and easy to forget. LaterFeed puts your saved videos directly on the YouTube homepage where you already browse, while letting you keep as much or as little of YouTube's recommendations as you want.
 
----
+## Display modes
 
-## 🛠️ Development
+| Mode | Behavior |
+| :--- | :--- |
+| **Top Row** *(default)* | Shows saved videos in the first row of the homepage; regular YouTube recommendations continue below. |
+| **Mixed Feed** | Mixes saved videos into the homepage feed at regular intervals as you scroll. |
+| **Top Row & Mixed** | Combines a top row of saved videos with periodic entries further down the feed. |
+| **Full Feed** *(Plus)* | Replaces homepage recommendations with your synced playlist. |
+
+In either top-row mode, you can also enable **Scrollable Top Row** *(Plus)* to browse through saved videos horizontally with a mouse wheel, trackpad, arrow buttons, or keyboard.
+
+## Features
+
+- **Native rendering:** Updates YouTube's feed data before it renders, so video cards match YouTube's grid, light/dark theme, watch progress bars, hover actions (Watch Later and Add to queue), and three-dot menu. Homepage topic chips keep working normally.
+- **Sorting and filtering:** Follows your playlist's YouTube sort order by default, or shuffles it on each load. Optionally hides videos past a configurable watch-progress threshold (1–100%) and strips sponsored/ad cards from the feed.
+- **Background sync:** Keeps a local cache up to date with periodic quick syncs and scheduled full syncs, plus one-click manual sync. Removing a video from Watch Later clears it from the local cache right away.
+- **Multi-account support:** Tracks YouTube account and brand-account switches, keeping settings and video caches isolated per profile.
+- **Keyboard shortcuts:** `Alt+Shift+S` runs a quick sync, and `Alt+Shift+D` toggles between Full Feed and your previous display mode (`Option+Shift+...` on macOS; customizable in browser extension shortcuts).
+
+The core extension is free and requires no account. An optional **LaterFeed Plus** upgrade adds Full Feed, Scrollable Top Row, custom playlists (any playlist URL or ID), and syncing more than 500 videos (up to 5,000).
+
+## Install
+
+<!-- TODO: Replace placeholder links with Chrome Web Store and Firefox Add-ons URLs -->
+- **Chrome / Chromium:** [Chrome Web Store](https://chromewebstore.google.com/detail/placeholder-id) *(placeholder)*
+- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/placeholder-id/) *(placeholder)*
+
+**Requirements:** Chrome 124+ or Firefox 128+.
+
+## Privacy
+
+Your YouTube playlist cache, settings, and feed rendering stay local in your browser. LaterFeed includes no analytics, telemetry, or third-party ad SDKs. Signing in is optional and only used if you choose to activate LaterFeed Plus.
+
+See [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) for details.
+
+## Development
 
 ### Prerequisites
 
-- **Node.js**: `>= 24.0.0`
-- **Package Manager**: `yarn`
+- **Node.js** `24.19.0` (see [`.nvmrc`](./.nvmrc))
+- **Yarn Classic** (`yarn`)
 
 ### Setup
 
 ```bash
-# Clone the repository
-git clone https://github.com/xolera3/yt-watchlater.git
-cd yt-watchlater
-
-# Install dependencies
+git clone https://github.com/xolera3/laterfeed.git
+cd laterfeed
 yarn install
 ```
 
 ### Scripts
 
 | Command | Description |
-|---|---|
-| `yarn dev:chrome` | Start Chrome development build with file watcher |
-| `yarn dev:firefox` | Start Firefox development build with file watcher |
-| `yarn firefox:run` | Launch Firefox with auto-reload and isolated dev profile via `web-ext` |
-| `yarn build:all` | Build production extensions for both browsers |
-| `yarn lint` | Lint production source; warnings fail the check |
-| `yarn verify` | Run ESLint + TypeScript + Svelte check + Knip + Vitest |
+| :--- | :--- |
+| `yarn dev:chrome` | Watch and rebuild the Chrome extension (`dist_chrome/`) |
+| `yarn dev:firefox` | Watch and rebuild the Firefox extension (`dist_firefox/`) |
+| `yarn firefox:run` | Launch Firefox with auto-reload in an isolated dev profile via `web-ext` |
+| `yarn build:all` | Build production bundles for both Chrome and Firefox |
+| `yarn preview:ui` | Open the isolated Options UI preview studio |
+| `yarn verify` | Run ESLint, TypeScript, Svelte check, Knip, and Vitest |
 
-Use the Node version in `.nvmrc` and Yarn Classic. Run `yarn verify` locally when required by the change scope. Pre-commit only lints staged TypeScript/Svelte files; it does not replace the full check. See [AGENTS.md](./AGENTS.md) for verification by change scope.
+<details>
+<summary><strong>Loading the extension locally</strong></summary>
 
----
+#### Chrome (or Chromium-based browsers)
 
-## 📦 Loading the Extension Locally
+1. Run `yarn build:chrome` (or `yarn dev:chrome` while developing).
+2. Open `chrome://extensions/` and enable **Developer mode**.
+3. Click **Load unpacked** and select `dist_chrome/`.
 
-### Google Chrome (or Chromium-based)
-1. Build the extension: `yarn build:chrome` (or run `yarn dev:chrome`).
-2. Open `chrome://extensions/`.
-3. Enable **Developer mode** (top right).
-4. Click **Load unpacked** and select the `dist_chrome/` folder.
+#### Firefox
 
-### Mozilla Firefox (Recommended: `web-ext`)
-1. In one terminal, run the watcher: `yarn dev:firefox`.
-2. In a second terminal, launch Firefox with auto-reload: `yarn firefox:run`.
-   - Uses a dedicated development profile (`yt-watchlater`) preserving YouTube logins across runs without touching your main browser profile.
-   - Automatically reloads the extension whenever files in `dist_firefox/` change.
+Using `web-ext` (recommended):
 
-*Alternative (Manual):*
-1. Build the extension: `yarn build:firefox`.
+1. Start the watcher in one terminal: `yarn dev:firefox`.
+2. Launch Firefox in a second terminal: `yarn firefox:run`.
+
+This uses a dedicated `yt-watchlater` dev profile with auto-reload and leaves your main Firefox profile untouched.
+
+Manual loading:
+
+1. Run `yarn build:firefox`.
 2. Open `about:debugging#/runtime/this-firefox`.
-3. Click **Load Temporary Add-on...** and select `manifest.json` from the `dist_firefox/` folder.
+3. Click **Load Temporary Add-on...** and select `dist_firefox/manifest.json`.
+
+</details>
+
+### Documentation
+
+Technical notes and design decisions live in [`docs/`](./docs):
+
+- [`docs/README.md`](./docs/README.md): Documentation index
+- [`docs/architecture.md`](./docs/architecture.md): Runtime components, data flow, and storage layout
+- [`docs/decisions.md`](./docs/decisions.md): Architecture Decision Records (ADRs)
+
+## License
+
+Copyright (c) 2026 Xolera.
+
+Licensed under the [GNU General Public License v3.0 only (`GPL-3.0-only`)](./LICENSE).
 
 ---
 
-## 📖 Architecture & Documentation
-
-Detailed technical documentation is available in the [`docs/`](./docs) directory:
-
-- [`docs/README.md`](./docs/README.md) — Documentation index and current-contract map.
-- [`docs/architecture.md`](./docs/architecture.md) — Runtime components, data flow, sync engine and storage schemas.
-- [`docs/decisions.md`](./docs/decisions.md) — Architecture Decision Records (ADRs).
-- [`docs/storage-migrations.md`](./docs/storage-migrations.md) — Persistent storage contract and migration workflow.
-- [`docs/extension-identity.md`](./docs/extension-identity.md) — Client-side LaterFeed account integration.
-- [`docs/youtube/horizontal-top-row.md`](./docs/youtube/horizontal-top-row.md) — Optional horizontal row contract.
-- [`docs/tech-debt.md`](./docs/tech-debt.md) — Deferred technical work.
-
----
-
-## 🔒 Privacy
-
-All data processing is conducted exclusively within the browser context on your device. For full details, see [`PRIVACY_POLICY.md`](./PRIVACY_POLICY.md).
-
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE).
+<sub>LaterFeed is an independent project and is not affiliated with, endorsed by, or sponsored by YouTube or Google LLC.</sub>
