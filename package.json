@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/xolera3/yt-watchlater.git"
+    "url": "https://github.com/xolera3/laterfeed.git"
   },
-  "homepage": "https://github.com/xolera3/yt-watchlater#readme",
+  "homepage": "https://github.com/xolera3/laterfeed#readme",
   "bugs": {
-    "url": "https://github.com/xolera3/yt-watchlater/issues"
+    "url": "https://github.com/xolera3/laterfeed/issues"
   },
   "keywords": [
     "youtube",

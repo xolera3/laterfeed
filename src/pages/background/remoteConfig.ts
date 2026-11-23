@@ -16,7 +16,7 @@ export const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
 };
 
 // export const REMOTE_CONFIG_URL =
-//   'https://raw.githubusercontent.com/xolera3/yt-watchlater/main/config/remote-config.json';
+//   'https://raw.githubusercontent.com/xolera3/laterfeed/main/config/remote-config.json';
 export const REMOTE_CONFIG_URL =
   'https://gist.githubusercontent.com/xolera3/ab0a966626f668ac3b4133e9388fdb60/raw/remote-config.json'; // test
 
