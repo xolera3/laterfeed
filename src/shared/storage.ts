@@ -208,7 +208,10 @@ export async function resetAccountSession(
     sessionInfo: parsed,
     accountSettings: state,
     settings,
-    ...(!preserveCache ? { cachedVideos: [], syncMeta: DEFAULT_SYNC_META } : {}),
+    ...(!preserveCache ? {
+      cachedVideos: [],
+      syncMeta: { ...DEFAULT_SYNC_META, syncedPlaylistId: settings.playlistId },
+    } : {}),
   });
   logger.withContext('Session').event('session-committed', {
     cachePreserved: !!preserveCache, identified: parsed.dataSyncId !== undefined,

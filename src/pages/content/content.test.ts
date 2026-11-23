@@ -110,6 +110,25 @@ describe('profile-bound isolated content bridge', () => {
     expect(latestBridge().cacheStatus).toBe('pending-sync');
   });
 
+  it('skips the syncing toast when the custom playlist is already ready as the session report returns', async () => {
+    const session = { sessionIndex: 0, dataSyncId: 'profile-a||' };
+    const customSettings = { ...DEFAULT_SETTINGS, playlistId: 'PLcustom' };
+    settings.set(session.dataSyncId, customSettings);
+    vi.mocked(storage.loadAccountSnapshot).mockResolvedValueOnce({
+      settings: customSettings, sessionInfo: session,
+      syncMeta: { syncedPlaylistId: 'PLcustom', cachedVideoCount: 0 },
+      videos: [],
+    });
+    syncedPlaylistId = 'PLcustom';
+    boundary.messages.mockResolvedValueOnce({ status: 'transitioned', session });
+
+    await report(session);
+
+    expect(latestBridge().cacheStatus).toBe('ready');
+    expect(boundary.toast.show).toHaveBeenCalledOnce();
+    expect(boundary.toast.show).toHaveBeenCalledWith('Watch Later synced. Refresh to view.', expect.anything());
+  });
+
   it('offers the previous playlist for Watch Later until Full Sync supplies its own cache', async () => {
     syncedPlaylistId = 'PLprevious';
     const session = { sessionIndex: 0, dataSyncId: 'profile-a||' };
@@ -174,7 +193,8 @@ describe('profile-bound isolated content bridge', () => {
   });
 });
 
-it('renders background shortcut feedback directly in the isolated script', () => {
+it('renders background shortcut feedback directly in the isolated script', async () => {
+  await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
   const message = {
     type: 'SHOW_TOAST', text: 'Watch Later synced.',
     options: { id: SYNC_TOAST_ID, duration: 4000 },

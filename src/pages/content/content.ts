@@ -170,7 +170,7 @@ async function reportPageSession(): Promise<void> {
   if (pageSession !== observed) return;
   await dispatchBridgeData();
   checkOpportunisticSync();
-  if (response?.status === 'transitioned') {
+  if (pageSession === observed && response?.status === 'transitioned' && lastKnownCacheStatus === 'pending-sync') {
     showNotification('Syncing Watch Later…', { duration: 15000, id: SYNC_TOAST_ID });
   }
 }

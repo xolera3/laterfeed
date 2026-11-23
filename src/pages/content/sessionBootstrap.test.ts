@@ -3,15 +3,22 @@ import * as v from 'valibot';
 import { on, SESSION_INFO_EVENT } from '../../shared/bridge';
 import { PageSessionInfoSchema } from '../../shared/pageSession';
 import { configureStorageAccess } from '../../shared/storageAccess';
-import { loadCachedVideos, loadSessionInfo, loadSyncMeta } from '../../shared/storage';
+import { loadCachedVideos, loadSessionInfo, loadSyncMeta, saveSettings, saveSyncResult } from '../../shared/storage';
 import { DEFAULT_SETTINGS, type SessionInfo, type YtWindow } from '../../shared/types';
 import { extractSessionInfoFromInitialData } from './dispatchSessionInfo';
 import { handleSessionReport } from '../background/sessionCoordinator';
 import { runSingleSync } from '../background/syncRunner';
+import { fetchPlaylistPages } from '../background/playlistFetcher';
 
-vi.mock('../background/syncRunner', () => ({
-  cancelActiveSync: vi.fn(async () => {}),
-  runSingleSync: vi.fn(async () => ({ ok: true, syncType: 'quick', videoCount: 20 })),
+vi.mock('../background/syncRunner', { spy: true });
+vi.mock('../background/innertubeClient', () => ({
+  buildSapisidCookie: vi.fn(async () => ''),
+  createWatchLaterClient: vi.fn(async () => ({})),
+}));
+vi.mock('../background/playlistFetcher', () => ({
+  fetchPlaylistPages: vi.fn(async function* () {
+    yield { videos: [], hadVideoCandidates: false, pageNumber: 1 };
+  }),
 }));
 vi.mock('../background/alarms', () => ({
   clearAllAlarms: vi.fn(async () => {}),
@@ -34,10 +41,13 @@ beforeEach(() => {
   store = { sessionInfo: account, cachedVideos: videos, syncMeta, settings: DEFAULT_SETTINGS,
     accountSettings: { version: 1, profiles: { 'yt:account-a||': { settings: DEFAULT_SETTINGS } } } };
   vi.stubGlobal('chrome', {
-    storage: { local: {
-      get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.filter(key => key in store).map(key => [key, store[key]]))),
-      set: vi.fn(async (data: Record<string, unknown>) => { Object.assign(store, data); }),
-    } },
+    storage: {
+      local: {
+        get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.filter(key => key in store).map(key => [key, store[key]]))),
+        set: vi.fn(async (data: Record<string, unknown>) => { Object.assign(store, data); }),
+      },
+      session: { set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
+    },
     alarms: { create: vi.fn(async () => {}) },
   });
 });
@@ -56,8 +66,31 @@ it.each([
   expect(await loadSessionInfo()).toEqual(expected);
   expect(await loadCachedVideos()).toEqual([]);
   expect(store.accountSettings).toMatchObject({ profiles: { 'yt:account-a||': { settings: DEFAULT_SETTINGS } } });
+  await vi.mocked(runSingleSync).mock.results.at(-1)?.value;
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('loads the selected custom playlist with Quick Sync when returning to its profile', async () => {
+  const playlistId = 'PL_custom';
+  const customVideo = { id: 'custom', title: 'Custom video', thumbnailUrl: 'https://example.com/custom.jpg' };
+  await saveSettings({ ...DEFAULT_SETTINGS, playlistId }, account.dataSyncId);
+  await saveSyncResult(videos, { ...syncMeta, syncedPlaylistId: playlistId });
+
+  await handleSessionReport({ sessionIndex: 2, dataSyncId: 'account-b||' });
+  await vi.mocked(runSingleSync).mock.results.at(-1)?.value;
+  vi.mocked(fetchPlaylistPages).mockImplementationOnce(async function* () {
+    yield { videos: [customVideo], hadVideoCandidates: true, pageNumber: 1, playlistTitle: 'Custom playlist' };
+  });
+
+  await expect(handleSessionReport(account)).resolves.toEqual({ status: 'transitioned', session: account });
+  expect(runSingleSync).toHaveBeenLastCalledWith('quick', 'session-switch', account.dataSyncId);
+  await expect(vi.mocked(runSingleSync).mock.results.at(-1)?.value).resolves.toMatchObject({ ok: true, syncType: 'quick' });
+  expect(fetchPlaylistPages).toHaveBeenLastCalledWith(expect.anything(), playlistId);
+  expect(await loadCachedVideos()).toEqual([customVideo]);
+  const meta = await loadSyncMeta();
+  expect(meta).toMatchObject({ syncedPlaylistId: playlistId, cachedVideoCount: 1, lastQuickSyncTime: expect.any(Number) });
+  expect(meta.lastFullSyncTime).toBeUndefined();
+});
 
 it('preserves all 500 cached videos through empty config, initial payload and page publication', async () => {
   vi.resetModules();
