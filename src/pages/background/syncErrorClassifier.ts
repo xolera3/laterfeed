@@ -34,19 +34,18 @@ export function extractHttpStatus(error: unknown): number | null {
   return null;
 }
 
+export function isNetworkSyncError(error: unknown): boolean {
+  return error instanceof TypeError && /Failed to fetch|NetworkError|Network error/i.test(error.message);
+}
+
 /**
  * Determines whether a sync error is transient and eligible for short bounded retries.
  * Returns false for non-retryable client errors (4xx except 429), fatal server errors (500, 502),
  * missing authentication credentials, and structural parsing mismatches.
  */
 export function isTransientSyncError(error: unknown): boolean {
-  // Type 1: Network failure (Chrome "Failed to fetch", Firefox "NetworkError") or client timeout
-  if (
-    error instanceof TypeError &&
-    /Failed to fetch|NetworkError|Network error/i.test(error.message)
-  ) {
-    return true;
-  }
+  // Type 1: Network failure or client timeout
+  if (isNetworkSyncError(error)) return true;
   if (
     error instanceof Error &&
     (error.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(error.message))

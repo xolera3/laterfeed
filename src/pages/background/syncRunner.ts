@@ -19,7 +19,7 @@ import {
   setupFullSyncAlarm,
   setupQuickSyncAlarm,
 } from './alarms';
-import { isTransientSyncError } from './syncErrorClassifier';
+import { isNetworkSyncError, isTransientSyncError } from './syncErrorClassifier';
 import { runAccountOperation } from './accountOperations';
 import { logger } from '../../shared/logger';
 
@@ -61,7 +61,10 @@ function abortedSync(syncType: SyncType, signal: AbortSignal, error: string): Sy
     : { ok: false, syncType, error };
 }
 
-function errorToMessage(error: unknown): string {
+function syncFailureMessage(error: unknown): string {
+  if (isNetworkSyncError(error) && navigator.onLine === false) {
+    return 'No internet connection.';
+  }
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -134,7 +137,7 @@ async function performQuickSync(trigger: string, signal: AbortSignal, reportProg
       return abortedSync('quick', signal, 'Sync aborted');
     }
     bgLogger.error('Sync', `${trigger}: quick sync FAILED`, error);
-    return { ok: false, syncType: 'quick', error: errorToMessage(error) };
+    return { ok: false, syncType: 'quick', error: syncFailureMessage(error) };
   }
 }
 
@@ -200,6 +203,7 @@ async function performFullSync(trigger: string, signal: AbortSignal, reportProgr
       return abortedSync('full', signal, 'Sync aborted');
     }
     const isTransient = isTransientSyncError(error);
+    const message = syncFailureMessage(error);
     await recordFullSyncFailure(isTransient).catch((err) =>
       bgLogger.error('Sync', 'Failed to record full sync failure', err),
     );
@@ -208,7 +212,7 @@ async function performFullSync(trigger: string, signal: AbortSignal, reportProgr
       `${trigger}: full sync FAILED (${isTransient ? 'transient' : 'fatal'})`,
       error,
     );
-    return { ok: false, syncType: 'full', error: errorToMessage(error) };
+    return { ok: false, syncType: 'full', error: message };
   }
 }
 

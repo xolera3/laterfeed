@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, SessionInfo } from '../../shared/types';
 import * as storage from '../../shared/storage';
 import * as sync from './sync';
@@ -240,7 +240,25 @@ describe('syncRunner full sync error classification and retry handling', () => {
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['quick', sync.syncWatchLaterQuick, 'NetworkError when attempting to fetch resource.'],
+    ['full', sync.syncWatchLaterFull, 'Failed to fetch'],
+  ] as const)('explains an offline %s sync failure and logs the browser error', async (type, perform, browserMessage) => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const error = new TypeError(browserMessage);
+    vi.mocked(perform).mockRejectedValue(error);
+
+    await expect(runSingleSync(type, 'manual')).resolves.toEqual({
+      ok: false, syncType: type, error: 'No internet connection.',
+    });
+    expect(bgLogger.error).toHaveBeenCalledWith('Sync', expect.stringContaining(`${type} sync FAILED`), error);
+    if (type === 'full') expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(1);
+  });
+
   it('schedules transient retry on network drop (TypeError Failed to fetch)', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
     vi.mocked(sync.syncWatchLaterFull).mockRejectedValue(new TypeError('Failed to fetch'));
 
     const result = await runSingleSync('full', 'manual');
@@ -268,6 +286,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
   });
 
   it('aborts retry sequence and clears retry alarm on fatal error (HTTP 404)', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({
       cachedVideoCount: 10,
       syncedPlaylistId: 'WL',
@@ -279,7 +298,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
 
     const result = await runSingleSync('full', 'manual');
 
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('status code 404') });
     // Failure count is reset to 0
     expect(storage.saveSyncMeta).toHaveBeenCalledWith(
       expect.objectContaining({ fullSyncFailureCount: 0 }),
