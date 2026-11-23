@@ -687,6 +687,26 @@ describe('SettingsStore scoped sync results', () => {
     store.destroy();
   });
 
+  it('can retry a sync after sending the request throws synchronously', async () => {
+    sendMessage
+      .mockImplementationOnce(() => { throw new Error('Could not send sync request'); })
+      .mockImplementationOnce((_message: unknown, callback: (response: SyncResult) => void) => {
+        callback({ ok: true, syncType: 'quick', freshCount: 20, totalCached: 42 });
+      });
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    store.triggerSync('MANUAL_SYNC');
+    expect(store.isSyncing).toBe(false);
+    expect(store.syncStatusPrimary).toBe('Sync failed');
+    expect(store.syncStatusSecondary).toBe('Could not send sync request');
+
+    store.triggerSync('MANUAL_SYNC');
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(store.syncStatusPrimary).toBe('Quick sync complete');
+    store.destroy();
+  });
+
   it('can cancel a full sync started by the worker after opening the popup', async () => {
     const runId = crypto.randomUUID();
     vi.mocked(storage.loadSyncProgress).mockResolvedValueOnce({

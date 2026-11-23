@@ -237,21 +237,19 @@ export class SettingsStore {
     this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
     this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
 
-    chrome.runtime.sendMessage(withStorageVersion({ type, dataSyncId, runId }), (rawResult: unknown) => {
-      const lastError = chrome.runtime.lastError;
+    const finishSync = (result: SyncResult | undefined, transportError?: chrome.runtime.LastError): void => {
       if (this.selectedAccountId !== dataSyncId || this.destroyed || this.requestedSync?.id !== runId) return;
       this.requestedSync = null;
       if (this.syncProgress?.runId === runId) this.syncProgress = null;
-      const result = rawResult as SyncResult | undefined;
-      const failed = lastError || result?.ok !== true;
+      const failed = transportError !== undefined || result?.ok !== true;
 
-      if (!lastError && result?.ok === false && result.cancelled) {
+      if (!transportError && result?.ok === false && result.cancelled) {
         this.showSyncCancelled();
         return;
       } else if (failed) {
         this.syncStatus = 'error';
         this.syncStatusPrimary = 'Sync failed';
-        this.syncStatusSecondary = (result && result.ok === false && result.error) || lastError?.message || 'Sync failed';
+        this.syncStatusSecondary = (result?.ok === false && result.error) || transportError?.message || 'Sync failed';
       } else if (result?.ok && result.syncType === 'quick') {
         this.syncStatus = 'success';
         this.syncStatusPrimary = 'Quick sync complete';
@@ -263,7 +261,16 @@ export class SettingsStore {
       }
 
       this.scheduleSyncStatusReset(failed ? SYNC_ERROR_RESET_DELAY_MS : SYNC_SUCCESS_RESET_DELAY_MS);
-    });
+    };
+
+    const message = withStorageVersion({ type, dataSyncId, runId });
+    try {
+      chrome.runtime.sendMessage(message, (result: SyncResult | undefined) => {
+        finishSync(result, chrome.runtime.lastError);
+      });
+    } catch (error) {
+      finishSync(undefined, { message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   async cancelSync(): Promise<void> {
