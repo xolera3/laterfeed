@@ -18,7 +18,7 @@ import { StorageAccessError, withStorageVersion } from '../../shared/storageAcce
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
 import type { TabDiagnosticsReply } from '../../shared/tabDiagnostics';
-import { SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
+import { SYNC_DONE_TOAST_ID, SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
 import { parseLogEventDetail, requestPageDiagnostics } from './tabDiagnostics';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { createToastNotifier } from './toast';
@@ -64,6 +64,11 @@ let pendingBridgePayload: { data: BridgePayload; dispatch: number } | null = nul
 let mainWorldReady = false;
 let pageSession: PageSessionInfo | null = null;
 let pageSettingsEnabled = false;
+let notificationsEnabled = false;
+
+function showNotification(text: string, options?: ShowToastMessage['options']): void {
+  if (notificationsEnabled) notifier?.show(text, options);
+}
 
 document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
   support.configurePage();
@@ -94,6 +99,7 @@ async function dispatchBridgeData(): Promise<void> {
     const cacheStatus = !pageSession?.dataSyncId ? 'awaiting-session'
       : matchesSource ? deriveCacheStatus(pageSession.sessionIndex, syncMeta, ownVideos.length) : 'pending-sync';
     pageSettingsEnabled = !!pageSession?.dataSyncId && settings.enabled;
+    notificationsEnabled = pageSettingsEnabled && settings.showNotifications;
     const payload: BridgePayload = {
       videos: ownVideos,
       settings,
@@ -106,11 +112,11 @@ async function dispatchBridgeData(): Promise<void> {
       diagnosticDispatch: dispatchId,
     };
 
-    if (pageSettingsEnabled && lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
+    if (lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'ready') {
       notifier?.close(SYNC_TOAST_ID);
-      notifier?.show('Watch Later synced. Refresh to view.', {
+      showNotification('Watch Later synced. Refresh to view.', {
         duration: 6000,
-        id: 'ytwl-sync-done',
+        id: SYNC_DONE_TOAST_ID,
         showOnce: true,
       });
     } else if (!pageSettingsEnabled || lastKnownCacheStatus === 'pending-sync' && cacheStatus === 'synced-empty') {
@@ -164,8 +170,8 @@ async function reportPageSession(): Promise<void> {
   if (pageSession !== observed) return;
   await dispatchBridgeData();
   checkOpportunisticSync();
-  if (response?.status === 'transitioned' && pageSettingsEnabled) {
-    notifier?.show('Syncing Watch Later…', { duration: 15000, id: SYNC_TOAST_ID });
+  if (response?.status === 'transitioned') {
+    showNotification('Syncing Watch Later…', { duration: 15000, id: SYNC_TOAST_ID });
   }
 }
 
@@ -179,6 +185,7 @@ function listenForSessionInfo(): void {
     }
     pageSession = result.output;
     pageSettingsEnabled = false;
+    notificationsEnabled = false;
     // Invalidates pending reads before any report awaits a privileged transition.
     currentDispatchId += 1;
     pendingBridgePayload = null;
@@ -286,7 +293,7 @@ function listenForTabMessages(): void {
 
     if (message?.type === 'SHOW_TOAST' && typeof message.text === 'string') {
       const { text, options }: ShowToastMessage = message;
-      notifier?.show(text, options);
+      showNotification(text, options);
       sendResponse({ ok: notifier !== null });
       return false;
     }

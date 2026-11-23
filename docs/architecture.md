@@ -222,6 +222,7 @@ interface AppSettings {
   previousDisplayMode?: 'first-row' | 'mixed' | 'first-row-and-mixed';
   horizontalTopRow: boolean; // default false; applies to both modes with a top row
   scrollTopRowWithWheel: boolean; // default true; convert vertical wheel input to horizontal row scroll while hovering over it
+  showNotifications: boolean; // default true; show LaterFeed notifications
   videoOrder: 'default' | 'shuffle';
   filterAds: boolean;
   filterWatched: boolean;

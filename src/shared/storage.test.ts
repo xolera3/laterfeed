@@ -112,6 +112,7 @@ describe('loadSettings / saveSettings', () => {
       previousDisplayMode: 'first-row',
       horizontalTopRow: false,
       scrollTopRowWithWheel: false,
+      showNotifications: true,
       videoOrder: 'shuffle',
       filterAds: true,
       filterWatched: true,

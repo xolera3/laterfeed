@@ -16,6 +16,7 @@ describe('SyncSection', () => {
       previousDisplayMode: 'first-row' as const,
       horizontalTopRow: false,
       scrollTopRowWithWheel: true,
+      showNotifications: true,
       videoOrder: 'default' as const,
       filterAds: false,
       filterWatched: false,

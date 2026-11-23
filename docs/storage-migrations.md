@@ -61,6 +61,8 @@ I/O failures retain the journal across the bounded automatic attempts and any su
 
 The optional `supportCapture` (recording/stopped policy) and `supportLogs` (bounded support history) keys are compatible additions at global version 1. Missing keys mean recording off and no history. Support readers validate only their own document at loading; invalid support data does not reset or block settings/cache/session. Existing writers update named keys and preserve support data; support controls never change `syncLogs` or user data. No migration or development-format/downgrade promise is introduced. JSON export's version 2 is a separate report format.
 
+Profile-setting additions are normalized through `AppSettingsSchema` before use and save. `showNotifications` defaults to `true`, so profiles created before the field existed retain notifications without a global storage-version change.
+
 `scrollTopRowWithWheel` is a compatible addition to version 1 settings. Missing values default to `true` when settings are read. Existing profile data is preserved, and regular settings writes persist the preference with the rest of the profile.
 
 Before editing persisted data, inventory every reader/writer and classify the change as initialization, a compatible extension, or a breaking migration.
