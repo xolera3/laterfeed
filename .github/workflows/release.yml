@@ -1,0 +1,127 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional tag to validate and package in dry-run mode (defaults to v<package.json version>)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            DRY_RUN="false"
+          else
+            PKG_VERSION="$(node -p "require('./package.json').version")"
+            TAG="${INPUT_TAG:-v${PKG_VERSION}}"
+            DRY_RUN="true"
+          fi
+          IS_PRERELEASE="false"
+          if [[ "${TAG}" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "dry_run=${DRY_RUN}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Validate changelog entry
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${DRY_RUN}" = "true" ]; then
+            EXTRA_ARGS+=(--allow-unreleased)
+          fi
+          node scripts/extract-changelog.mjs --tag "${RELEASE_TAG}" --out "${RUNNER_TEMP}/release-notes.md" "${EXTRA_ARGS[@]}"
+
+      - name: Verify code quality and tests
+        run: yarn verify
+
+      - name: Build production bundles
+        shell: bash
+        env:
+          LATERFEED_API_ORIGIN: ${{ vars.LATERFEED_API_ORIGIN }}
+          LATERFEED_RECEIPT_PUBLIC_JWK_JSON: ${{ vars.LATERFEED_RECEIPT_PUBLIC_JWK }}
+        run: |
+          set -euo pipefail
+          if [ -n "${LATERFEED_RECEIPT_PUBLIC_JWK_JSON}" ]; then
+            JWK_FILE="${RUNNER_TEMP}/laterfeed-receipt-public.jwk.json"
+            printf '%s' "${LATERFEED_RECEIPT_PUBLIC_JWK_JSON}" > "${JWK_FILE}"
+            export LATERFEED_RECEIPT_PUBLIC_JWK="${JWK_FILE}"
+          fi
+          yarn build:all
+
+      - name: Lint Firefox package
+        run: yarn firefox:lint
+
+      - name: Package release archives
+        run: node scripts/package-release.mjs --tag "${{ steps.meta.outputs.tag }}"
+
+      - name: Upload dry-run artifacts
+        if: steps.meta.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run-${{ steps.meta.outputs.tag }}
+          path: |
+            dist_release/*.zip
+            ${{ runner.temp }}/release-notes.md
+          retention-days: 7
+
+      - name: Create Draft GitHub Release
+        if: steps.meta.outputs.dry_run == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          ARGS=(
+            release create "${RELEASE_TAG}"
+            --draft
+            --title "LaterFeed ${RELEASE_TAG}"
+            --notes-file "${RUNNER_TEMP}/release-notes.md"
+          )
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+          gh "${ARGS[@]}" dist_release/*.zip

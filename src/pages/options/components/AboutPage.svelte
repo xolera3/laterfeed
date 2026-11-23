@@ -24,6 +24,7 @@
   const isFirefox = detectPlatform() === 'firefox';
   const isMac = navigator.userAgent.includes('Macintosh');
   const extensionApi = typeof chrome === 'undefined' ? undefined : chrome;
+  const extensionVersion = extensionApi?.runtime?.getManifest?.()?.version?.trim() || null;
   const tabs = extensionApi?.tabs;
   const commandsApi: (typeof chrome.commands & { openShortcutSettings?: () => Promise<void> }) | undefined =
     extensionApi?.commands;
@@ -63,6 +64,9 @@
       <ArrowLeftIcon size={16} class="back-icon" />
     </button>
     <h2 class="subview-title">Help & FAQ</h2>
+    {#if extensionVersion}
+      <span class="subview-version" title="Installed version">v{extensionVersion}</span>
+    {/if}
   </div>
   <p class="subview-subtitle">Playlist sorting, sync, and support.</p>
 </div>
@@ -221,6 +225,15 @@
   color: var(--text-main);
   letter-spacing: -0.15px;
   line-height: 1.3;
+}
+
+.subview-version {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
 }
 
 .subview-subtitle {

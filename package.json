@@ -1,6 +1,6 @@
 {
   "name": "yt-watchlater",
-  "version": "1.4.0",
+  "version": "1.0.0",
   "description": "Browser extension that replaces the YouTube homepage feed with your Watch Later playlist in-place.",
   "author": "Xolera",
   "license": "GPL-3.0-only",
@@ -32,6 +32,7 @@
     "firefox:run": "web-ext run",
     "firefox:lint": "web-ext lint",
     "firefox:package": "web-ext build",
+    "package:release": "node scripts/package-release.mjs",
     "prepare": "husky",
     "knip": "knip --no-config-hints",
     "lint": "eslint src/ --max-warnings 0",

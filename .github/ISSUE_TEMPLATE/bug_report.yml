@@ -1,0 +1,47 @@
+name: Bug report
+description: Report broken behavior or a YouTube compatibility issue
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: LaterFeed version
+      description: Shown in the extension under Help & FAQ (or browser extension details).
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: e.g. Chrome 135 on Windows 11, Firefox 137 on Linux
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open YouTube homepage
+        2. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: If you would like to help narrow it down, you can paste or attach the JSON export from Help & FAQ -> Diagnostics & Export. Completely optional.
+      placeholder: Paste diagnostics JSON or drop the exported .json file here (optional)
+    validations:
+      required: false

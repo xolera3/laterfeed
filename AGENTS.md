@@ -93,4 +93,5 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 
 - Review the final diff for correctness, scope, accidental type bypasses, unsupported fallbacks, missing error ownership and orphaned code. Check for mixed responsibilities, duplicated state and parallel definitions that a future change could leave inconsistent.
 - Update only documentation affected by the change. Architecture, message, storage or configuration changes require the corresponding architecture documentation to match the verified implementation.
+- The extension is still in pre-release private development (before `1.0.0`): do not bump `package.json` version or update `CHANGELOG.md` during routine work unless explicitly preparing a release. When preparing a version bump/release, follow [versioning and releasing](docs/releasing.md).
 - Report what changed, which checks actually ran and any remaining limitations. Do not claim browser behavior was verified from unit tests alone.

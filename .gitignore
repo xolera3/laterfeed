@@ -385,6 +385,7 @@ $RECYCLE.BIN/
 /dist_chrome
 /dist_firefox
 /dist_firefox_artifacts
+/dist_release
 .firefox-dev-profile/
 
 # etc

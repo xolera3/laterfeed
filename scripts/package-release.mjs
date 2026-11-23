@@ -1,0 +1,154 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const rootDir = resolve(import.meta.dirname, '..');
+const releaseDir = resolve(rootDir, 'dist_release');
+const webExtBin = resolve(rootDir, 'node_modules/web-ext/bin/web-ext.js');
+
+const NUMERIC_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const TAG_RE = /^v(\d+\.\d+\.\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+
+function parseArgs(argv) {
+  let tag = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--tag') {
+      tag = argv[++i] ?? null;
+      if (!tag) fail('--tag requires a value (for example: --tag v1.0.0)');
+    } else {
+      fail(`Unknown argument: ${arg}`);
+    }
+  }
+  return { tag };
+}
+
+function fail(message) {
+  console.error(`Release packaging error: ${message}`);
+  process.exit(1);
+}
+
+function validateStoreVersion(version) {
+  const match = NUMERIC_VERSION_RE.exec(version);
+  if (!match) {
+    fail(`package.json version "${version}" must be strict numeric MAJOR.MINOR.PATCH for Chrome Web Store and Firefox AMO.`);
+  }
+  for (const part of match.slice(1)) {
+    const num = Number(part);
+    if (!Number.isInteger(num) || num < 0 || num > 65535) {
+      fail(`package.json version "${version}" has a segment outside Chrome's 0..65535 range.`);
+    }
+  }
+}
+
+function findSourceMaps(dir, relBase = '') {
+  const maps = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+    const fullPath = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      maps.push(...findSourceMaps(fullPath, relPath));
+    } else if (entry.name.endsWith('.map')) {
+      maps.push(relPath);
+    }
+  }
+  return maps;
+}
+
+function validateDist(dirName, expectedVersion, browser) {
+  const dirPath = resolve(rootDir, dirName);
+  const manifestPath = resolve(dirPath, 'manifest.json');
+  if (!existsSync(manifestPath)) {
+    fail(`Missing ${dirName}/manifest.json. Run "yarn build:all" before packaging.`);
+  }
+
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (manifest.version !== expectedVersion) {
+    fail(`${dirName}/manifest.json version "${manifest.version}" does not match package.json version "${expectedVersion}".`);
+  }
+  if (manifest.icons?.['128'] === 'public/icon-128.png') {
+    fail(`${dirName}/manifest.json contains development icon path from manifest.dev.json.`);
+  }
+  if (browser === 'chrome' && !manifest.background?.service_worker) {
+    fail(`${dirName}/manifest.json is missing Chrome background.service_worker.`);
+  }
+  if (browser === 'firefox' && !manifest.browser_specific_settings?.gecko?.id) {
+    fail(`${dirName}/manifest.json is missing Firefox browser_specific_settings.gecko.id.`);
+  }
+
+  const maps = findSourceMaps(dirPath);
+  if (maps.length > 0) {
+    fail(`${dirName} contains sourcemap files (${maps.slice(0, 3).join(', ')}). Build in production mode first.`);
+  }
+}
+
+function packExtension(sourceDir, filename) {
+  execFileSync(
+    process.execPath,
+    [
+      webExtBin,
+      'build',
+      '--no-config-discovery',
+      '--source-dir',
+      resolve(rootDir, sourceDir),
+      '--artifacts-dir',
+      releaseDir,
+      '--filename',
+      filename,
+      '--overwrite-dest',
+      '--ignore-files',
+      '**/*.map',
+    ],
+    { cwd: rootDir, stdio: 'inherit' },
+  );
+}
+
+function packTrackedSource(filename) {
+  const outputPath = resolve(releaseDir, filename);
+  execFileSync(
+    'git',
+    ['archive', '--format=zip', `--output=${outputPath}`, 'HEAD'],
+    { cwd: rootDir, stdio: 'inherit' },
+  );
+}
+
+const { tag } = parseArgs(process.argv.slice(2));
+
+if (process.env.__DEV__ === 'true' || process.env.LATERFEED_DEV_PLUS === 'true') {
+  fail('Refusing to package release artifacts with __DEV__=true or LATERFEED_DEV_PLUS=true.');
+}
+
+const pkg = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8'));
+validateStoreVersion(pkg.version);
+
+let artifactLabel = pkg.version;
+if (tag !== null) {
+  const tagMatch = TAG_RE.exec(tag);
+  if (!tagMatch) {
+    fail(`Release tag "${tag}" must match vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease.`);
+  }
+  const [, tagBaseVersion] = tagMatch;
+  if (tagBaseVersion !== pkg.version) {
+    fail(`Release tag "${tag}" base version "${tagBaseVersion}" does not match package.json version "${pkg.version}".`);
+  }
+  artifactLabel = tag.slice(1);
+}
+
+validateDist('dist_chrome', pkg.version, 'chrome');
+validateDist('dist_firefox', pkg.version, 'firefox');
+
+rmSync(releaseDir, { recursive: true, force: true });
+mkdirSync(releaseDir, { recursive: true });
+
+const chromeZip = `laterfeed-v${artifactLabel}-chrome.zip`;
+const firefoxZip = `laterfeed-v${artifactLabel}-firefox.zip`;
+const sourceZip = `laterfeed-v${artifactLabel}-firefox-source.zip`;
+
+packExtension('dist_chrome', chromeZip);
+packExtension('dist_firefox', firefoxZip);
+packTrackedSource(sourceZip);
+
+console.log(`Packaged release artifacts in dist_release/:`);
+console.log(`  - ${chromeZip}`);
+console.log(`  - ${firefoxZip}`);
+console.log(`  - ${sourceZip}`);

@@ -14,6 +14,7 @@ Read this index first. Current contracts describe the implementation to maintain
 | [`youtube/horizontal-top-row.md`](./youtube/horizontal-top-row.md) | Optional horizontal row contract, dependencies, recovery and acceptance criteria. |
 | [`tech-debt.md`](./tech-debt.md) | Current deferred work only. |
 | [`ui-studio.md`](./ui-studio.md) | UI preview workflow. |
+| [`releasing.md`](./releasing.md) | Versioning rules, changelog workflow, packaging and GitHub/store release process. |
 | [`event-debugger.md`](./event-debugger.md), [`experiment-debugger.md`](./experiment-debugger.md) | Developer-only YouTube diagnostics. |
 | [`youtube/notifications.md`](./youtube/notifications.md) | LaterFeed notifications on YouTube. |
 

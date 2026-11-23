@@ -61,4 +61,11 @@ describe('AboutPage', () => {
       'href', 'https://support.mozilla.org/en-US/kb/manage-extension-shortcuts-firefox',
     );
   });
+
+  it('displays the installed manifest version when available', () => {
+    vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '1.0.0' }) } });
+    render(AboutPage, { onBack: vi.fn(), diagnostics: createPreviewDiagnostics(null) });
+
+    expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+  });
 });

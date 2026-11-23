@@ -54,8 +54,8 @@ export const DISPLAY_MODE_CARDS: readonly DisplayModeCard[] = [
 export const GITHUB_REPO_URL = 'https://github.com/xolera3/laterfeed';
 export const GITHUB_ISSUES_URL = `${GITHUB_REPO_URL}/issues`;
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
-export const GITHUB_BUG_URL = `${GITHUB_REPO_URL}/issues/new?template=bug_report.md`;
-export const GITHUB_FEATURE_URL = `${GITHUB_REPO_URL}/issues/new?template=feature_request.md`;
+export const GITHUB_BUG_URL = `${GITHUB_REPO_URL}/issues/new?template=bug_report.yml`;
+export const GITHUB_FEATURE_URL = `${GITHUB_REPO_URL}/issues/new?template=feature_request.yml`;
 export const SUPPORT_EMAIL = 'contact.xolera@gmail.com';
 // TODO: Replace 'placeholder-id' with actual extension store IDs before public release
 export const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/placeholder-id';

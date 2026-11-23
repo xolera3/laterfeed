@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement or new capability for LaterFeed
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to see?
+      description: Describe the problem you want to solve or the feature you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional context (optional)
+      description: Any examples, screenshots, or edge cases.
+    validations:
+      required: false
