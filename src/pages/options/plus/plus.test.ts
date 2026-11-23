@@ -116,7 +116,7 @@ describe('Plus in the extension settings', () => {
     expect(screen.queryByRole('button', { name: /Try again|cleanup|Sign out/i })).not.toBeInTheDocument();
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE']);
   });
-  it('checks account access on opening and the saved checkout only on entering Plus', async () => {
+  it('checks account access on opening and refreshes access and saved checkout on entering Plus', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: { email: 'alex@example.com' }, busy: false,
       plus: { access: 'trial', checkout: 'saved', error: null } } });
     render(App, { settingsStore: settings });
@@ -126,13 +126,15 @@ describe('Plus in the extension settings', () => {
       plus: { access: 'trial', checkout: 'ready', error: null } } });
     await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue payment' })).toBeEnabled());
-    expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE', 'LATERFEED_CHECKOUT_STATE']);
+    expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
+      'LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE',
+    ]);
     const checkPayment = await screen.findByRole('button', { name: 'Check payment' });
     await waitFor(() => expect(checkPayment).toBeEnabled());
     await fireEvent.click(checkPayment);
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(5));
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
-      'LATERFEED_AUTH_STATE', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE',
+      'LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE',
     ]);
     expect(createTab).not.toHaveBeenCalled();
   });
@@ -141,15 +143,71 @@ describe('Plus in the extension settings', () => {
     history.replaceState(null, '', '#plus');
     sendMessage.mockImplementation(async (message: { type: string }) => ({ ok: true, state: {
       configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'free', checkout: message.type === 'LATERFEED_AUTH_STATE' ? 'saved' : 'expired', error: null },
+      plus: { access: 'free', checkout: message.type === 'LATERFEED_CHECKOUT_STATE' ? 'expired' : 'saved', error: null },
     } }));
     render(App, { settingsStore: settings, surface });
     const restart = await screen.findByRole('button', { name: 'Create new payment link' });
     expect(restart).toBeEnabled();
     expect(screen.getByText('Your payment link has expired. Create a new link to continue.')).toBeVisible();
-    expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE', 'LATERFEED_CHECKOUT_STATE']);
+    expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
+      'LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE',
+    ]);
     await fireEvent.click(restart);
     await waitFor(() => expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LATERFEED_CHECKOUT_RESTART' })));
+  });
+
+  it('unlocks settings immediately and prompts re-auth on Plus when session expired with active receipt', async () => {
+    sendMessage.mockResolvedValue({ ok: true, state: {
+      configured: true, account: null, busy: false,
+      plus: { access: 'purchased', checkout: 'none', error: null },
+    } });
+    render(App, { settingsStore: settings });
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    expect(document.querySelectorAll('.plus-marker')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Edit playlist' })).toHaveAttribute('title', 'Edit playlist');
+    await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
+    expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
+    expect(screen.getByText('Your session has ended. Your Plus access is still active. Sign in again to refresh your access.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign in again with Google' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE']);
+  });
+
+  it('keeps active Plus clean when background revalidation fails offline on entering Plus', async () => {
+    sendMessage.mockImplementation(async (message: { type: string }) => {
+      if (message.type === 'LATERFEED_AUTH_STATE') {
+        return { ok: true, state: {
+          configured: true, account: { email: 'alex@example.com' }, busy: false,
+          plus: { access: 'purchased', checkout: 'none', error: null },
+        } };
+      }
+      return { ok: true, state: {
+        configured: true, account: { email: 'alex@example.com' }, busy: false,
+        plus: { access: 'purchased', checkout: 'none', error: 'unavailable' },
+      } };
+    });
+    history.replaceState(null, '', '#plus');
+    render(App, { settingsStore: settings });
+    expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
+    await waitFor(() => expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
+      'LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH',
+    ]));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('hides Plus restriction markers until local initialization completes', async () => {
+    let finish: (value: unknown) => void = () => { throw new Error('Auth state did not start'); };
+    sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(App, { settingsStore: settings });
+    expect(document.querySelectorAll('.plus-marker')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Edit playlist' })).toHaveAttribute('title', 'Edit playlist');
+    finish({ ok: true, state: {
+      configured: true, account: { email: 'alex@example.com' }, busy: false,
+      plus: { access: 'purchased', checkout: 'none', error: null },
+    } });
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    expect(document.querySelectorAll('.plus-marker')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Edit playlist' })).toHaveAttribute('title', 'Edit playlist');
   });
 
   it('shows account-wide Plus after payment of another checkout without requiring completion of the saved one', async () => {

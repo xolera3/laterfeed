@@ -35,7 +35,7 @@ export interface PlusFlow {
   signIn(): Promise<void>;
   signOut(): Promise<void>;
   refreshAccess(): Promise<void>;
-  loadCheckout(): Promise<void>;
+  loadCheckout(options?: { paymentReturn?: boolean }): Promise<void>;
   restartCheckout(surface: 'popup' | 'full'): Promise<void>;
 }
 

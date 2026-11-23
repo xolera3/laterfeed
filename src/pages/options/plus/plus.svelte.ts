@@ -67,7 +67,7 @@ export class PlusStore implements PlusFlow {
   get canUseLargeSync(): boolean { return this.hasAccess; }
 
   initialize(): Promise<void> {
-    this.initialization ??= this.run('LATERFEED_AUTH_STATE').finally(() => { this.initialized = true; });
+    this.initialization ??= this.run('LATERFEED_AUTH_STATE');
     return this.initialization;
   }
 
@@ -113,9 +113,14 @@ export class PlusStore implements PlusFlow {
     if (this.serviceBusy) await this.run('LATERFEED_ACCOUNT_UPDATE');
     else await this.run('LATERFEED_PLUS_REFRESH', { checkCheckout: true });
   }
-  async loadCheckout(): Promise<void> {
+  async loadCheckout(options: { paymentReturn?: boolean } = {}): Promise<void> {
     await this.initialize();
-    if (this.account && !this.serviceBusy && this.checkoutStatus !== 'none') await this.run('LATERFEED_CHECKOUT_STATE');
+    if (!this.account || this.serviceBusy) return;
+    if (options.paymentReturn) {
+      if (this.checkoutStatus !== 'none') await this.run('LATERFEED_CHECKOUT_STATE');
+      return;
+    }
+    await this.run('LATERFEED_PLUS_REFRESH', { checkCheckout: true, silent: true });
   }
   async restartCheckout(surface: 'popup' | 'full'): Promise<void> {
     await this.run('LATERFEED_CHECKOUT_RESTART', { openFullView: surface === 'popup' });
@@ -126,7 +131,10 @@ export class PlusStore implements PlusFlow {
     await this.run('LATERFEED_CHECKOUT', { openFullView: surface === 'popup' });
   }
 
-  private async run(action: LaterFeedAccountAction, options: { checkCheckout?: boolean; openFullView?: boolean } = {}): Promise<void> {
+  private async run(
+    action: LaterFeedAccountAction,
+    options: { checkCheckout?: boolean; openFullView?: boolean; silent?: boolean } = {},
+  ): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     this.progress = null;
@@ -136,15 +144,16 @@ export class PlusStore implements PlusFlow {
       const result: LaterFeedAuthResult = await chrome.runtime.sendMessage(withStorageVersion({ type: action,
         ...(options.openFullView ? { openFullView: true } : {}),
       }));
-      this.applyResult(result, result.action ?? action);
-      if (options.checkCheckout && result.ok && !this.serviceBusy && !this.plus.error && this.checkoutStatus !== 'none') {
+      this.applyResult(result, result.action ?? action, options.silent);
+      if (options.checkCheckout && result.ok && !this.serviceBusy && !result.state?.plus?.error && this.checkoutStatus !== 'none') {
         const checkout: LaterFeedAuthResult = await chrome.runtime.sendMessage(withStorageVersion({ type: 'LATERFEED_CHECKOUT_STATE' }));
-        this.applyResult(checkout, checkout.action ?? 'LATERFEED_CHECKOUT_STATE');
+        this.applyResult(checkout, checkout.action ?? 'LATERFEED_CHECKOUT_STATE', options.silent);
       }
     } catch {
       logger.error('LaterFeed account request failed');
-      this.error = 'The extension could not complete this request. Please try again.';
+      if (!options.silent) this.error = 'The extension could not complete this request. Please try again.';
     } finally {
+      if (action === 'LATERFEED_AUTH_STATE') this.initialized = true;
       // Another panel's worker operation must not latch this UI disabled if its final notification is lost.
       // The worker still serializes/rejects overlapping mutations.
       this.busy = false;
@@ -155,12 +164,14 @@ export class PlusStore implements PlusFlow {
     }
   }
 
-  private applyResult(result: LaterFeedAuthResult, action: LaterFeedAccountAction): void {
+  private applyResult(result: LaterFeedAuthResult, action: LaterFeedAccountAction, silent = false): void {
     this.cancelled = !result.ok && result.error === 'cancelled';
     if (!result.ok && !result.state) {
       this.serviceBusy = false;
       this.progress = null;
-      this.error = authErrorMessage(result.error, action);
+      if (!(silent && result.error === 'unavailable' && this.hasAccess)) {
+        this.error = authErrorMessage(result.error, action);
+      }
       return;
     }
     const state = result.state;
@@ -179,7 +190,14 @@ export class PlusStore implements PlusFlow {
     this.plus = { ...EMPTY_PLUS_STATE, ...state.plus, checkout };
     // Preserve the ended notice when an access check downgrades a previously active account.
     if (this.account && previous !== 'free' && this.access === 'free') this.plus.ended = true;
-    this.error = !result.ok ? authErrorMessage(result.error, action) : state.plus?.error ? errors[state.plus.error] : '';
+    const suppressUnavailable = silent && this.hasAccess
+      && ((!result.ok && result.error === 'unavailable') || state.plus?.error === 'unavailable');
+    if (suppressUnavailable) {
+      this.plus.error = null;
+      this.error = '';
+    } else {
+      this.error = !result.ok ? authErrorMessage(result.error, action) : state.plus?.error ? errors[state.plus.error] : '';
+    }
     clearTimeout(this.expires);
     if (this.trialEndsAt) {
       this.expires = setTimeout(() => {

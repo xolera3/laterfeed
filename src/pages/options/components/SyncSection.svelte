@@ -18,6 +18,7 @@
   const store = $derived(props.store ?? getSettingsContext());
   const plus = getPlusContext();
   const needsPlaylistAccess = $derived(store.settings.playlistId === DEFAULT_PLAYLIST_ID && plus?.canUsePlaylist === false);
+  const showPlaylistPlusMarker = $derived(needsPlaylistAccess && plus?.initialized === true);
 
   let editor = $state<'view' | 'edit' | 'saving'>('view');
   let draftPlaylistId = $state('');
@@ -168,15 +169,15 @@
           bind:this={editButton}
           type="button"
           class="ghost-icon-btn"
-          class:playlist-edit-plus={needsPlaylistAccess}
-          title={needsPlaylistAccess ? 'Edit playlist · Available with LaterFeed Plus' : 'Edit playlist'}
+          class:playlist-edit-plus={showPlaylistPlusMarker}
+          title={showPlaylistPlusMarker ? 'Edit playlist · Available with LaterFeed Plus' : 'Edit playlist'}
           aria-label="Edit playlist"
           onclick={(e) => {
             e.stopPropagation();
             startEditing();
           }}
         >
-          {#if needsPlaylistAccess}
+          {#if showPlaylistPlusMarker}
             <PlusEditIcon />
           {:else}
             <EditIcon size={14} />

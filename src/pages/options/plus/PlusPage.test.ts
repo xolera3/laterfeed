@@ -132,6 +132,7 @@ describe('Plus page scenarios', () => {
   it('delays a slow initial check by 250ms and reveals the actual account as soon as it arrives', async () => {
     vi.useFakeTimers();
     let finish: (result: LaterFeedAuthResult) => void = () => { throw new Error('Read did not start'); };
+    sendMessage.mockResolvedValue(paymentState('none'));
     sendMessage.mockImplementationOnce(() => new Promise<LaterFeedAuthResult>(resolve => { finish = resolve; }));
     render(PlusPage, { flow: new PlusStore(), surface: 'popup', onBack: vi.fn() });
     await act(() => vi.advanceTimersByTimeAsync(249));
@@ -234,6 +235,7 @@ describe('Plus page scenarios', () => {
 
   it('does not flash a Free offer before the saved account check resolves or steal focus on its result', async () => {
     let finish: (value: unknown) => void = () => { throw new Error('Account check did not start'); };
+    sendMessage.mockResolvedValue({ ok: true, state: { configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'purchased' } } });
     sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     render(PlusPage, { flow: new PlusStore(), surface: 'popup', onBack: vi.fn() });
     expect(screen.queryByText('Checking your Plus access…')).not.toBeInTheDocument();
@@ -300,6 +302,7 @@ describe('Plus page scenarios', () => {
     render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
     await screen.findByRole('heading', { name: 'Finish on the payment page' });
     await waitFor(() => expect(flow.busy).toBe(false));
+    sendMessage.mockClear();
     let finishAccess: (result: LaterFeedAuthResult) => void = () => { throw new Error('Access read did not start'); };
     let finishCheckout: (result: LaterFeedAuthResult) => void = () => { throw new Error('Checkout read did not start'); };
     sendMessage.mockImplementation((message: { type: string }) => message.type === 'LATERFEED_PLUS_REFRESH'

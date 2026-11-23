@@ -20,7 +20,7 @@
   const plus = getPlusContext();
   const freeVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value <= FREE_SYNC_LIMIT);
   const plusVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value > FREE_SYNC_LIMIT);
-  const needsLargeSyncAccess = $derived(plus && !plus.canUseLargeSync);
+  const needsLargeSyncAccess = $derived(plus?.initialized === true && !plus.canUseLargeSync);
 
   function handleSyncIntervalChange(val: string) {
     store.updateSetting('syncInterval', val);

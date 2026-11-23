@@ -82,7 +82,7 @@
         && flow.account !== null && flow.access !== 'purchased' && !flow.error && unconfirmed;
     }
     async function readCheckout() {
-      await flow.loadCheckout();
+      await flow.loadCheckout({ paymentReturn });
       waitingForPayment = canWaitForPayment();
       if (waitingForPayment) {
         paymentTimer = setTimeout(() => {
@@ -100,7 +100,6 @@
     }
 
     if (!flow.isPreview) {
-      void flow.initialize();
       void flow.loadOffer();
       void readCheckout().catch(paymentReadFailed);
     }

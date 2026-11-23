@@ -97,13 +97,12 @@ export class LaterFeedIdentity {
   private async getState(api: IdentityApi, check: SessionCheck): Promise<IdentityResult> {
     const session = await this.store.load();
     const remaining = session ? Date.parse(session.expiresAt) - Date.now() : 0;
-    if (!session || this.busy || (check === 'verify-only' && remaining <= 0)) {
+    if (!session || this.busy || remaining <= 0) {
       return { ok: true, state: this.publicState(remaining > 0 ? session : null) };
     }
     let renewed = false;
     try {
       if (check === 'renew-if-due' && remaining <= SESSION_RENEWAL_WINDOW_MS) {
-        // A lost reply can leave the server expiry ahead of our saved date. Try once, even when locally expired.
         const renewal = await api.renewSession(session.accessToken);
         if (!renewal.ok) {
           const error = renewal.error;

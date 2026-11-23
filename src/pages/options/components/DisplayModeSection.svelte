@@ -61,7 +61,7 @@
           onchange={() => handleModeSelect(card.mode)}
         />
         <div class="mode-card-header">
-          <h3>{card.label}{#if card.mode === 'full-feed' && plus && !plus.canUseFullFeed}<PlusMarker />{/if}</h3>
+          <h3>{card.label}{#if card.mode === 'full-feed' && plus?.initialized && !plus.canUseFullFeed}<PlusMarker />{/if}</h3>
           <div class="card-select-indicator" aria-hidden="true">
             <CheckIcon />
           </div>
@@ -77,7 +77,7 @@
   {#if selectedMode === 'first-row' || selectedMode === 'first-row-and-mixed'}
     <div class="setting-item shuffle-option-row">
       <div class="setting-info">
-        <label for="horizontal-top-row">Scrollable Top Row{#if plus && !plus.canUseHorizontalTopRow}<PlusMarker />{/if}</label>
+        <label for="horizontal-top-row">Scrollable Top Row{#if plus?.initialized && !plus.canUseHorizontalTopRow}<PlusMarker />{/if}</label>
         <span class="description">Scroll horizontally through more saved videos in the top row.</span>
       </div>
       <div class="setting-control">

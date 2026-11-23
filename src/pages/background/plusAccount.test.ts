@@ -121,7 +121,7 @@ describe('LaterFeed account workflow', () => {
   });
 
   it.each(['trial', 'paid', 'manual', 'revoked', 'expired', 'invalid', 'mismatched', 'anonymous'] as const)(
-    'uses the same cached %s access decision for UI and background authorization without API reads', async basis => {
+    'uses the same cached %s access decision for UI and background authorization without API or identity calls', async basis => {
       if (basis !== 'anonymous') {
         const access = snapshot(basis === 'paid' || basis === 'manual' || basis === 'revoked' ? basis : 'trial');
         if (basis === 'expired') vi.setSystemTime(new Date(vectors.expiresAt * 1000));
@@ -132,11 +132,13 @@ describe('LaterFeed account workflow', () => {
       const service = account();
       const allowed = ['trial', 'paid', 'manual'].includes(basis);
       expect(await service.hasPlusAccess()).toBe(allowed);
-      // Failed identity refresh preserves only locally verifiable access in the public result.
-      identity.handle.mockResolvedValueOnce({ ok: false, error: 'unavailable' });
       const result = await service.handle('LATERFEED_AUTH_STATE');
       expect(result.state?.plus?.access !== undefined && result.state.plus.access !== 'free').toBe(allowed);
+      expect(identity.handle).not.toHaveBeenCalled();
       expectNoApiCalls();
+      if (basis === 'expired' || basis === 'revoked') {
+        expect(changed).toHaveBeenCalledWith(expect.any(Object), true);
+      }
     },
   );
 
@@ -271,8 +273,8 @@ describe('LaterFeed account workflow', () => {
     expectNoApiCalls();
   });
 
-  it('keeps a receipt on a renewal outage and the next Plus refresh recovers the same bearer', async () => {
-    const initial = { ...savedPlus(continuation), expiresAt: new Date(Date.now() - 1).toISOString() };
+  it('keeps a receipt on a renewal outage inside the window and recovers the same bearer on the next Plus refresh', async () => {
+    const initial = { ...savedPlus(continuation), expiresAt: new Date(Date.now() + 60_000).toISOString() };
     saved = initial;
     const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60_000).toISOString();
     const renewSession = vi.fn<LaterFeedApi['renewSession']>()
@@ -290,14 +292,37 @@ describe('LaterFeed account workflow', () => {
     });
     expect(saved).toEqual(initial);
     expect(api.getAccess).not.toHaveBeenCalled();
-    expect(setRenewalAlarm).not.toHaveBeenCalled();
+    expect(setRenewalAlarm).toHaveBeenCalledWith(Date.now() + 30_000);
     expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({
       ok: true, state: { account: { expiresAt }, plus: { access: 'trial', checkout: 'saved' } },
     });
     expect(renewSession.mock.calls).toEqual([[initial.accessToken], [initial.accessToken]]);
     expect(api.getAccess).toHaveBeenCalledExactlyOnceWith(initial.accessToken);
-    expect(setRenewalAlarm).toHaveBeenCalledExactlyOnceWith(Date.parse(expiresAt) - 14 * 24 * 60 * 60_000);
+    expect(setRenewalAlarm).toHaveBeenLastCalledWith(Date.parse(expiresAt) - 14 * 24 * 60 * 60_000);
     expect(browser.launchWebAuthFlow).not.toHaveBeenCalled();
+  });
+
+  it('preserves a valid receipt without API calls when the session has already expired locally', async () => {
+    const initial = { ...savedPlus(continuation), expiresAt: new Date(Date.now() - 1).toISOString() };
+    saved = initial;
+    const renewSession = vi.fn<LaterFeedApi['renewSession']>();
+    const getSession = vi.fn<LaterFeedApi['getSession']>();
+    const auth = new LaterFeedIdentity({
+      origin: 'https://api.example.test', renewSession, getSession,
+      createAuthAttempt: vi.fn(), exchangeCode: vi.fn(), revokeSession: vi.fn(),
+    }, store, { getRedirectURL: vi.fn(), launchWebAuthFlow: vi.fn() }, notify);
+    const service = account(auth);
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({
+      ok: true, state: { account: null, plus: { access: 'trial', checkout: 'saved', error: null } },
+    });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({
+      ok: true, state: { account: null, plus: { access: 'trial', checkout: 'saved', error: null } },
+    });
+    expect(saved).toEqual(initial);
+    expect(renewSession).not.toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
+    expectNoApiCalls();
+    expect(setRenewalAlarm).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it('runs a session alarm after an in-flight checkout status read without renewing on each poll', async () => {
@@ -318,7 +343,7 @@ describe('LaterFeed account workflow', () => {
   it('downgrades and notifies when identity verification removes a saved session', async () => {
     saved = savedPlus();
     identity.handle.mockImplementationOnce(async () => { saved = null; return { ok: true, state: { configured: true, account: null, busy: false } }; });
-    await account().handle('LATERFEED_AUTH_STATE');
+    await account().handle('LATERFEED_PLUS_REFRESH');
     expect(changed).toHaveBeenCalledExactlyOnceWith(null, true);
     expect(notify).toHaveBeenCalledOnce();
   });
@@ -326,7 +351,7 @@ describe('LaterFeed account workflow', () => {
   it('removes only the checked session, downgrades and notifies on unauthorized access', async () => {
     saved = savedPlus();
     api.getAccess.mockResolvedValueOnce({ ok: false, error: { kind: 'unauthorized', status: 401 } });
-    expect(await account().handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { account: null, plus: { access: 'free', error: 'signed-out' } } });
+    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { account: null, plus: { access: 'free', error: 'signed-out' } } });
     expect(changed).toHaveBeenCalledExactlyOnceWith(null, true);
     expect(notify).toHaveBeenCalledOnce();
   });
@@ -445,7 +470,7 @@ describe('LaterFeed account workflow', () => {
   it.each(['paid', 'manual'] as const)('does not infer saved checkout completion from account-wide %s access', async (basis) => {
     saved = { ...session(), plus: { activationPending: false, snapshot: null, checkout: continuation } };
     api.getAccess.mockResolvedValueOnce({ ok: true, value: snapshot(basis) });
-    expect(await account().handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { plus: { access: 'purchased' } } });
+    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'purchased' } } });
     expect(saved?.plus?.checkout).toEqual(continuation);
   });
 
@@ -536,8 +561,8 @@ describe('LaterFeed account workflow', () => {
   it('reads existing access without starting trial or notifying in a loop', async () => {
     saved = session();
     const service = account();
-    await service.handle('LATERFEED_AUTH_STATE');
-    await service.handle('LATERFEED_AUTH_STATE');
+    await service.handle('LATERFEED_PLUS_REFRESH');
+    await service.handle('LATERFEED_PLUS_REFRESH');
     expect(api.getAccess).toHaveBeenCalledTimes(2);
     expect(api.activateTrial).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledOnce();
@@ -550,6 +575,9 @@ describe('LaterFeed account workflow', () => {
     expect(saved?.plus?.activationPending).toBe(true);
     api.activateTrial.mockResolvedValue({ ok: true, value: snapshot() });
     await account().handle('LATERFEED_AUTH_STATE');
+    expect(saved?.plus?.activationPending).toBe(true);
+    expect(api.activateTrial).toHaveBeenCalledTimes(2);
+    await account().handle('LATERFEED_PLUS_REFRESH');
     expect(saved?.plus?.activationPending).toBe(false);
     expect(api.getAccess).not.toHaveBeenCalled();
   });
@@ -638,7 +666,7 @@ describe('LaterFeed account workflow', () => {
     api.getAccess.mockResolvedValueOnce({ ok: true, value: trial }).mockResolvedValueOnce({ ok: true, value: paid });
     vi.setSystemTime(vectors.expiresAt * 1000 - 1000);
     const service = new LaterFeedAccount(api, receiptKey, store, identity, open, changed, notify, openPage);
-    await service.handle('LATERFEED_AUTH_STATE');
+    await service.handle('LATERFEED_PLUS_REFRESH');
     changed.mockClear();
     let finish: (result: ApiResult<CheckoutStatus>) => void = () => { throw new Error('Checkout did not start'); };
     api.getCheckout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

@@ -205,7 +205,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
       this.refresh();
     } finally { this.busy = false; this.progress = null; }
   }
-  async loadCheckout(): Promise<void> { /* Studio never reads service checkout attempts. */ }
+  async loadCheckout(_options?: { paymentReturn?: boolean }): Promise<void> { /* Studio never reads service checkout attempts. */ }
   async restartCheckout(): Promise<void> { this.checkoutStatus = 'ready'; }
 
   async checkout(surface: 'popup' | 'full'): Promise<void> {

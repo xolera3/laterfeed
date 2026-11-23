@@ -29,7 +29,14 @@
   const plus = untrack(() => plusFlow ?? new PlusStore());
   setPlusContext(plus);
 
-  let currentView = $state<'settings' | 'about' | 'plus'>('settings');
+  function viewFromHash(): 'settings' | 'about' | 'plus' {
+    const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+    if (rawHash === 'plus') return 'plus';
+    if (rawHash === 'about' || rawHash === 'help' || rawHash === 'faq') return 'about';
+    return 'settings';
+  }
+
+  let currentView = $state<'settings' | 'about' | 'plus'>(viewFromHash());
 
   type StorageRecoveryAction = 'retry' | 'reload' | 'help';
   const storageRecovery: Record<StorageErrorCode, {
@@ -127,9 +134,7 @@
     const stopAccessListener = plus.setupAccessListener();
 
     function syncViewFromHash() {
-      const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-      const targetView = rawHash === 'plus' ? 'plus' :
-        (rawHash === 'about' || rawHash === 'help' || rawHash === 'faq') ? 'about' : 'settings';
+      const targetView = viewFromHash();
       if (currentView !== targetView) {
         currentView = targetView;
       }
