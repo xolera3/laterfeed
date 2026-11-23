@@ -28,8 +28,8 @@ export class HorizontalRowView {
   readonly root = document.createElement('section');
   private readonly viewport = document.createElement('div');
   private readonly track = document.createElement('div');
-  private readonly previous = createHorizontalArrow('left', 'Попередні збережені відео');
-  private readonly next = createHorizontalArrow('right', 'Наступні збережені відео');
+  private readonly previous = createHorizontalArrow('left', 'Previous saved videos');
+  private readonly next = createHorizontalArrow('right', 'Next saved videos');
   private readonly abort = new AbortController();
   private readonly cards = new Map<number, HTMLElement>();
   private readonly resize: ResizeObserver;

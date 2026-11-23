@@ -13,6 +13,7 @@
 
 ## Scope and decisions
 
+- Project artifacts use English; Git-ignored files and conversations may use any language.
 - Establish the expected behavior and inspect relevant code/tests before editing. Identify the owner of the behavior and the source of truth for its state. Search all consumers before changing a shared contract, and update every affected consumer.
 - Before changing persisted data, classify compatibility and define preservation, conversion or invalidation behavior using [the storage migration developer workflow](docs/storage-migrations.md#developer-workflow-for-persisted-data-changes). Version 1 is initialized directly and the production migration registry is empty; do not add development-format compatibility promises. Keep the global `storageSchemaVersion` distinct from domain document versions, and preserve each production migration step after release.
 - Fix all manifestations of the same root cause within the task. Record unrelated findings separately; do not expand a fix into general cleanup.
