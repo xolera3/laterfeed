@@ -78,7 +78,7 @@
       <span class="faq-question">How are videos ordered in the feed?</span>
       <div class="faq-thread">
         <p class="faq-answer">
-          Videos appear in the exact sort order currently configured on your YouTube Watch Later playlist page (e.g. <em>Date added</em>). To change the feed order, adjust sorting directly in YouTube.
+          Videos appear in the exact sort order currently configured on your YouTube Watch Later playlist page (e.g. <em>Date added</em>). To change the feed order, adjust sorting in YouTube, then run <em>Full Sync</em>.
         </p>
       </div>
     </div>
