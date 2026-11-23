@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { commands } from '../../../../manifest.json';
+  import { logger } from '../../../shared/logger';
   import {
     GITHUB_BUG_URL,
     GITHUB_FEATURE_URL,
@@ -11,6 +13,7 @@
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import DiagnosticsSection from './DiagnosticsSection.svelte';
   import type { DiagnosticsControls } from '../diagnosticsControls';
+  import { detectPlatform } from '../platform';
 
   interface Props {
     onBack: () => void;
@@ -18,6 +21,34 @@
   }
 
   const { onBack, diagnostics }: Props = $props();
+  const isFirefox = detectPlatform() === 'firefox';
+  const isMac = navigator.userAgent.includes('Macintosh');
+  const extensionApi = typeof chrome === 'undefined' ? undefined : chrome;
+  const tabs = extensionApi?.tabs;
+  const commandsApi: (typeof chrome.commands & { openShortcutSettings?: () => Promise<void> }) | undefined =
+    extensionApi?.commands;
+  const openBrowserShortcuts = isFirefox
+    ? commandsApi?.openShortcutSettings?.bind(commandsApi)
+    : tabs?.create && (() => tabs.create({ url: 'chrome://extensions/shortcuts' }));
+  const shortcutHelpUrl = isFirefox
+    ? 'https://support.mozilla.org/en-US/kb/manage-extension-shortcuts-firefox'
+    : 'https://developer.chrome.com/docs/extensions/reference/api/commands#scope';
+  let shortcutSettingsFailed = $state(false);
+
+  function formatShortcut(keys: { default: string; mac: string }): string {
+    return isMac ? keys.mac.replace('Alt+', 'Option+') : keys.default;
+  }
+
+  async function manageShortcuts(event: MouseEvent) {
+    if (!openBrowserShortcuts || shortcutSettingsFailed || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    try {
+      await openBrowserShortcuts();
+    } catch (error) {
+      logger.warn('Failed to open browser shortcut settings', error);
+      shortcutSettingsFailed = true;
+    }
+  }
 </script>
 
 <div class="subview-header">
@@ -67,6 +98,23 @@
         <p class="faq-answer">
           The background worker syncs changes periodically. If you recently added videos and want them immediately, trigger a <em>Quick Sync</em> from the Background Sync section.
         </p>
+      </div>
+    </div>
+
+    <div class="faq-item">
+      <span class="faq-question">What keyboard shortcuts can I use?</span>
+      <div class="faq-thread">
+        <p class="faq-answer shortcut-answer">
+          By default, <kbd>{formatShortcut(commands['toggle-mode'].suggested_key)}</kbd> toggles Full Feed (Plus) and
+          <kbd>{formatShortcut(commands['quick-sync'].suggested_key)}</kbd> runs Quick Sync.
+          If another extension uses the same keys, the shortcut may be unassigned.
+          <a class="faq-link" href={shortcutHelpUrl} target="_blank" rel="noopener noreferrer" onclick={manageShortcuts}>
+            {shortcutSettingsFailed ? 'See shortcut settings instructions' : 'Manage shortcuts'}
+          </a>
+        </p>
+        {#if shortcutSettingsFailed}
+          <p class="faq-answer" role="status">Could not open browser shortcut settings.</p>
+        {/if}
       </div>
     </div>
   </div>
@@ -218,10 +266,36 @@
   text-wrap: pretty;
 }
 
-.faq-answer em {
+.shortcut-answer {
+  text-wrap: wrap;
+}
+
+.faq-answer em,
+.faq-answer kbd {
+  font: inherit;
   font-style: normal;
   color: var(--text-light);
   font-weight: 500;
+}
+
+.faq-answer kbd {
+  white-space: nowrap;
+}
+
+.faq-link {
+  color: var(--text-light);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.faq-link:hover {
+  color: var(--text-main);
+}
+
+.faq-link:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .about-links {

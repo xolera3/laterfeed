@@ -64,8 +64,8 @@
   "commands": {
     "toggle-mode": {
       "suggested_key": {
-        "default": "Alt+Shift+W",
-        "mac": "Alt+Shift+W"
+        "default": "Alt+Shift+D",
+        "mac": "Alt+Shift+D"
       },
       "description": "Toggle between Full Feed and previous display mode"
     },
