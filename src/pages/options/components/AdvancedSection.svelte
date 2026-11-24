@@ -112,7 +112,7 @@
       <PresetSelectInput
         id="max-videos-preset"
         label="Videos to cache"
-        description="Maximum videos saved during Full Sync. Shorts and unplayable items are excluded."
+        description="Maximum playable videos saved during Full Sync"
         value={store.settings.maxVideos}
         presets={needsLargeSyncAccess ? freeVideoPresets : MAX_VIDEOS_PRESETS}
         presetGroup={needsLargeSyncAccess ? { label: 'LaterFeed Plus', presets: plusVideoPresets } : undefined}
