@@ -32,7 +32,7 @@ describe('AboutPage', () => {
     vi.stubGlobal('chrome', { tabs: { create } });
     render(AboutPage, { onBack: vi.fn(), diagnostics: createPreviewDiagnostics(null) });
 
-    expect(screen.getByText('Alt+Shift+D')).toBeInTheDocument();
+    expect(screen.getByText('Alt+Shift+F')).toBeInTheDocument();
     expect(screen.getByText('Alt+Shift+S')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('link', { name: 'Manage shortcuts' }));
     expect(create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });

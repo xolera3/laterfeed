@@ -31,7 +31,7 @@ In either top-row mode, you can also enable **Scrollable Top Row** *(Plus)* to b
 - **Sorting and filtering:** Follows your playlist's YouTube sort order by default, or shuffles it on each load. Optionally hides videos past a configurable watch-progress threshold (1–100%) and strips sponsored/ad cards from the feed.
 - **Background sync:** Keeps a local cache up to date with periodic quick syncs and scheduled full syncs, plus one-click manual sync. Removing a video from Watch Later clears it from the local cache right away.
 - **Multi-account support:** Tracks YouTube account and brand-account switches, keeping settings and video caches isolated per profile.
-- **Keyboard shortcuts:** `Alt+Shift+S` runs a quick sync, and `Alt+Shift+D` toggles between Full Feed and your previous display mode (`Option+Shift+...` on macOS; customizable in browser extension shortcuts).
+- **Keyboard shortcuts:** `Alt+Shift+S` runs a quick sync, and `Alt+Shift+F` toggles between Full Feed and your previous display mode (`Option+Shift+S` and `Option+Shift+F` on macOS; customizable in browser extension shortcuts).
 
 The core extension is free and requires no account. An optional **LaterFeed Plus** upgrade adds Full Feed, Scrollable Top Row, custom playlists (any playlist URL or ID), and syncing more than 500 videos (up to 5,000).
 
