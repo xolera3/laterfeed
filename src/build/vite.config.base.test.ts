@@ -61,7 +61,7 @@ describe('payment return navigation', () => {
   it.each([true, false])('exposes only the options entrypoint to the API and observed Creem origin (development: %s)', async dev => {
     expect(await config(dev, 'false', 'https://api.example.test')).toMatchObject({
       manifest: { web_accessible_resources: [
-        { resources: ['icon-128.png', 'icon-32.png'], matches: ['https://www.youtube.com/*'] },
+        { resources: ['icon-128.png'], matches: ['https://www.youtube.com/*'] },
         { resources: ['src/pages/options/index.html'], matches: ['https://api.example.test/*', 'https://www.creem.io/*'] },
       ] },
     });
@@ -70,7 +70,7 @@ describe('payment return navigation', () => {
   it('keeps the options entrypoint private in an unconfigured build', async () => {
     expect(await config(false, 'false')).toMatchObject({
       manifest: { web_accessible_resources: [
-        { resources: ['icon-128.png', 'icon-32.png'], matches: ['https://www.youtube.com/*'] },
+        { resources: ['icon-128.png'], matches: ['https://www.youtube.com/*'] },
       ] },
     });
   });

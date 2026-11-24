@@ -1,5 +1,7 @@
 import { logger } from '../../shared/logger';
 import type { ToastOptions } from '../../shared/toastMessage';
+// Inline the icon to avoid YouTube's cross-origin connection reports.
+import toastIconUrl from '../../../public/icon-32.png?inline';
 
 const log = logger.withContext('Toast');
 const DEFAULT_DURATION_MS = 4000;
@@ -97,7 +99,7 @@ export function createToastNotifier() {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(styles);
     shadow.adoptedStyleSheets = [sheet];
-    brand.src = chrome.runtime.getURL('icon-32.png');
+    brand.src = toastIconUrl;
     toast.append(brand, message, dismiss);
     shadow.append(toast);
     // Mount the empty live region at document_start, before the first message.

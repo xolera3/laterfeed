@@ -8,7 +8,6 @@ let dismiss: HTMLButtonElement;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('chrome', { runtime: { getURL: (path: string) => `https://extension.example/${path}` } });
   const renderer = createToastNotifier();
   const toastHost = document.querySelector<HTMLDivElement>('#laterfeed-toast');
   const liveRegion = toastHost?.shadowRoot?.querySelector<HTMLElement>('[role="status"]');
@@ -22,7 +21,6 @@ beforeEach(() => {
 
 afterEach(() => {
   host?.remove();
-  vi.unstubAllGlobals();
   vi.clearAllTimers();
   vi.useRealTimers();
 });
@@ -31,7 +29,7 @@ describe('tab notifications', () => {
   it('displays a plain-text message and auto-dismisses at the end of its duration', () => {
     expect(status.textContent).toBe('');
     expect(status.getAttribute('aria-label')).toBe('LaterFeed');
-    expect(host.shadowRoot?.querySelector('img')?.src).toBe('https://extension.example/icon-32.png');
+    expect(host.shadowRoot?.querySelector('img')?.src).toMatch(/^data:image\/png;base64,/);
     expect(dismiss.hidden).toBe(true);
 
     notifier.show('<b>Sync complete</b>', { duration: 1000 });
