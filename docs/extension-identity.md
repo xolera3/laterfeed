@@ -25,7 +25,7 @@ LATERFEED_RECEIPT_PUBLIC_JWK=C:/path/to/public.jwk.json
 
 Vite loads the environment for the dev/production build mode; explicit process environment values take precedence. The development-local file is not loaded for production builds. Both dev watchers watch the local environment files; restart an already-running watcher once after updating its watch configuration. Reload the installed extension after rebuilding so its updated permissions and configured origin take effect.
 
-`LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES` optionally overrides how soon before expiry the extension can renew a session. The default is `20160` (14 days). The value must be positive whole minutes representable as a safe integer in milliseconds. Set it in `.env.development.local` for a development build or `.env.production.local` for a production-mode build. Rebuild and reload the extension after changing it. For short-lifetime QA the default already puts a five-minute session inside the window. The server separately controls the actual lifetime.
+The server supplies `renewAfter`, the recommended renewal window in whole minutes before `expiresAt`. Set `Authentication__Google__SessionRenewAfterMinutes` on the server and restart it to change the window. The extension uses the next successful session response to update its saved value. The server defaults to `20160` minutes (14 days) and controls the session lifetime separately.
 
 Alternatively, pass the values in the shell that starts the watcher:
 
@@ -44,9 +44,9 @@ For each browser installation, obtain the callback with `chrome.identity.getRedi
 
 - The API origin is fixed at build time. Requests use that origin, reject redirects and omit cookies.
 - The extension starts an interactive browser authorization flow, validates the callback origin/path and a single matching `state`, then exchanges the returned code with the configured API.
-- A session response exposes `accessToken`, `expiresAt`, `subjectId` and `account.email` (`string | null`). `subjectId` is the account key; email is display-only.
+- A session response exposes `accessToken`, `expiresAt`, `renewAfter`, `subjectId` and `account.email` (`string | null`). `subjectId` is the account key; email is display-only.
 - Reopening Plus checks an active saved session through `GET /v1/auth/session`. A matching valid response may update the display email. A `401` removes the checked credential; transport or response-validation failures preserve it and surface an error.
-- A Plus check within the configured renewal window (14 days by default) first sends `POST /v1/auth/session/renew`, with the same bearer and no body. It uses the returned `{ expiresAt }` rather than calculating a new lifetime. The write extends only the expiry, only for the current origin/bearer, and preserves newer account and Plus data. Checkout status polling does not renew the session.
+- A Plus check within the saved `renewAfter` window first sends `POST /v1/auth/session/renew` with the same bearer and no body. The worker saves the returned `expiresAt` and `renewAfter` for the current origin and bearer, preserving newer expiry, account and Plus data. `GET /v1/auth/session` also updates the saved window. The window guides the schedule. The server accepts renewal throughout the active session. Checkout status polling does not renew the session.
 - After local expiry (`expiresAt <= now`), the session is treated as expired immediately without making renewal or session network calls, clearing the renewal alarm while preserving any still-valid signed Plus receipt and saved checkout until receipt expiry or explicit sign-in/sign-out. Technical failures on active sessions retain the bearer for the next check and do not invalidate a still-valid signed receipt.
 - Sign-out sends `DELETE /v1/auth/session` even after the saved expiry, since the server may still accept the bearer. After a technical DELETE failure, one session GET can confirm revocation through 401; otherwise the saved credential remains available for explicit retry. Rate limits are reported separately and stop immediately. Completed sign-out stays visible even if the subsequent Plus-settings update fails; the UI offers an explicit retry. Anonymous panel reads do not reset settings; observing removal of a previously saved Plus session still triggers downgrade. See [Plus lifecycle](plus-integration.md#workflow-and-persistence).
 
@@ -54,7 +54,7 @@ These are the API facts consumed by this extension. Do not document server stora
 
 ## Client ownership and storage
 
-`shared/laterfeedApi.ts` owns HTTP serialization, response DTO validation and protocol errors. `LaterFeedIdentity` receives typed auth methods and owns browser authorization, callback validation, credential writes and sign-out recovery. API `unauthorized` outcomes are interpreted by that service; the client itself never removes credentials. The unchanged session field schema is shared by exchange validation and persisted-session loading.
+`shared/laterfeedApi.ts` owns HTTP serialization, response DTO validation and protocol errors. `LaterFeedIdentity` receives typed auth methods and owns browser authorization, callback validation, credential writes and sign-out recovery. API `unauthorized` outcomes are interpreted by that service; the client itself never removes credentials. The session field schema is shared by exchange validation and persisted-session loading.
 
 The background worker owns browser authorization, callback validation, API requests and session writes. PKCE verifier, state and unfinished login operations remain in memory; a worker restart interrupts the flow. The extension does not start sign-in automatically on panel load, session expiry or request failure.
 
@@ -67,6 +67,7 @@ The session is stored in the optional `storage.local.laterfeedSession` record:
   session: {
     accessToken: string,
     expiresAt: string, // ISO 8601 timestamp
+    renewAfter: number, // Whole minutes before expiresAt
     subjectId: string,
     account: { email: string | null },
     plus?: { activationPending: boolean, snapshot: AccessSnapshot | null, checkout: { key: string, attemptId: string | null } | null }
@@ -76,7 +77,7 @@ The session is stored in the optional `storage.local.laterfeedSession` record:
 
 The configured origin is recorded with the session; a session for another origin is ignored. Saved data is validated when loaded. Reads do not refresh or rewrite the session. Credential-bearing values are excluded from DOM/page bridges, logs, diagnostics and public IPC replies. The display email is also excluded from YouTube bridges, sync data, logs and diagnostics.
 
-This is an unreleased optional key in the current storage schema. Missing data means signed out. Session renewal reuses the existing `expiresAt` field; it needs no migration or retry marker. Existing YouTube settings, profiles and video cache are unchanged; no global storage version bump or legacy development-format fallback is supported.
+This is an unreleased optional key in the current storage schema. Missing data means signed out. After installing a development build that requires `renewAfter`, remove only `laterfeedSession` from extension local storage if it contains the old shape, then reload and sign in again. The settings, profiles and video cache use their existing formats.
 
 ## Plus continuation
 

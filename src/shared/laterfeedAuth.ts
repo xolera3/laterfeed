@@ -12,6 +12,7 @@ export const LaterFeedProgressSignalSchema = v.object({ progress: AccountProgres
 export const LaterFeedSessionSchema = v.object({
   accessToken: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
   expiresAt: v.pipe(v.string(), v.isoTimestamp()),
+  renewAfter: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(2_147_483_647)),
   subjectId: v.pipe(v.string(), v.uuid()),
   account: v.object({ email: v.nullable(v.string()) }),
 });

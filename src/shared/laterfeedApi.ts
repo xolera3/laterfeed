@@ -3,11 +3,8 @@ import { LaterFeedSessionSchema } from './laterfeedAuth';
 import { AccessSnapshotSchema } from './laterfeedPlus';
 
 const AuthAttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
-const SessionRenewalSchema = v.pick(LaterFeedSessionSchema, ['expiresAt']);
-const SessionStatusSchema = v.object({
-  subjectId: LaterFeedSessionSchema.entries.subjectId,
-  account: LaterFeedSessionSchema.entries.account,
-});
+const SessionRenewalSchema = v.pick(LaterFeedSessionSchema, ['expiresAt', 'renewAfter']);
+const SessionStatusSchema = v.pick(LaterFeedSessionSchema, ['subjectId', 'account', 'renewAfter']);
 const CheckoutStatusSchema = v.pipe(v.object({
   attemptId: v.pipe(v.string(), v.uuid()),
   state: v.picklist(['Pending', 'Unknown', 'Ready', 'Failed']),

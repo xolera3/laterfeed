@@ -3,7 +3,7 @@ import { configureStorageAccess } from '../../shared/storageAccess';
 import { createIdentityStore, IDENTITY_STORAGE_KEY } from './identityStore';
 
 const origin = 'https://api.example.test';
-const session = { accessToken: 'private-bearer', subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11', expiresAt: '2026-11-05T12:00:00Z', account: { email: 'alex@example.com' } };
+const session = { accessToken: 'private-bearer', subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11', expiresAt: '2026-11-05T12:00:00Z', renewAfter: 90, account: { email: 'alex@example.com' } };
 let data: Record<string, unknown>;
 const set = vi.fn(async (values: Record<string, unknown>) => { Object.assign(data, structuredClone(values)); });
 const remove = vi.fn(async (key: string) => { delete data[key]; });
@@ -24,37 +24,39 @@ describe('LaterFeed session in local storage', () => {
     const store = createIdentityStore(origin);
     const plus = { activationPending: true, snapshot: null, checkout: { key: 'pending-key', attemptId: null } };
     await store.save({ ...session, plus });
-    await store.updateAccountIfCurrent(session.accessToken, { email: 'updated@example.com' });
+    await store.updateStatusIfCurrent(session.accessToken, { account: { email: 'updated@example.com' }, renewAfter: 30 });
     expect((await store.load())?.plus).toEqual(plus);
     await store.save({ ...session, accessToken: 'new-token' });
     expect(await store.updatePlusIfCurrent(session.accessToken, plus)).toBe(false);
     expect((await store.load())?.plus).toBeUndefined();
   });
-  it('extends only the checked session without rolling back newer Plus or expiry data', async () => {
+  it('updates only the checked session without rolling back newer Plus, expiry or window data', async () => {
     const store = createIdentityStore(origin);
     await store.save(session);
     const plus = { activationPending: false, snapshot: null, checkout: { key: 'latest-checkout', attemptId: null } };
     const expiresAt = '2026-11-20T12:00:00Z';
-    await Promise.all([store.updatePlusIfCurrent(session.accessToken, plus), store.extendExpiryIfCurrent(session.accessToken, expiresAt)]);
-    await store.extendExpiryIfCurrent(session.accessToken, '2026-11-19T13:00:00+01:00');
-    expect(await store.load()).toEqual({ ...session, expiresAt, plus });
+    await Promise.all([store.updatePlusIfCurrent(session.accessToken, plus), store.updateRenewalIfCurrent(session.accessToken, { expiresAt, renewAfter: 60 })]);
+    await store.updateRenewalIfCurrent(session.accessToken, { expiresAt: '2026-11-19T13:00:00+01:00', renewAfter: 1 });
+    expect(await store.load()).toEqual({ ...session, expiresAt, renewAfter: 60, plus });
+    await store.updateRenewalIfCurrent(session.accessToken, { expiresAt, renewAfter: 45 });
+    expect(await store.load()).toEqual({ ...session, expiresAt, renewAfter: 45, plus });
     await store.save({ ...session, accessToken: 'replacement' });
-    await store.extendExpiryIfCurrent(session.accessToken, expiresAt);
-    await createIdentityStore('https://other.example.test').extendExpiryIfCurrent('replacement', expiresAt);
+    await store.updateRenewalIfCurrent(session.accessToken, { expiresAt, renewAfter: 60 });
+    await createIdentityStore('https://other.example.test').updateRenewalIfCurrent('replacement', { expiresAt, renewAfter: 60 });
     expect(await store.load()).toEqual({ ...session, accessToken: 'replacement' });
     await store.removeIfCurrent('replacement');
-    await store.extendExpiryIfCurrent('replacement', expiresAt);
+    await store.updateRenewalIfCurrent('replacement', { expiresAt, renewAfter: 60 });
     expect(await store.load()).toBeNull();
   });
   it('persists display changes and null without changing the bearer or unrelated data', async () => {
     const store = createIdentityStore(origin);
     await store.save(session);
-    await store.updateAccountIfCurrent(session.accessToken, { email: 'changed@example.com' });
-    expect(await createIdentityStore(origin).load()).toEqual({ ...session, account: { email: 'changed@example.com' } });
-    await store.updateAccountIfCurrent(session.accessToken, { email: null });
-    expect(await createIdentityStore(origin).load()).toEqual({ ...session, account: { email: null } });
+    await store.updateStatusIfCurrent(session.accessToken, { account: { email: 'changed@example.com' }, renewAfter: 30 });
+    expect(await createIdentityStore(origin).load()).toEqual({ ...session, renewAfter: 30, account: { email: 'changed@example.com' } });
+    await store.updateStatusIfCurrent(session.accessToken, { account: { email: null }, renewAfter: 30 });
+    expect(await createIdentityStore(origin).load()).toEqual({ ...session, renewAfter: 30, account: { email: null } });
     set.mockClear();
-    await store.updateAccountIfCurrent(session.accessToken, { email: null });
+    await store.updateStatusIfCurrent(session.accessToken, { account: { email: null }, renewAfter: 30 });
     expect(set).not.toHaveBeenCalled();
     expect(data.settings).toEqual({ enabled: true });
     expect(data.cachedVideos).toEqual(['unchanged']);
@@ -63,10 +65,10 @@ describe('LaterFeed session in local storage', () => {
   it('does not resurrect a removed session or overwrite a replacement with old display data', async () => {
     const store = createIdentityStore(origin);
     await store.save(session);
-    await Promise.all([store.removeIfCurrent(session.accessToken), store.updateAccountIfCurrent(session.accessToken, { email: 'stale@example.com' })]);
+    await Promise.all([store.removeIfCurrent(session.accessToken), store.updateStatusIfCurrent(session.accessToken, { account: { email: 'stale@example.com' }, renewAfter: 1 })]);
     expect(await store.load()).toBeNull();
     const replacement = { ...session, accessToken: 'new-token', account: { email: 'new@example.com' } };
-    await Promise.all([store.save(replacement), store.updateAccountIfCurrent(session.accessToken, { email: 'stale@example.com' })]);
+    await Promise.all([store.save(replacement), store.updateStatusIfCurrent(session.accessToken, { account: { email: 'stale@example.com' }, renewAfter: 1 })]);
     expect(await store.load()).toEqual(replacement);
   });
 
@@ -95,6 +97,7 @@ describe('LaterFeed session in local storage', () => {
     { version: 2, origin, session },
     { version: 1, origin, session: { ...session, expiresAt: 'invalid' } },
     { version: 1, origin, session: { ...session, account: undefined } },
+    { version: 1, origin, session: { ...session, renewAfter: undefined } },
   ])('rejects invalid/future persisted documents without rewriting them', async document => {
     data[IDENTITY_STORAGE_KEY] = document;
     await expect(createIdentityStore(origin).load()).rejects.toMatchObject({ code: 'invalid-storage' });

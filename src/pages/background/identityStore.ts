@@ -12,8 +12,8 @@ const StoredSessionSchema = v.object({
 export interface IdentityStore {
   load(): Promise<IdentitySession | null>;
   save(session: IdentitySession): Promise<void>;
-  updateAccountIfCurrent(accessToken: string, account: IdentitySession['account']): Promise<void>;
-  extendExpiryIfCurrent(accessToken: string, expiresAt: string): Promise<void>;
+  updateStatusIfCurrent(accessToken: string, status: Pick<IdentitySession, 'account' | 'renewAfter'>): Promise<void>;
+  updateRenewalIfCurrent(accessToken: string, renewal: Pick<IdentitySession, 'expiresAt' | 'renewAfter'>): Promise<void>;
   removeIfCurrent(accessToken: string): Promise<void>;
   updatePlusIfCurrent(accessToken: string, plus: PlusSession): Promise<boolean>;
 }
@@ -51,16 +51,21 @@ export function createIdentityStore(origin: string): IdentityStore {
       });
       return updated;
     },
-    updateAccountIfCurrent: (accessToken, account) => write(async () => {
+    updateStatusIfCurrent: (accessToken, { account, renewAfter }) => write(async () => {
       const current = await load();
-      if (current?.accessToken === accessToken && current.account.email !== account.email) {
-        await persist({ ...current, account });
+      if (current?.accessToken !== accessToken) return;
+      if (current.account.email !== account.email || current.renewAfter !== renewAfter) {
+        await persist({ ...current, account, renewAfter });
       }
     }),
-    extendExpiryIfCurrent: (accessToken, expiresAt) => write(async () => {
+    updateRenewalIfCurrent: (accessToken, { expiresAt, renewAfter }) => write(async () => {
       const current = await load();
-      if (current?.accessToken === accessToken && Date.parse(expiresAt) > Date.parse(current.expiresAt)) {
-        await persist({ ...current, expiresAt });
+      if (current?.accessToken !== accessToken) return;
+      const extension = Date.parse(expiresAt) - Date.parse(current.expiresAt);
+      if (extension > 0) {
+        await persist({ ...current, expiresAt, renewAfter });
+      } else if (extension === 0 && current.renewAfter !== renewAfter) {
+        await persist({ ...current, renewAfter });
       }
     }),
     removeIfCurrent: accessToken => write(async () => {

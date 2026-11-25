@@ -21,7 +21,7 @@ const launch = vi.fn<(details: chrome.identity.WebAuthFlowDetails) => Promise<st
 const notify = vi.fn(async () => { });
 const browser = { getRedirectURL: () => returnUri, launchWebAuthFlow: launch };
 let service: LaterFeedIdentity;
-const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId, expiresAt: '2027-01-01T12:00:00Z', account: { email: 'alex@example.com' } });
+const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId, expiresAt: '2027-01-01T12:00:00Z', renewAfter: 180, account: { email: 'alex@example.com' } });
 const attempt = () => ({ authorizationUrl: `${origin}/v1/auth/google?attempt=one`, expiresAt: '2026-11-04T12:10:00Z' });
 const clientState = () => api.createAuthAttempt.mock.calls.at(-1)?.[0].clientState ?? '';
 beforeEach(() => {
@@ -32,11 +32,11 @@ beforeEach(() => {
   store = {
     load: async () => structuredClone(saved),
     save: async (value) => { saved = structuredClone(value); },
-    updateAccountIfCurrent: async (token, account) => {
-      if (saved?.accessToken === token) saved = { ...saved, account };
+    updateStatusIfCurrent: async (token, { account, renewAfter }) => {
+      if (saved?.accessToken === token) saved = { ...saved, account, renewAfter };
     },
-    extendExpiryIfCurrent: async (token, expiresAt) => {
-      if (saved?.accessToken === token && Date.parse(expiresAt) > Date.parse(saved.expiresAt)) saved = { ...saved, expiresAt };
+    updateRenewalIfCurrent: async (token, renewal) => {
+      if (saved?.accessToken === token && Date.parse(renewal.expiresAt) >= Date.parse(saved.expiresAt)) saved = { ...saved, ...renewal };
     },
     removeIfCurrent: async token => { if (saved?.accessToken === token) saved = null; },
     updatePlusIfCurrent: async (token, plus) => {
@@ -47,7 +47,7 @@ beforeEach(() => {
   };
   api.createAuthAttempt.mockResolvedValue({ ok: true, value: attempt() });
   api.exchangeCode.mockResolvedValue({ ok: true, value: session() });
-  api.getSession.mockResolvedValue({ ok: true, value: { subjectId, account: session().account } });
+  api.getSession.mockResolvedValue({ ok: true, value: { subjectId, account: session().account, renewAfter: session().renewAfter } });
   api.revokeSession.mockResolvedValue({ ok: true, value: undefined });
   launch.mockImplementation(async () => `${returnUri}?code=handoff&state=${clientState()}`);
   service = new LaterFeedIdentity(api, store, browser, notify);
@@ -62,7 +62,7 @@ describe('LaterFeed identity workflow', () => {
 
   it.each(['updated@example.com', null])('persists display email changes (%s) across worker restart', async (email) => {
     saved = session();
-    api.getSession.mockResolvedValueOnce({ ok: true, value: { subjectId, account: { email } } });
+    api.getSession.mockResolvedValueOnce({ ok: true, value: { subjectId, account: { email }, renewAfter: session().renewAfter } });
     await service.handle('LATERFEED_AUTH_STATE');
     expect(saved).toEqual({ ...session(), account: { email } });
     api.getSession.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
@@ -72,7 +72,7 @@ describe('LaterFeed identity workflow', () => {
 
   it('rejects a session check for another subject without updating the saved account', async () => {
     saved = session();
-    api.getSession.mockResolvedValueOnce({ ok: true, value: { subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'other@example.com' } } });
+    api.getSession.mockResolvedValueOnce({ ok: true, value: { subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'other@example.com' }, renewAfter: 1 } });
     expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: false, error: 'invalid-response' });
     expect(saved).toEqual(session());
   });
@@ -87,7 +87,7 @@ describe('LaterFeed identity workflow', () => {
     const replacement = { ...session(), accessToken: 'replacement', subjectId: '67182f60-baf4-48dc-8bb0-9675f2567288', account: { email: 'new@example.com' } };
     api.exchangeCode.mockResolvedValueOnce({ ok: true, value: replacement });
     await service.handle('LATERFEED_SIGN_IN');
-    finish?.({ ok: true, value: { subjectId, account: { email: 'old@example.com' } } });
+    finish?.({ ok: true, value: { subjectId, account: { email: 'old@example.com' }, renewAfter: 1 } });
     expect(await checking).toMatchObject({ state: { account: { subjectId: replacement.subjectId, email: replacement.account.email } } });
     expect(saved?.accessToken).toBe('replacement');
   });
@@ -220,22 +220,27 @@ describe('LaterFeed identity workflow', () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it('renews once at 14 days remaining, then keeps reading account status without renewing a fresh session', async () => {
+  it('uses the server window from the latest status check to decide when to renew', async () => {
     saved = session();
-    const due = Date.parse(saved.expiresAt) - 14 * 24 * 60 * 60_000;
+    const renewAfter = 120;
+    const due = Date.parse(saved.expiresAt) - renewAfter * 60_000;
     const expiresAt = '2027-03-25T12:00:00Z';
+    const status = { subjectId, account: saved.account, renewAfter };
+    api.getSession.mockResolvedValue({ ok: true, value: status });
+    await service.handle('LATERFEED_AUTH_STATE');
+    expect(saved?.renewAfter).toBe(renewAfter);
     vi.setSystemTime(due - 1);
     await service.handle('LATERFEED_AUTH_STATE');
     expect(api.renewSession).not.toHaveBeenCalled();
     vi.setSystemTime(due);
     await service.handle('LATERFEED_AUTH_STATE', 'verify-only');
     expect(api.renewSession).not.toHaveBeenCalled();
-    api.renewSession.mockResolvedValueOnce({ ok: true, value: { expiresAt } });
+    api.renewSession.mockResolvedValueOnce({ ok: true, value: { expiresAt, renewAfter: session().renewAfter } });
     expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: { expiresAt } } });
-    expect(saved).toEqual({ ...session(), expiresAt });
+    expect(saved).toEqual({ ...session(), expiresAt, renewAfter });
     await service.handle('LATERFEED_AUTH_STATE');
     expect(api.renewSession).toHaveBeenCalledExactlyOnceWith(session().accessToken);
-    expect(api.getSession).toHaveBeenCalledTimes(4);
+    expect(api.getSession).toHaveBeenCalledTimes(5);
   });
 
   it('retains the bearer after a failed renewal and recovers before the local deadline, without retrying after expiry', async () => {
@@ -248,7 +253,7 @@ describe('LaterFeed identity workflow', () => {
     expect(api.renewSession).toHaveBeenCalledOnce();
     vi.setSystemTime(originalExpiry - 30_000);
     const expiresAt = '2027-03-25T12:00:00Z';
-    api.renewSession.mockResolvedValueOnce({ ok: true, value: { expiresAt } });
+    api.renewSession.mockResolvedValueOnce({ ok: true, value: { expiresAt, renewAfter: session().renewAfter } });
     expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ ok: true, state: { account: { expiresAt } } });
     expect(api.renewSession.mock.calls).toEqual([[session().accessToken], [session().accessToken]]);
     vi.setSystemTime(Date.parse(expiresAt) + 60_000);
@@ -260,12 +265,12 @@ describe('LaterFeed identity workflow', () => {
   it('does not resurrect a signed-out session after a delayed renewal', async () => {
     saved = session();
     vi.setSystemTime(Date.parse(saved.expiresAt) - 60_000);
-    let finish: ((result: ApiResult<{ expiresAt: string }>) => void) | undefined;
+    let finish: ((result: Awaited<ReturnType<LaterFeedApi['renewSession']>>) => void) | undefined;
     api.renewSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const check = service.handle('LATERFEED_AUTH_STATE');
     await vi.waitFor(() => expect(api.renewSession).toHaveBeenCalledOnce());
     await service.handle('LATERFEED_SIGN_OUT');
-    finish?.({ ok: true, value: { expiresAt: '2027-03-25T12:00:00Z' } });
+    finish?.({ ok: true, value: { expiresAt: '2027-03-25T12:00:00Z', renewAfter: 10 } });
     expect(await check).toMatchObject({ ok: true, state: { account: null } });
     expect(saved).toBeNull();
   });
@@ -287,7 +292,7 @@ describe('LaterFeed identity workflow', () => {
     const check = service.handle('LATERFEED_AUTH_STATE');
     await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledOnce());
     await service.handle('LATERFEED_SIGN_OUT');
-    finish?.(active ? { ok: true, value: { subjectId, account: session().account } } : { ok: false, error: { kind: 'unauthorized', status: 401 } });
+    finish?.(active ? { ok: true, value: { subjectId, account: session().account, renewAfter: session().renewAfter } } : { ok: false, error: { kind: 'unauthorized', status: 401 } });
     expect(await check).toMatchObject({ state: { account: null } });
     expect(saved).toBeNull();
   });

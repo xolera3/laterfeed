@@ -201,7 +201,7 @@ describe('background storage and alarm lifecycle integration', () => {
     vi.stubGlobal('__LATERFEED_API_ORIGIN__', origin);
     stored[IDENTITY_STORAGE_KEY] = { version: 1, origin, session: {
       accessToken: 'test-bearer', subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11',
-      expiresAt: new Date(initialTime + 150_000).toISOString(), account: { email: null },
+      expiresAt: new Date(initialTime + 150_000).toISOString(), renewAfter: 3, account: { email: null },
     } };
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 503 }));
     vi.stubGlobal('fetch', fetch);

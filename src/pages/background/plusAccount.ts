@@ -4,7 +4,7 @@ import { LATERFEED_REQUEST_TIMEOUT_MS, LaterFeedApi, type ApiResult } from '../.
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
 import type { LaterFeedAccountProgress, LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
 import { canReplaceReceipt, receiptHasAccess, receiptMatchesSnapshot, verifyPlusReceipt, type ReceiptClaims, type ReceiptKey } from '../../shared/plusAccess';
-import { LaterFeedIdentity, SESSION_RENEWAL_WINDOW_MS, type IdentityResult } from './identity';
+import { LaterFeedIdentity, type IdentityResult } from './identity';
 import { createIdentityStore, type IdentitySession, type IdentityStore } from './identityStore';
 import { LATERFEED_AUTH_CHANGED_KEY } from '../../shared/laterfeedAuth';
 import { logger } from '../../shared/logger';
@@ -127,10 +127,11 @@ export class LaterFeedAccount {
         await this.setRenewalAlarm(when + LATERFEED_REQUEST_TIMEOUT_MS < expiresAt ? when : null);
         return;
       }
+      const renewalWindowMs = session.renewAfter * 60_000;
       // Leave an existing deadline alone after an unrelated error inside the renewal window.
-      if (!succeeded && renewal !== 'renewed' && remaining <= SESSION_RENEWAL_WINDOW_MS) return;
+      if (!succeeded && renewal !== 'renewed' && remaining <= renewalWindowMs) return;
       // Short test lifetimes may be smaller than the entire renewal window. Leave time on both sides of the alarm.
-      const delay = Math.max(MIN_RENEWAL_ALARM_DELAY_MS, remaining - Math.min(SESSION_RENEWAL_WINDOW_MS, remaining / 2));
+      const delay = Math.max(MIN_RENEWAL_ALARM_DELAY_MS, remaining - Math.min(renewalWindowMs, remaining / 2));
       if (delay < remaining) await this.setRenewalAlarm(now + delay);
     } catch {
       logger.warn('Could not schedule LaterFeed session renewal');

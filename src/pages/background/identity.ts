@@ -6,7 +6,6 @@ import type { IdentitySession, IdentityStore } from './identityStore';
 import type { ApiError, ApiResult, LaterFeedApi } from '../../shared/laterfeedApi';
 
 type IdentityApi = Pick<LaterFeedApi, 'origin' | 'createAuthAttempt' | 'exchangeCode' | 'getSession' | 'renewSession' | 'revokeSession'>;
-export const SESSION_RENEWAL_WINDOW_MS = (import.meta.env.LATERFEED_SESSION_RENEWAL_WINDOW_MINUTES ?? 14 * 24 * 60) * 60_000;
 type SessionCheck = 'renew-if-due' | 'verify-only';
 export type IdentityResult = LaterFeedAuthResult & { renewal?: 'renewed' | { retryAt: number } };
 const CallbackParametersSchema = v.object({
@@ -102,7 +101,7 @@ export class LaterFeedIdentity {
     }
     let renewed = false;
     try {
-      if (check === 'renew-if-due' && remaining <= SESSION_RENEWAL_WINDOW_MS) {
+      if (check === 'renew-if-due' && remaining <= session.renewAfter * 60_000) {
         const renewal = await api.renewSession(session.accessToken);
         if (!renewal.ok) {
           const error = renewal.error;
@@ -115,9 +114,8 @@ export class LaterFeedIdentity {
           return { ...this.failure(apiError(error)), state: this.publicState(await this.activeSession()),
             renewal: retryAt === undefined ? undefined : { retryAt } };
         }
-        const { expiresAt } = renewal.value;
-        if (Date.parse(expiresAt) <= Date.now()) throw new IdentityError('invalid-response');
-        await this.store.extendExpiryIfCurrent(session.accessToken, expiresAt);
+        if (Date.parse(renewal.value.expiresAt) <= Date.now()) throw new IdentityError('invalid-response');
+        await this.store.updateRenewalIfCurrent(session.accessToken, renewal.value);
         renewed = true;
       }
       const result = await api.getSession(session.accessToken);
@@ -125,7 +123,7 @@ export class LaterFeedIdentity {
       else {
         const status = apiValue(result);
         if (status.subjectId !== session.subjectId) throw new IdentityError('invalid-response');
-        await this.store.updateAccountIfCurrent(session.accessToken, status.account);
+        await this.store.updateStatusIfCurrent(session.accessToken, status);
       }
     } catch (error) {
       if (!(error instanceof IdentityError) && !(error instanceof v.ValiError)) throw error;

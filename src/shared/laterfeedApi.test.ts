@@ -7,7 +7,7 @@ const token = 'private-bearer';
 const attemptId = '253a0f76-ae95-4c19-b903-02b2463e5a11';
 const request = vi.fn<typeof fetch>();
 const api = new LaterFeedApi(origin, request);
-const session = { accessToken: token, subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', account: { email: 'alex@example.com' } };
+const session = { accessToken: token, subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', renewAfter: 180, account: { email: 'alex@example.com' } };
 const offer = { group: 'tier2', plan: 'plus', billingType: 'one_time', amountMinor: 1234, currency: 'USD', trialDurationDays: 14 };
 const checkout: CheckoutStatus = { attemptId, state: 'Ready', paymentOutcome: 'Unconfirmed',
   offer: { group: 'tier2', amountMinor: 1234, currency: 'USD' }, checkoutUrl: 'https://www.creem.io/test/payment' };
@@ -51,15 +51,15 @@ describe('LaterFeed HTTP and DTO boundary', () => {
   });
 
   it('reads and revokes sessions using only the supplied bearer', async () => {
-    request.mockResolvedValueOnce(Response.json({ subjectId: session.subjectId, account: session.account })).mockResolvedValueOnce(new Response(null, { status: 204 }));
-    expect(await api.getSession(token)).toEqual({ ok: true, value: { subjectId: session.subjectId, account: session.account } });
+    request.mockResolvedValueOnce(Response.json({ subjectId: session.subjectId, account: session.account, renewAfter: session.renewAfter })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await api.getSession(token)).toEqual({ ok: true, value: { subjectId: session.subjectId, account: session.account, renewAfter: session.renewAfter } });
     expect(await api.revokeSession(token)).toEqual({ ok: true, value: undefined });
     expect(request).toHaveBeenLastCalledWith(`${origin}/v1/auth/session`, expect.objectContaining({ method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }));
   });
 
-  it('renews with the current bearer and no body, normalizing only the returned expiry', async () => {
-    request.mockResolvedValueOnce(Response.json({ expiresAt: session.expiresAt, ignored: true }));
-    expect(await api.renewSession(token)).toEqual({ ok: true, value: { expiresAt: session.expiresAt } });
+  it('renews with the current bearer and no body, reading the returned expiry and renewal window', async () => {
+    request.mockResolvedValueOnce(Response.json({ expiresAt: session.expiresAt, renewAfter: 15, ignored: true }));
+    expect(await api.renewSession(token)).toEqual({ ok: true, value: { expiresAt: session.expiresAt, renewAfter: 15 } });
     expect(request).toHaveBeenCalledExactlyOnceWith(`${origin}/v1/auth/session/renew`, expect.objectContaining({
       method: 'POST', headers: { Authorization: `Bearer ${token}` }, credentials: 'omit', redirect: 'error',
     }));
@@ -67,10 +67,15 @@ describe('LaterFeed HTTP and DTO boundary', () => {
   });
 
   it('rejects malformed renewal expiry and reports unauthorized without retrying', async () => {
-    request.mockResolvedValueOnce(Response.json({ expiresAt: 'invalid' })).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    request.mockResolvedValueOnce(Response.json({ expiresAt: 'invalid', renewAfter: 15 })).mockResolvedValueOnce(new Response(null, { status: 401 }));
     expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'invalid-response' } });
     expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'unauthorized', status: 401 } });
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([undefined, 0, -1, 1.5, '15'])('rejects an invalid renewal window (%s)', async renewAfter => {
+    request.mockResolvedValueOnce(Response.json({ ...session, renewAfter }));
+    expect(await api.renewSession(token)).toEqual({ ok: false, error: { kind: 'invalid-response' } });
   });
 
   it('reads both Retry-After formats and ignores a malformed header', async () => {
@@ -126,7 +131,7 @@ describe('LaterFeed HTTP and DTO boundary', () => {
   });
 
   it.each([{ subjectId: 'invalid' }, { account: { email: 42 } }, { account: undefined }])('rejects invalid session status (%j)', async (invalid) => {
-    request.mockResolvedValueOnce(Response.json({ subjectId: session.subjectId, account: session.account, ...invalid }));
+    request.mockResolvedValueOnce(Response.json({ subjectId: session.subjectId, account: session.account, renewAfter: session.renewAfter, ...invalid }));
     expect(await api.getSession(token)).toEqual({ ok: false, error: { kind: 'invalid-response' } });
   });
 

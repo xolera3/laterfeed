@@ -23,7 +23,7 @@ const changed = vi.fn(async () => { });
 const notify = vi.fn<(progress?: LaterFeedAccountProgress) => Promise<void>>(async () => { });
 const setRenewalAlarm = vi.fn(async (_when: number | null) => {});
 const openPage = vi.fn(async () => { });
-const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', account: { email: 'alex@example.com' } });
+const session = (): IdentitySession => ({ accessToken: 'private-bearer', subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', renewAfter: 14 * 24 * 60, account: { email: 'alex@example.com' } });
 const identity = { handle: vi.fn<LaterFeedIdentity['handle']>() };
 const snapshot = (basis: 'trial' | 'paid' | 'manual' | 'revoked' = 'trial'): AccessSnapshot => ({
   subjectId: vectors.subjectId, entitlementId: vectors.entitlementId,
@@ -56,11 +56,11 @@ beforeEach(() => {
   saved = null;
   store = {
     load: async () => saved, save: async (value) => { saved = value; },
-    updateAccountIfCurrent: async (token, value) => {
-      if (saved?.accessToken === token) saved = { ...saved, account: value };
+    updateStatusIfCurrent: async (token, { account, renewAfter }) => {
+      if (saved?.accessToken === token) saved = { ...saved, account, renewAfter };
     },
-    extendExpiryIfCurrent: async (token, expiresAt) => {
-      if (saved?.accessToken === token && Date.parse(expiresAt) > Date.parse(saved.expiresAt)) saved = { ...saved, expiresAt };
+    updateRenewalIfCurrent: async (token, renewal) => {
+      if (saved?.accessToken === token && Date.parse(renewal.expiresAt) >= Date.parse(saved.expiresAt)) saved = { ...saved, ...renewal };
     },
     removeIfCurrent: async token => { if (saved?.accessToken === token) saved = null; },
     updatePlusIfCurrent: async (token, plus) => {
@@ -215,7 +215,7 @@ describe('LaterFeed account workflow', () => {
     const renewSession = vi.fn<LaterFeedApi['renewSession']>()
       .mockResolvedValueOnce({ ok: false, error: { kind: 'network' } })
       .mockResolvedValueOnce({ ok: false, error: { kind: 'timeout' } })
-      .mockResolvedValueOnce({ ok: true, value: { expiresAt: new Date(now + 367_500).toISOString() } });
+      .mockResolvedValueOnce({ ok: true, value: { expiresAt: new Date(now + 367_500).toISOString(), renewAfter: 2 } });
     const getSession = vi.fn<LaterFeedApi['getSession']>().mockResolvedValue({ ok: false, error: { kind: 'server', status: 503 } });
     const wake = () => account(new LaterFeedIdentity({
       origin: 'https://api.example.test', renewSession, getSession,
@@ -232,7 +232,8 @@ describe('LaterFeed account workflow', () => {
     vi.setSystemTime(now + 67_500);
     await wake();
     expect(saved?.expiresAt).toBe(new Date(now + 367_500).toISOString());
-    expect(setRenewalAlarm).toHaveBeenLastCalledWith(now + 217_500);
+    expect(saved?.renewAfter).toBe(2);
+    expect(setRenewalAlarm).toHaveBeenLastCalledWith(now + 247_500);
     expect(renewSession.mock.calls).toEqual(Array.from({ length: 3 }, () => [initial.accessToken]));
     expect(getSession).toHaveBeenCalledOnce();
   });
@@ -279,11 +280,11 @@ describe('LaterFeed account workflow', () => {
     const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60_000).toISOString();
     const renewSession = vi.fn<LaterFeedApi['renewSession']>()
       .mockResolvedValueOnce({ ok: false, error: { kind: 'network' } })
-      .mockResolvedValueOnce({ ok: true, value: { expiresAt } });
+      .mockResolvedValueOnce({ ok: true, value: { expiresAt, renewAfter: initial.renewAfter } });
     const browser = { getRedirectURL: vi.fn(), launchWebAuthFlow: vi.fn() };
     const auth = new LaterFeedIdentity({
       origin: 'https://api.example.test', renewSession,
-      getSession: async () => ({ ok: true, value: { subjectId: initial.subjectId, account: initial.account } }),
+      getSession: async () => ({ ok: true, value: { subjectId: initial.subjectId, account: initial.account, renewAfter: initial.renewAfter } }),
       createAuthAttempt: vi.fn(), exchangeCode: vi.fn(), revokeSession: vi.fn(),
     }, store, browser, notify);
     const service = account(auth);

@@ -14,7 +14,7 @@ async function start() {
   await initializeOptionsLayout(params.get('surface') === 'popup' ? 'popup' : 'full');
   const target = document.getElementById('app');
   if (!target) throw new Error('Missing identity preview target');
-  const key = 'laterfeed.identity-ui-preview.v2';
+  const key = 'laterfeed.identity-ui-preview.v3';
   const store: IdentityStore = {
     updatePlusIfCurrent: async (token, plus) => {
       const current = await store.load();
@@ -27,14 +27,14 @@ async function start() {
       return raw ? v.parse(LaterFeedSessionSchema, JSON.parse(raw)) : null;
     },
     save: async session => { localStorage.setItem(key, JSON.stringify(session)); },
-    updateAccountIfCurrent: async (token, account) => {
+    updateStatusIfCurrent: async (token, { account, renewAfter }) => {
       const current = await store.load();
-      if (current?.accessToken === token) await store.save({ ...current, account });
+      if (current?.accessToken === token) await store.save({ ...current, account, renewAfter });
     },
-    extendExpiryIfCurrent: async (token, expiresAt) => {
+    updateRenewalIfCurrent: async (token, renewal) => {
       const current = await store.load();
-      if (current?.accessToken === token && Date.parse(expiresAt) > Date.parse(current.expiresAt)) {
-        await store.save({ ...current, expiresAt });
+      if (current?.accessToken === token && Date.parse(renewal.expiresAt) >= Date.parse(current.expiresAt)) {
+        await store.save({ ...current, ...renewal });
       }
     },
     removeIfCurrent: async token => {
@@ -46,7 +46,7 @@ async function start() {
   const scenario = params.get('scenario');
   const email = scenario === 'no-email' ? null : scenario === 'long-email'
     ? `${'long.account.name.'.repeat(8)}@example.com` : 'alex@example.com';
-  const session = { accessToken: 'preview-only-token', subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11', expiresAt, account: { email } };
+  const session = { accessToken: 'preview-only-token', subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11', expiresAt, renewAfter: 30, account: { email } };
   if (scenario !== 'resume') {
     localStorage.removeItem(key);
     if (['signed-in', 'session-unavailable', 'no-email', 'long-email'].includes(scenario ?? '')) await store.save(session);
@@ -64,10 +64,10 @@ async function start() {
     exchangeCode: async () => ({ ok: true, value: session }),
     getSession: async () => scenario === 'unavailable' || scenario === 'session-unavailable'
       ? { ok: false, error: { kind: 'server', status: 503 } }
-      : { ok: true, value: { subjectId: session.subjectId, account: session.account } },
+      : { ok: true, value: { subjectId: session.subjectId, account: session.account, renewAfter: session.renewAfter } },
     renewSession: async () => scenario === 'unavailable' || scenario === 'session-unavailable'
       ? { ok: false, error: { kind: 'server', status: 503 } }
-      : { ok: true, value: { expiresAt: new Date(Date.now() + 60 * 60_000).toISOString() } },
+      : { ok: true, value: { expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(), renewAfter: session.renewAfter } },
     revokeSession: async () => scenario === 'unavailable'
       ? { ok: false, error: { kind: 'server', status: 503 } } : { ok: true, value: undefined },
   }, store, {
