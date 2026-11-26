@@ -87,7 +87,7 @@ The optional `plus` member is a compatible extension: old sessions remain valid,
 
 ## Sign-in troubleshooting
 
-The worker distinguishes explicit Chrome/Firefox cancellation from other browser authorization failures. Technical browser failures log a fixed warning without exception text, callback URLs or credentials; the UI suggests checking device date/time. A missing callback is still treated as an interrupted flow.
+The worker distinguishes cancellation, offline status and browser authorization failure. For `browser-authorization-failed`, the UI identifies the browser sign-in step and the worker logs a fixed warning without exception text, callback URLs or credentials. `launchWebAuthFlow()` returns the final callback URL or a browser error. Check service logs for endpoint failures such as `invalid_auth_attempt` from `GET /v1/auth/google`.
 
 If Google account selection closes the window without completing sign-in, inspect the service's auth logs. `CorrelationFailed` means the OIDC cookie check failed; check browser cookie handling and clock synchronization on both device and server. A clock far behind an HTTPS proxy's `Date` header can make an `Expires`-only cookie expire immediately. The service uses a matching bounded `Max-Age` for OIDC cookies, but correct time remains necessary for token/receipt validity. Do not bypass correlation or widen token clock tolerances to hide clock drift.
 

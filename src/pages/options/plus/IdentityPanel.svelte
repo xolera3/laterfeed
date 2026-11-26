@@ -27,6 +27,7 @@
     unconfigured: 'Sign-in isn’t available in this build.',
     busy: 'Another sign-in operation is already in progress.',
     cancelled: 'Sign-in cancelled.',
+    'browser-authorization-failed': 'Google sign-in didn’t complete in the browser.',
     'invalid-response': 'Couldn’t verify the sign-in response.',
     expired: 'Sign-in timed out.',
     rejected: 'Request rejected by the sign-in service.',
@@ -34,7 +35,7 @@
     offline: 'No internet connection.',
     unavailable: 'The sign-in service is temporarily unavailable.',
     storage: 'Browser storage error. Couldn’t save the session.',
-    failed: 'Sign-in didn’t complete. Check your device clock and browser cookies.',
+    failed: 'The extension could not complete this request. Please try again.',
   };
 
   async function run(action: LaterFeedAuthAction) {

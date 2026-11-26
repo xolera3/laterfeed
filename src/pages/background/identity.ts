@@ -149,8 +149,8 @@ export class LaterFeedIdentity {
             if (typeof navigator !== 'undefined' && navigator.onLine === false) {
               throw new IdentityError('offline');
             }
-            logger.warn('LaterFeed browser authorization failed; check service auth logs, cookies and device/server time');
-            throw new IdentityError('failed');
+            logger.warn('LaterFeed browser authorization failed before receiving a sign-in callback');
+            throw new IdentityError('browser-authorization-failed');
           }),
         new Promise<never>((_, reject) => {
           deadline = setTimeout(() => reject(new IdentityError('expired')), timeoutMs);

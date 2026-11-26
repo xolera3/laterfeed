@@ -134,8 +134,8 @@ describe('LaterFeed identity workflow', () => {
   it.each(['Authorization page could not be loaded.', 'Browser error with sensitive URL'])('does not expose browser failure text (%s)', async (message) => {
     const warning = vi.spyOn(logger, 'warn').mockImplementation(() => { });
     launch.mockRejectedValueOnce(new Error(message));
-    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'failed' });
-    expect(warning).toHaveBeenCalledExactlyOnceWith('LaterFeed browser authorization failed; check service auth logs, cookies and device/server time');
+    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'browser-authorization-failed' });
+    expect(warning).toHaveBeenCalledExactlyOnceWith('LaterFeed browser authorization failed before receiving a sign-in callback');
     expect((await service.handle('LATERFEED_SIGN_IN')).ok).toBe(true);
   });
 

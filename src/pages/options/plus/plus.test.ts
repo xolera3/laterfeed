@@ -219,14 +219,13 @@ describe('Plus in the extension settings', () => {
     expect(screen.queryByRole('button', { name: /Buy Plus|Continue payment|Create new payment/ })).not.toBeInTheDocument();
   });
 
-  it.each([false, true])('shows a technical failure with a clock hint, including with saved state (%s)', async withSavedState => {
-    sendMessage.mockResolvedValueOnce({ ok: false, error: 'failed',
+  it.each([false, true])('identifies a browser sign-in failure with or without saved state (%s)', async withSavedState => {
+    sendMessage.mockResolvedValueOnce({ ok: false, error: 'browser-authorization-failed',
       ...(withSavedState ? { state: { configured: true, account: null, busy: false } } : {}),
     });
     const plus = new PlusStore();
     await plus.signIn();
-    expect(plus.error).toContain('device clock');
-    expect(plus.error).not.toContain('cancelled');
+    expect(plus.error).toBe('Google sign-in didn’t complete in the browser.');
   });
 
   it('tailors offline errors for sign-in, sign-out and saved checkout', async () => {

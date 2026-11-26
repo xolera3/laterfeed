@@ -20,6 +20,7 @@ const errorMessages: Record<PlusErrorCode, string> = {
   'signed-out': 'Your session ended. Sign in again to continue.',
   busy: 'Another account action is in progress. Please wait.',
   cancelled: 'Sign-in cancelled.',
+  'browser-authorization-failed': 'Google sign-in didn’t complete in the browser.',
   expired: 'Sign-in timed out.',
   rejected: 'Request rejected by LaterFeed.',
   storage: 'Browser storage error. Couldn’t save account state.',
@@ -40,9 +41,6 @@ function formatError(code: PlusErrorCode, action: LaterFeedAccountAction, hasSav
   }
   if (code === 'unavailable' && action === 'LATERFEED_SIGN_OUT') {
     return 'LaterFeed is unavailable. Session kept on this device.';
-  }
-  if (code === 'failed' && action === 'LATERFEED_SIGN_IN') {
-    return 'Sign-in didn’t complete. Check your device clock and browser cookies.';
   }
   return errorMessages[code] ?? 'Extension background service didn’t respond. Reload this page.';
 }
