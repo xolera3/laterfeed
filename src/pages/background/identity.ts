@@ -16,7 +16,7 @@ class IdentityError extends Error {
   constructor(readonly code: LaterFeedAuthError) { super(code); }
 }
 function apiError(error: ApiError): IdentityError {
-  const code = error.kind === 'invalid-response' || error.kind === 'rate-limited' ? error.kind
+  const code = error.kind === 'offline' || error.kind === 'invalid-response' || error.kind === 'rate-limited' ? error.kind
     : error.kind === 'rejected' && (error.status === 400 || error.status === 413) ? 'rejected' : 'unavailable';
   return new IdentityError(code);
 }
@@ -110,7 +110,7 @@ export class LaterFeedIdentity {
             return { ok: true, state: this.publicState(await this.activeSession()) };
           }
           const retryAt = error.kind === 'rate-limited' ? error.retryAt ?? Date.now()
-            : error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server' ? Date.now() : undefined;
+            : error.kind === 'offline' || error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server' ? Date.now() : undefined;
           return { ...this.failure(apiError(error)), state: this.publicState(await this.activeSession()),
             renewal: retryAt === undefined ? undefined : { retryAt } };
         }
@@ -145,6 +145,9 @@ export class LaterFeedIdentity {
             const message = typeof error === 'object' && error !== null && 'message' in error ? error.message : undefined;
             if (message === 'The user did not approve access.' || message === 'User cancelled or denied access.') {
               throw new IdentityError('cancelled');
+            }
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+              throw new IdentityError('offline');
             }
             logger.warn('LaterFeed browser authorization failed; check service auth logs, cookies and device/server time');
             throw new IdentityError('failed');

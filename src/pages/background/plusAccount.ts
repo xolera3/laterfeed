@@ -254,7 +254,7 @@ export class LaterFeedAccount {
         if (!session) return auth;
         const claims = await this.claims(session);
         if (claims) await this.accessChanged(claims, !receiptHasAccess(claims));
-        return { ...auth, state: await this.state(auth.error === 'unavailable' ? 'unavailable' : null) };
+        return { ...auth, state: await this.state(auth.error === 'unavailable' || auth.error === 'offline' ? auth.error : null) };
       } catch {
         // Preserve the identity outcome when cached access cannot be verified alongside it.
         return auth;
@@ -334,7 +334,7 @@ export class LaterFeedAccount {
       await this.store.removeIfCurrent(session.accessToken);
       throw new AccessError('signed-out');
     }
-    if (kind === 'rate-limited' || kind === 'invalid-response') throw new AccessError(kind);
+    if (kind === 'offline' || kind === 'rate-limited' || kind === 'invalid-response') throw new AccessError(kind);
     const transient = kind === 'network' || kind === 'timeout' || kind === 'server';
     const code = context === 'access' ? 'unavailable' : kind === 'timeout' ? 'checkout-timeout'
       : kind === 'rejected' ? 'checkout-rejected' : 'checkout-unavailable';

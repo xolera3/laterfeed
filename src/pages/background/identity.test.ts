@@ -174,7 +174,7 @@ describe('LaterFeed identity workflow', () => {
   it.each<[ApiError, string]>([
     [{ kind: 'rejected', status: 400 }, 'rejected'], [{ kind: 'unauthorized', status: 401 }, 'unavailable'],
     [{ kind: 'rejected', status: 413 }, 'rejected'], [{ kind: 'rate-limited', status: 429 }, 'rate-limited'],
-    [{ kind: 'server', status: 503 }, 'unavailable'], [{ kind: 'invalid-response' }, 'invalid-response'],
+    [{ kind: 'offline' }, 'offline'], [{ kind: 'server', status: 503 }, 'unavailable'], [{ kind: 'invalid-response' }, 'invalid-response'],
   ])('maps a failed authentication attempt (%j) without saving or retrying', async (error, code) => {
     api.createAuthAttempt.mockResolvedValueOnce({ ok: false, error });
     expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: code });
@@ -323,7 +323,7 @@ describe('LaterFeed identity workflow', () => {
     expect(saved).toBeNull();
   });
 
-  it.each<ApiError>([{ kind: 'rate-limited', status: 429 }, { kind: 'rejected', status: 403 }, { kind: 'invalid-response' }])('stops on $kind without confirming or discarding the session', async (error) => {
+  it.each<ApiError>([{ kind: 'offline' }, { kind: 'rate-limited', status: 429 }, { kind: 'rejected', status: 403 }, { kind: 'invalid-response' }])('stops on $kind without confirming or discarding the session', async (error) => {
     saved = session();
     api.revokeSession.mockResolvedValueOnce({ ok: false, error });
     expect(await service.handle('LATERFEED_SIGN_OUT')).toEqual({ ok: false, error: error.kind });
@@ -341,6 +341,13 @@ describe('LaterFeed identity workflow', () => {
     expect(api.revokeSession).toHaveBeenCalledExactlyOnceWith(session().accessToken);
     expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ ok: true, state: { account: null } });
     expect(saved).toBeNull();
+  });
+
+  it('reports offline when browser authorization fails without internet', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    launch.mockRejectedValueOnce(new Error('Authorization page could not be loaded.'));
+    expect(await service.handle('LATERFEED_SIGN_IN')).toEqual({ ok: false, error: 'offline' });
+    vi.unstubAllGlobals();
   });
 
   it('leaves authentication unavailable without configuration', async () => {

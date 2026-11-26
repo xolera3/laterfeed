@@ -175,6 +175,18 @@ describe('LaterFeed HTTP and DTO boundary', () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
+  it.each(['fetch', 'body'] as const)('classifies a %s failure as offline when navigator.onLine is false', async (stage) => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const response = Response.json({});
+    vi.spyOn(response, 'json').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    if (stage === 'fetch')
+      request.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    else
+      request.mockResolvedValueOnce(response);
+    expect(await api.getOffer()).toEqual({ ok: false, error: { kind: 'offline' } });
+    vi.unstubAllGlobals();
+  });
+
   it('keeps malformed JSON distinct from transport failure', async () => {
     request.mockResolvedValueOnce(new Response('<html>Unavailable</html>'));
     expect(await api.getOffer()).toEqual({ ok: false, error: { kind: 'invalid-response' } });

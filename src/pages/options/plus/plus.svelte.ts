@@ -9,33 +9,42 @@ import type { PlusFlow } from './flow';
 import { loadPlusOffer, type PlusOfferState } from './offer';
 import { LaterFeedApi } from '../../../shared/laterfeedApi';
 
-const errors = {
+type PlusErrorCode = LaterFeedAuthError | NonNullable<LaterFeedPlusState['error']>;
+
+const errorMessages: Record<PlusErrorCode, string> = {
   unconfigured: 'Plus isn’t configured in this build.',
-  unavailable: 'We couldn’t check your access. Please try again.',
-  'invalid-response': 'The service returned a response we couldn’t verify. Please try again.',
-  'rate-limited': 'Too many requests. Please wait before trying again.',
+  offline: 'No internet connection.',
+  unavailable: 'LaterFeed is temporarily unavailable.',
+  'invalid-response': 'Couldn’t verify the response from LaterFeed.',
+  'rate-limited': 'Too many requests. Wait a moment.',
   'signed-out': 'Your session ended. Sign in again to continue.',
-  checkout: 'The purchase page could not be opened. Please try again.',
-  'checkout-unavailable': 'The payment service is unavailable. Your attempt is saved. Check again to continue the same attempt.',
-  'checkout-timeout': 'The payment service didn’t respond in time. Your attempt is saved. Check again before starting another payment.',
-  'checkout-rejected': 'The payment service rejected this request. Contact support if it continues.',
-  'settings-reset': 'You’re signed out. We couldn’t update your settings. Please try again.',
+  busy: 'Another account action is in progress. Please wait.',
+  cancelled: 'Sign-in cancelled.',
+  expired: 'Sign-in timed out.',
+  rejected: 'Request rejected by LaterFeed.',
+  storage: 'Browser storage error. Couldn’t save account state.',
+  failed: 'Unexpected error during the request.',
+  checkout: 'Couldn’t open the payment tab.',
+  'checkout-unavailable': 'Payment service is temporarily unavailable. Your attempt is saved.',
+  'checkout-timeout': 'Payment service didn’t respond in time. Your attempt is saved.',
+  'checkout-rejected': 'Payment request was rejected. Contact support if this persists.',
+  'settings-reset': 'You’re signed out, but Plus settings couldn’t be reset. Reload the page.',
 };
-const browserFailureMessage = 'The request could not finish. Check your device’s date and time, then try again.';
-function authErrorMessage(error: LaterFeedAuthError, action: LaterFeedAccountAction): string {
-  switch (error) {
-    case 'busy': return 'Another account operation is still running. Wait for it to finish, then try again.';
-    case 'cancelled': return 'Sign-in was cancelled. You can try again.';
-    case 'failed': return action === 'LATERFEED_SIGN_IN' ? browserFailureMessage : 'The request could not finish. Please try again.';
-    case 'unconfigured': return errors.unconfigured;
-    case 'unavailable': return action === 'LATERFEED_SIGN_OUT'
-      ? 'We couldn’t confirm sign-out. Your saved session is kept on this device so you can try again.' : errors.unavailable;
-    case 'rate-limited': return errors['rate-limited'];
-    case 'invalid-response': return errors['invalid-response'];
-    case 'expired': return 'Sign-in timed out. Please try again.';
-    case 'rejected': return 'The service rejected this request. Please try again.';
-    case 'storage': return 'The extension couldn’t update the saved account. Please try again.';
+
+const isTransientUnavailable = (error: PlusErrorCode | null): boolean => error === 'unavailable' || error === 'offline';
+
+function formatError(code: PlusErrorCode, action: LaterFeedAccountAction, hasSavedCheckout = false): string {
+  if (code === 'offline') {
+    if (action === 'LATERFEED_SIGN_OUT') return 'No internet connection. Session kept on this device.';
+    if (hasSavedCheckout) return 'No internet connection. Your payment attempt is saved.';
   }
+  if (code === 'unavailable' && action === 'LATERFEED_SIGN_OUT') {
+    return 'LaterFeed is unavailable. Session kept on this device.';
+  }
+  if (code === 'failed' && action === 'LATERFEED_SIGN_IN') {
+    return 'Sign-in didn’t complete. Check your device clock and browser cookies.';
+  }
+  return errorMessages[code] ?? 'Extension background service didn’t respond. Reload this page.';
 }
 
 /** Live worker-owned sign-in, access and checkout; no studio storage is consulted. */
@@ -151,7 +160,7 @@ export class PlusStore implements PlusFlow {
       }
     } catch {
       logger.error('LaterFeed account request failed');
-      if (!options.silent) this.error = 'The extension could not complete this request. Please try again.';
+      if (!options.silent) this.error = 'Extension background service didn’t respond. Reload this page.';
     } finally {
       if (action === 'LATERFEED_AUTH_STATE') this.initialized = true;
       // Another panel's worker operation must not latch this UI disabled if its final notification is lost.
@@ -169,8 +178,8 @@ export class PlusStore implements PlusFlow {
     if (!result.ok && !result.state) {
       this.serviceBusy = false;
       this.progress = null;
-      if (!(silent && result.error === 'unavailable' && this.hasAccess)) {
-        this.error = authErrorMessage(result.error, action);
+      if (!(silent && isTransientUnavailable(result.error) && this.hasAccess)) {
+        this.error = formatError(result.error, action);
       }
       return;
     }
@@ -190,13 +199,13 @@ export class PlusStore implements PlusFlow {
     this.plus = { ...EMPTY_PLUS_STATE, ...state.plus, checkout };
     // Preserve the ended notice when an access check downgrades a previously active account.
     if (this.account && previous !== 'free' && this.access === 'free') this.plus.ended = true;
-    const suppressUnavailable = silent && this.hasAccess
-      && ((!result.ok && result.error === 'unavailable') || state.plus?.error === 'unavailable');
-    if (suppressUnavailable) {
+    const error = !result.ok ? result.error : state.plus?.error ?? null;
+    if (silent && this.hasAccess && isTransientUnavailable(error)) {
       this.plus.error = null;
       this.error = '';
     } else {
-      this.error = !result.ok ? authErrorMessage(result.error, action) : state.plus?.error ? errors[state.plus.error] : '';
+      const hasSavedCheckout = this.checkoutStatus !== 'none' && action !== 'LATERFEED_SIGN_IN';
+      this.error = error ? formatError(error, action, hasSavedCheckout) : '';
     }
     clearTimeout(this.expires);
     if (this.trialEndsAt) {
@@ -218,7 +227,7 @@ export class PlusStore implements PlusFlow {
     url.hash = 'plus';
     void chrome.tabs.create({ url: url.href }).catch(() => {
       logger.error('Failed to open LaterFeed Plus in a tab');
-      this.error = 'The full view could not be opened. Please try again.';
+      this.error = 'Couldn’t open the full tab.';
     });
   }
 

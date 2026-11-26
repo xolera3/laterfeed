@@ -25,7 +25,7 @@ export interface LaterFeedAuthState {
   plus?: LaterFeedPlusState;
 }
 
-export type LaterFeedAuthError = 'unconfigured' | 'busy' | 'cancelled' | 'invalid-response' | 'expired' | 'rejected' | 'rate-limited' | 'unavailable' | 'storage' | 'failed';
+export type LaterFeedAuthError = 'unconfigured' | 'busy' | 'cancelled' | 'invalid-response' | 'expired' | 'rejected' | 'rate-limited' | 'offline' | 'unavailable' | 'storage' | 'failed';
 export type LaterFeedAuthResult = (
   | { ok: true; state: LaterFeedAuthState }
   | { ok: false; error: LaterFeedAuthError; state?: LaterFeedAuthState }

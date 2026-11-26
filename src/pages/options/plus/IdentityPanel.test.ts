@@ -29,7 +29,7 @@ describe('LaterFeed sign-in UI', () => {
     render(IdentityPanel, { request, subscribe: () => () => {} });
     expect(await screen.findByText(account.email)).toBeVisible();
     expect(screen.getByText('Saved LaterFeed account')).toBeVisible();
-    expect(screen.getByRole('alert')).toHaveTextContent('The sign-in service is unavailable');
+    expect(screen.getByRole('alert')).toHaveTextContent('The sign-in service is temporarily unavailable.');
     await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeVisible();
     expect(request).toHaveBeenLastCalledWith('LATERFEED_SIGN_OUT');
@@ -64,7 +64,7 @@ describe('LaterFeed sign-in UI', () => {
     const unsubscribe = vi.fn();
     const view = render(IdentityPanel, { request, subscribe: (callback: () => void) => { refresh = callback; return unsubscribe; } });
     await fireEvent.click(await screen.findByRole('button', { name: 'Continue with Google' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in was cancelled');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in cancelled.');
     expect(request).toHaveBeenCalledTimes(2);
     view.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();

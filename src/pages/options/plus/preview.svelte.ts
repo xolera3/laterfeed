@@ -52,14 +52,14 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
       case 'worker-busy': this.serviceBusy = true; this.progress = 'signing-in'; break;
       case 'cancelled':
         this.cancelled = true;
-        this.error = 'Sign-in was cancelled. You can try again.';
+        this.error = 'Sign-in cancelled.';
         break;
       case 'access-error':
-        this.error = 'We couldn’t check your access. Please try again.';
+        this.error = 'LaterFeed is temporarily unavailable.';
         break;
       case 'signout-error':
         this.accountEmail = 'alex@example.com';
-        this.error = 'We couldn’t confirm sign-out. Your saved session is kept on this device so you can try again.';
+        this.error = 'LaterFeed is unavailable. Session kept on this device.';
         break;
       case 'signed-in-free': this.accountEmail = 'alex@example.com'; break;
       case 'long-email': this.accountEmail = 'alex.with.a.very.long.account.address@example.com'; break;

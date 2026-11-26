@@ -9,6 +9,7 @@
   import { SUPPORT_EMAIL } from '../constants';
   import { logger } from '../../../shared/logger';
   import type { PlusFlow } from './flow';
+  import type { PlusOfferState } from './offer';
   import type { LaterFeedAccountProgress } from '../../../shared/laterfeedAuth';
   import { delayedIndicator } from './delayedIndicator.svelte';
   import './plus.css';
@@ -51,11 +52,14 @@
   const signingIn = $derived(flow.progress === 'signing-in');
   const showProgress = $derived(signingIn || actionIndicator.visible);
   const checkingPayment = $derived(pendingAction === 'check-payment');
-  const offerError = $derived(flow.offerState.status === 'unavailable'
-    ? flow.offerState.reason === 'unconfigured' ? 'The Plus offer isn’t available in this build.'
-      : flow.offerState.reason === 'rate-limited' ? 'Too many requests. Please wait before trying again.'
-        : 'We couldn’t load the current price and trial terms. Please try again.'
-    : '');
+  const offerErrors: Record<Extract<PlusOfferState, { status: 'unavailable' }>['reason'], string> = {
+    unconfigured: 'The Plus offer isn’t available in this build.',
+    offline: 'No internet connection. Couldn’t load pricing.',
+    'rate-limited': 'Too many requests. Wait a moment.',
+    'invalid-response': 'Couldn’t verify the response for Plus pricing.',
+    unavailable: 'LaterFeed is temporarily unavailable. Couldn’t load pricing.',
+  };
+  const offerError = $derived(flow.offerState.status === 'unavailable' ? offerErrors[flow.offerState.reason] : '');
   // Background reads keep the current view. Other windows still show actionable worker stages.
   const progressMessage = $derived.by(() => {
     if (!showProgress || checkingPayment || pendingAction === 'sign-out') return '';
@@ -67,7 +71,7 @@
       default: return 'Working on your Plus request…';
     }
   });
-  const feedbackError = $derived(flow.error || (flow.phase === 'unavailable' ? 'We couldn’t check your access. Please try again.' : '')
+  const feedbackError = $derived(flow.error || (flow.phase === 'unavailable' ? 'LaterFeed is temporarily unavailable.' : '')
     || (flow.access !== 'purchased' && !hasCheckout ? offerError : ''));
 
   onMount(() => {
@@ -254,7 +258,7 @@
                     <p class="plus-description">Your payment link has expired. Create a new link to continue.</p>
                   {:else if flow.checkoutStatus === 'failed'}
                     <h3>Payment page couldn’t be prepared</h3>
-                    <p class="plus-description">We couldn’t prepare your payment page. You can try again.</p>
+                    <p class="plus-description">The payment provider couldn’t create a link. Start a new attempt.</p>
                   {:else if flow.checkoutStatus === 'completed'}
                     <h3>Payment attempt closed</h3>
                     <p class="plus-description">This payment attempt has ended, but paid Plus access isn’t active. Check your access again or contact support if you paid. Refunded purchases don’t provide Plus.</p>

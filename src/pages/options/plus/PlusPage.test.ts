@@ -197,7 +197,7 @@ describe('Plus page scenarios', () => {
     await act(() => { flow.progress = 'signing-in'; flow.serviceBusy = true; });
     expect(screen.getByText('Complete sign-in in the Google window.')).toBeVisible();
     await act(async () => { finish({ ok: false, error: 'cancelled' }); await vi.advanceTimersByTimeAsync(0); });
-    expect(screen.getByText('Sign-in was cancelled. You can try again.')).toBeVisible();
+    expect(screen.getByText('Sign-in cancelled.')).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText('Complete sign-in in the Google window.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
@@ -220,7 +220,7 @@ describe('Plus page scenarios', () => {
   it('shows an initial transport failure without feedback actions', async () => {
     sendMessage.mockRejectedValueOnce(new Error('Worker unavailable'));
     render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not complete this request');
+    expect(await screen.findByRole('alert')).toHaveTextContent('background service didn’t respond');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Get help' })).not.toBeInTheDocument();
   });
@@ -266,11 +266,11 @@ describe('Plus page scenarios', () => {
     const signIn = vi.spyOn(preview, 'signIn');
     render(PlusPage, { flow: preview, surface: 'full', onBack: vi.fn() });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Your Plus access' })).getByRole('status')).toHaveTextContent('Sign-in was cancelled');
+    expect(within(screen.getByRole('region', { name: 'Your Plus access' })).getByRole('status')).toHaveTextContent('Sign-in cancelled.');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     expect(signIn).toHaveBeenCalledOnce();
-    expect(screen.queryByText('Sign-in was cancelled. You can try again.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sign-in cancelled.')).not.toBeInTheDocument();
   });
 
   it.each(['pending', 'unknown'] as const)('keeps %s payment on the same attempt without a new-purchase action', async checkout => {
@@ -330,7 +330,7 @@ describe('Plus page scenarios', () => {
     expect(check).toHaveFocus();
     if (outcome === 'expired') expect(screen.getByRole('heading', { name: 'Your payment link expired' })).toBeVisible();
     else expect(screen.getByRole('heading', { name: 'Finish on the payment page' })).toBe(title);
-    if (outcome === 'unavailable') expect(screen.getByRole('alert')).toHaveTextContent('payment service is unavailable');
+    if (outcome === 'unavailable') expect(screen.getByRole('alert')).toHaveTextContent('Payment service is temporarily unavailable.');
   });
 
   it('removes the signed-in account and checkout controls after signing out of an unfinished purchase', async () => {

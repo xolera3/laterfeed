@@ -85,7 +85,7 @@ describe('Plus offer in the real component', () => {
     const overlapping = flow.loadOffer();
     expect(request).toHaveBeenCalledOnce();
     await act(async () => { resolve(new Response(null, { status: 503 })); await overlapping; });
-    expect(screen.getByRole('alert')).toHaveTextContent('couldn’t load the current price');
+    expect(screen.getByRole('alert')).toHaveTextContent('LaterFeed is temporarily unavailable. Couldn’t load pricing.');
     expect(screen.queryByText(/\$12\.34/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Retry loading offer' }));
     expect(await screen.findByText('$12.34')).toBeVisible();
@@ -102,6 +102,13 @@ describe('Plus offer in the real component', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('isn’t available in this build');
     expect(screen.queryByRole('button', { name: 'Retry loading offer' })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('reports an offline connection directly when loading the offer fails without internet', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    request.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
+    expect(await screen.findByRole('alert')).toHaveTextContent('No internet connection. Couldn’t load pricing.');
   });
 
   it('keeps studio offer failure isolated from the service and retries with explicit example terms', async () => {

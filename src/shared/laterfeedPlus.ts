@@ -30,7 +30,7 @@ export interface LaterFeedPlusState {
   access: 'free' | 'trial' | 'purchased' | 'development';
   trialEndsAt: string | null;
   ended: boolean;
-  error: 'unconfigured' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | 'checkout-unavailable' | 'checkout-timeout' | 'checkout-rejected' | 'settings-reset' | null;
+  error: 'unconfigured' | 'offline' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | 'checkout-unavailable' | 'checkout-timeout' | 'checkout-rejected' | 'settings-reset' | null;
   checkout: 'none' | 'saved' | 'pending' | 'unknown' | 'ready' | 'failed' | 'expired' | 'completed';
 }
 

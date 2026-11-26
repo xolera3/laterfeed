@@ -173,7 +173,7 @@ describe('Plus in the extension settings', () => {
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE']);
   });
 
-  it('keeps active Plus clean when background revalidation fails offline on entering Plus', async () => {
+  it.each(['unavailable', 'offline'] as const)('keeps active Plus clean when background revalidation fails (%s) on entering Plus', async error => {
     sendMessage.mockImplementation(async (message: { type: string }) => {
       if (message.type === 'LATERFEED_AUTH_STATE') {
         return { ok: true, state: {
@@ -183,7 +183,7 @@ describe('Plus in the extension settings', () => {
       }
       return { ok: true, state: {
         configured: true, account: { email: 'alex@example.com' }, busy: false,
-        plus: { access: 'purchased', checkout: 'none', error: 'unavailable' },
+        plus: { access: 'purchased', checkout: 'none', error },
       } };
     });
     history.replaceState(null, '', '#plus');
@@ -225,8 +225,26 @@ describe('Plus in the extension settings', () => {
     });
     const plus = new PlusStore();
     await plus.signIn();
-    expect(plus.error).toContain('date and time');
+    expect(plus.error).toContain('device clock');
     expect(plus.error).not.toContain('cancelled');
+  });
+
+  it('tailors offline errors for sign-in, sign-out and saved checkout', async () => {
+    const flow = new PlusStore();
+    sendMessage.mockResolvedValueOnce({ ok: false, error: 'offline' });
+    await flow.signIn();
+    expect(flow.error).toBe('No internet connection.');
+
+    sendMessage.mockResolvedValueOnce({ ok: false, error: 'offline' });
+    await flow.signOut();
+    expect(flow.error).toBe('No internet connection. Session kept on this device.');
+
+    sendMessage.mockResolvedValueOnce({ ok: true, state: {
+      configured: true, account: { email: 'alex@example.com' }, busy: false,
+      plus: { access: 'free', checkout: 'saved', error: 'offline' },
+    } });
+    await flow.checkout('full');
+    expect(flow.error).toBe('No internet connection. Your payment attempt is saved.');
   });
 
   it('does not leave controls disabled after observing an operation owned by another panel', async () => {
@@ -248,7 +266,7 @@ describe('Plus in the extension settings', () => {
       ...(withSavedState ? { state: { ...state, plus: { ...state.plus, error: 'unavailable' } } } : {}),
     });
     await flow.signOut();
-    expect(flow.error).toContain('confirm sign-out');
+    expect(flow.error).toBe('LaterFeed is unavailable. Session kept on this device.');
     expect(flow.account?.email).toBe('alex@example.com');
     expect(flow.access).toBe('trial');
     expect(flow.checkoutStatus).toBe('ready');
@@ -259,8 +277,8 @@ describe('Plus in the extension settings', () => {
     sendMessage.mockResolvedValueOnce({ ok: false, error: 'busy' });
     const flow = new PlusStore();
     await flow.signOut();
-    expect(flow.error).toContain('Another account operation');
-    expect(flow.error).not.toContain('date and time');
+    expect(flow.error).toContain('Another account action');
+    expect(flow.error).not.toContain('clock');
   });
 
   it('delivers the original purchase outcome to the full page without replacing it with a new access read', async () => {
@@ -492,7 +510,7 @@ describe('Plus in the extension settings', () => {
     render(App, { settingsStore: settings, surface: 'popup' });
     await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Open in a full tab' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The full view could not be opened');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t open the full tab.');
     await fireEvent.click(screen.getByRole('button', { name: 'Open in a full tab' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(createTab).toHaveBeenCalledTimes(2);

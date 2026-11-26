@@ -14,13 +14,13 @@ describe('Plus offer presentation', () => {
   });
 
   it.each<ApiError>([
-    { kind: 'network' }, { kind: 'timeout' }, { kind: 'server', status: 503 },
+    { kind: 'offline' }, { kind: 'network' }, { kind: 'timeout' }, { kind: 'server', status: 503 },
     { kind: 'rejected', status: 404 }, { kind: 'unauthorized', status: 401 },
     { kind: 'rate-limited', status: 429 }, { kind: 'invalid-response' },
   ])('maps $kind without retrying', async (error) => {
     const getOffer = vi.fn<LaterFeedApi['getOffer']>().mockResolvedValue({ ok: false, error });
     expect(await loadPlusOffer({ getOffer })).toEqual({ status: 'unavailable',
-      reason: error.kind === 'rate-limited' || error.kind === 'invalid-response' ? error.kind : 'unavailable' });
+      reason: error.kind === 'offline' || error.kind === 'rate-limited' || error.kind === 'invalid-response' ? error.kind : 'unavailable' });
     expect(getOffer).toHaveBeenCalledOnce();
   });
 });

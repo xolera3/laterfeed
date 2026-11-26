@@ -28,11 +28,13 @@ const PlusOfferSchema = v.object({
 export type PlusOffer = v.InferOutput<typeof PlusOfferSchema>;
 export const LATERFEED_REQUEST_TIMEOUT_MS = 20_000;
 export type ApiError =
-  | { kind: 'network' | 'timeout' | 'invalid-response' }
+  | { kind: 'offline' | 'network' | 'timeout' | 'invalid-response' }
   | { kind: 'unauthorized' | 'rejected' | 'server'; status: number }
   | { kind: 'rate-limited'; status: number; retryAt?: number };
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError };
 interface RequestOptions { token?: string; timeoutMs?: number }
+
+const isBrowserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 function retryAfter(response: Response): number | undefined {
   const value = response.headers.get('Retry-After');
@@ -65,7 +67,7 @@ export class LaterFeedApi {
       if (status >= 400) return { ok: false, error: { kind: 'rejected', status } };
       return { ok: false, error: { kind: 'invalid-response' } };
     } catch {
-      return { ok: false, error: { kind: deadline.aborted ? 'timeout' : 'network' } };
+      return { ok: false, error: { kind: deadline.aborted ? 'timeout' : isBrowserOffline() ? 'offline' : 'network' } };
     }
   }
 
@@ -76,7 +78,7 @@ export class LaterFeedApi {
     let raw: unknown;
     try { raw = await result.value.json(); }
     catch (error) {
-      return { ok: false, error: { kind: deadline.aborted ? 'timeout' : error instanceof SyntaxError ? 'invalid-response' : 'network' } };
+      return { ok: false, error: { kind: deadline.aborted ? 'timeout' : error instanceof SyntaxError ? 'invalid-response' : isBrowserOffline() ? 'offline' : 'network' } };
     }
     const parsed = v.safeParse(schema, raw);
     return parsed.success ? { ok: true, value: parsed.output } : { ok: false, error: { kind: 'invalid-response' } };

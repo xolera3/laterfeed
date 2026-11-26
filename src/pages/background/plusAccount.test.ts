@@ -528,7 +528,7 @@ describe('LaterFeed account workflow', () => {
 
   it.each<[ApiError, string]>([
     [{ kind: 'rejected', status: 400 }, 'checkout-rejected'], [{ kind: 'rate-limited', status: 429 }, 'rate-limited'],
-    [{ kind: 'server', status: 503 }, 'checkout-unavailable'], [{ kind: 'network' }, 'checkout-unavailable'],
+    [{ kind: 'offline' }, 'offline'], [{ kind: 'server', status: 503 }, 'checkout-unavailable'], [{ kind: 'network' }, 'checkout-unavailable'],
     [{ kind: 'timeout' }, 'checkout-timeout'], [{ kind: 'invalid-response' }, 'invalid-response'],
   ])('keeps the checkout key on %j without retrying creation', async (error, code) => {
     saved = savedPlus();
@@ -583,7 +583,7 @@ describe('LaterFeed account workflow', () => {
     expect(api.getAccess).not.toHaveBeenCalled();
   });
 
-  it.each<ApiError>([{ kind: 'rate-limited', status: 429 }, { kind: 'invalid-response' }, { kind: 'rejected', status: 400 }])('does not retry trial on $kind', async (error) => {
+  it.each<ApiError>([{ kind: 'offline' }, { kind: 'rate-limited', status: 429 }, { kind: 'invalid-response' }, { kind: 'rejected', status: 400 }])('does not retry trial on $kind', async (error) => {
     api.activateTrial.mockResolvedValueOnce({ ok: false, error });
     await account().handle('LATERFEED_SIGN_IN');
     expect(api.activateTrial).toHaveBeenCalledOnce();
