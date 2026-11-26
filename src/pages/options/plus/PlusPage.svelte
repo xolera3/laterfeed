@@ -291,7 +291,7 @@
 
           {#if needsSignInAgain}
             <p class="plus-description">{flow.hasAccess
-              ? 'Your session has ended. Your Plus access is still active. Sign in again to refresh your access.'
+              ? 'Your session has expired. Sign in again to continue using your active Plus access.'
               : 'Your session has ended. Sign in again to continue your saved purchase.'}</p>
             {@render signInButton()}
           {/if}

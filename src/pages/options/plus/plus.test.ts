@@ -167,7 +167,7 @@ describe('Plus in the extension settings', () => {
     expect(screen.getByRole('button', { name: 'Edit playlist' })).toHaveAttribute('title', 'Edit playlist');
     await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
-    expect(screen.getByText('Your session has ended. Your Plus access is still active. Sign in again to refresh your access.')).toBeVisible();
+    expect(screen.getByText('Your session has expired. Sign in again to continue using your active Plus access.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign in again with Google' })).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE']);
