@@ -278,6 +278,7 @@ interface StorageSchema {
   supportLogs?: SupportRecord[]; // independent bounded local history; see diagnostics.md
   syncMeta: SyncMeta;
   remoteConfig?: RemoteConfigState;
+  lastDismissedAnnouncementId?: string;
 }
 
 interface RemoteConfig {
@@ -297,6 +298,8 @@ interface RemoteConfigState {
 Profile settings have no TTL; new profiles receive standard defaults, and `sessionInfo` stores the routing and profile identity fields. The global `storageSchemaVersion` is independent of the per-document `accountSettings.version`. See [storage migrations](storage-migrations.md) for readiness, recovery and migration behavior, and [ADR 0006](decisions.md#0006-profile-settings-by-full-youtube-datasync-identity) for the profile identity decision.
 
 The options UI binds YouTube settings to the active YouTube tab; it does not expose a selector for stored YouTube profiles. Before tab identity resolves, it can preview the last stored profile but cannot edit or sync it. An unreadable active YouTube tab never selects another profile as an editable fallback. The separate LaterFeed account panel displays the email returned by its API and uses the server-issued subject as its account identity; see [the client integration contract](extension-identity.md). Settings writes include the selected YouTube profile ID, and sync progress/controls apply only to the current cache owner. Existing per-document feed settings take effect on reload; switching document identity resets replay state and horizontal-row resources.
+
+On popup mount, the options page makes one anonymous `GET /v1/extension/announcement` to its configured LaterFeed API origin with a three-second deadline. A valid active announcement appears below system warnings on the settings screen when its ID differs from `lastDismissedAnnouncementId`. YouTube session state does not gate the announcement. The close button hides the banner immediately and sends `DISMISS_ANNOUNCEMENT` to the background, which validates the sender and replaces the saved ID. Closing the popup does not save a dismissal. A failed request omits the banner. If dismissal storage is unavailable, a valid announcement can appear again on the next popup opening.
 
 ### 3.2 Volatile Session Storage (`chrome.storage.session`)
 
@@ -335,6 +338,7 @@ interface BridgePayload {
 type ExtensionMessage = { storageSchemaVersion: number } & (
   | { type: 'GET_STORAGE_STATUS' }
   | { type: 'RETRY_STORAGE_INITIALIZATION' }
+  | { type: 'DISMISS_ANNOUNCEMENT'; id: string }
   | { type: 'MANUAL_SYNC'; dataSyncId?: string; runId?: string }
   | { type: 'FULL_SYNC'; dataSyncId?: string; runId?: string }
   | { type: 'CANCEL_SYNC'; dataSyncId: string; runId: string }

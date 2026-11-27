@@ -10,17 +10,21 @@
   import AppFooter from './components/AppFooter.svelte';
   import Toast from './components/Toast.svelte';
   import StatusBanner from './components/StatusBanner.svelte';
+  import type { Announcement } from '../../shared/announcement';
+  import { logger } from '../../shared/logger';
   import type { StorageErrorCode } from '../../shared/storageAccess';
   import PlusPage from './plus/PlusPage.svelte';
   import PlusIcon from './icons/PlusIcon.svelte';
   import { setPlusContext, type PlusFlow } from './plus/flow';
   import { PlusStore } from './plus/plus.svelte';
   import type { DiagnosticsControls } from './diagnosticsControls';
+  import type { AnnouncementControls } from './announcementControls';
 
-  const { settingsStore, plusFlow, diagnostics, surface = 'full' }: {
+  const { settingsStore, plusFlow, diagnostics, announcements, surface = 'full' }: {
     settingsStore?: SettingsStore;
     plusFlow?: PlusFlow;
     diagnostics?: DiagnosticsControls;
+    announcements?: AnnouncementControls;
     surface?: 'popup' | 'full';
   } = $props();
   // Context services are fixed for the lifetime of this app instance.
@@ -28,6 +32,17 @@
   setSettingsContext(store);
   const plus = untrack(() => plusFlow ?? new PlusStore());
   setPlusContext(plus);
+  const announcementControls = untrack(() => surface === 'popup' ? announcements : undefined);
+  let announcement = $state.raw<Announcement | null>(null);
+  let mainContent = $state<HTMLElement>();
+
+  function dismissAnnouncement() {
+    if (!announcement || !announcementControls) return;
+    const { id } = announcement;
+    announcement = null;
+    mainContent?.focus({ preventScroll: true });
+    void announcementControls.dismiss(id).catch(error => logger.warn('Could not send announcement dismissal:', error));
+  }
 
   function viewFromHash(): 'settings' | 'about' | 'plus' {
     const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
@@ -132,6 +147,12 @@
     void store.loadAll();
     void plus.initialize();
     const stopAccessListener = plus.setupAccessListener();
+    let destroyed = false;
+    if (announcementControls) {
+      void announcementControls.load().then(value => {
+        if (!destroyed) announcement = value;
+      }).catch(error => logger.warn('Could not display the extension announcement:', error));
+    }
 
     function syncViewFromHash() {
       const targetView = viewFromHash();
@@ -151,6 +172,7 @@
     window.addEventListener('hashchange', syncViewFromHash);
 
     return () => {
+      destroyed = true;
       stopAccessListener();
       store.destroy();
       window.removeEventListener('hashchange', syncViewFromHash);
@@ -161,7 +183,7 @@
 <div class="settings-container">
   {#if currentView !== 'plus'}<AppHeader />{/if}
 
-  <main class="settings-card">
+  <main class="settings-card" tabindex="-1" bind:this={mainContent}>
     {#if currentView === 'about'}
       <AboutPage onBack={() => navigateTo('settings')} {diagnostics} />
     {:else if currentView === 'plus'}
@@ -202,6 +224,16 @@
           variant="error"
           title="YouTube Account Required"
           description="Sign in to YouTube to sync your Watch Later playlist."
+        />
+      {/if}
+
+      {#if announcement}
+        <StatusBanner
+          id="extension-announcement"
+          variant="warning"
+          title={announcement.title}
+          description={announcement.body}
+          onDismiss={dismissAnnouncement}
         />
       {/if}
 
@@ -273,6 +305,10 @@
 </div>
 
 <style>
+.settings-card > :global(.status-banner + #extension-announcement) {
+  margin-top: 8px;
+}
+
 .account-settings {
   display: flex;
   flex-direction: column;

@@ -4,6 +4,7 @@ import * as v from 'valibot';
 import { LaterFeedAccountMessageSchema } from './laterfeedMessages';
 import { AppendSupportLogSchema, SupportControlSchema } from './supportDiagnostics';
 import { LogEntrySchema } from './logContracts';
+import { AnnouncementIdSchema } from './announcement';
 export { LogEntrySchema } from './logContracts';
 export type { LogEntry } from './logContracts';
 
@@ -27,6 +28,7 @@ export const ExtensionMessageSchema = v.variant('type', [
   SupportControlSchema,
   v.object({ type: v.literal('GET_STORAGE_STATUS') }),
   v.object({ type: v.literal('RETRY_STORAGE_INITIALIZATION') }),
+  v.object({ type: v.literal('DISMISS_ANNOUNCEMENT'), id: AnnouncementIdSchema }),
   v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema), runId: v.optional(v.pipe(v.string(), v.uuid())) }),
   v.object({ type: v.literal('FULL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema), runId: v.optional(v.pipe(v.string(), v.uuid())) }),
   v.object({ type: v.literal('CANCEL_SYNC'), dataSyncId: DataSyncIdSchema, runId: v.pipe(v.string(), v.uuid()) }),

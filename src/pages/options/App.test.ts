@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { SettingsStore } from './stores/settings.svelte';
 import { PlusStore } from './plus/plus.svelte';
+import { createAnnouncementControls } from './announcementControls';
 vi.mock('./diagnosticsControls', () => ({ diagnosticsControls: {
   read: async () => null, subscribe: () => () => {}, control: async () => null, generate: async () => '{}',
 } }));
@@ -15,7 +16,73 @@ beforeEach(() => {
   vi.spyOn(PlusStore.prototype, 'setupAccessListener').mockReturnValue(() => {});
 });
 
-afterEach(() => { cleanup(); history.replaceState(null, '', window.location.pathname); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); history.replaceState(null, '', window.location.pathname); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('popup announcements', () => {
+  beforeEach(() => {
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      this.loaded = true;
+      this.needsYouTubeVisit = true;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
+  });
+
+  it('appears below onboarding and remembers only an explicit dismissal', async () => {
+    let lastDismissedAnnouncementId: string | undefined;
+    const sendMessage = vi.fn(async (message: { type: string; id?: string }) => {
+      if (message.type === 'GET_STORAGE_STATUS') return { status: 'ready', version: 1 };
+      lastDismissedAnnouncementId = message.id;
+      return { ok: true };
+    });
+    const get = vi.fn(async () => ({ storageSchemaVersion: 1, lastDismissedAnnouncementId }));
+    vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { local: { get } } });
+    let announcement = { id: 'incident', title: 'Watch Later sync may fail', body: 'We are investigating.' };
+    const firstResponse = Promise.withResolvers<Response>();
+    const request = vi.fn(async () => Response.json({ announcement })).mockReturnValueOnce(firstResponse.promise);
+    vi.stubGlobal('fetch', request);
+    const openPopup = () => render(App, { surface: 'popup', announcements: createAnnouncementControls('https://api.example.test') });
+
+    const first = openPopup();
+    await tick();
+    const onboarding = screen.getByText('YouTube Tab Required');
+    expect(onboarding).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Synchronization' })).toBeVisible();
+    expect(screen.queryByText(announcement.title)).not.toBeInTheDocument();
+    firstResponse.resolve(Response.json({ announcement }));
+    const title = await screen.findByText(announcement.title);
+    expect(onboarding.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    first.unmount();
+    expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'DISMISS_ANNOUNCEMENT' }));
+
+    const second = openPopup();
+    const dismiss = await screen.findByRole('button', { name: 'Dismiss notification' });
+    dismiss.focus();
+    await fireEvent.click(dismiss);
+    expect(screen.queryByText(announcement.title)).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'DISMISS_ANNOUNCEMENT', id: 'incident', storageSchemaVersion: 1 });
+    second.unmount();
+
+    announcement = { ...announcement, title: 'We identified the sync issue' };
+    const third = openPopup();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    await tick();
+    expect(screen.queryByRole('button', { name: 'Dismiss notification' })).not.toBeInTheDocument();
+    third.unmount();
+
+    announcement = { ...announcement, id: 'new-incident' };
+    openPopup();
+    expect(await screen.findByText(announcement.title)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not request an announcement in the full options page', async () => {
+    const load = vi.fn(async () => null);
+    render(App, { surface: 'full', announcements: { load, dismiss: async () => {} } });
+    await tick();
+    expect(load).not.toHaveBeenCalled();
+  });
+});
 
 describe('settings before account discovery', () => {
   it('shows a persistent storage error and a retry action while controls stay disabled', async () => {

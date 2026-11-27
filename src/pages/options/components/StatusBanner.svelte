@@ -9,6 +9,7 @@
     description: string;
     actionText?: string;
     actionHref?: string;
+    onDismiss?: () => void;
   }
 
   const {
@@ -19,6 +20,7 @@
     description,
     actionText,
     actionHref,
+    onDismiss,
   }: Props = $props();
 </script>
 
@@ -37,6 +39,11 @@
     >
       {actionText}
     </a>
+  {/if}
+  {#if onDismiss}
+    <button type="button" class="banner-dismiss-btn" aria-label="Dismiss notification" onclick={onDismiss}>
+      <span aria-hidden="true">×</span>
+    </button>
   {/if}
 </div>
 
@@ -79,6 +86,10 @@
     gap: 2px;
     flex: 1;
     min-width: 0;
+}
+
+.status-banner:has(.banner-dismiss-btn) .banner-content {
+    overflow-wrap: anywhere;
 }
 
 .banner-title {
@@ -136,5 +147,33 @@
     background-color: rgba(var(--error-color-rgb), 0.24);
     border-color: rgba(var(--error-color-rgb), 0.5);
     color: var(--text-main);
+}
+
+.banner-dismiss-btn {
+    display: grid;
+    place-items: center;
+    align-self: flex-start;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.banner-dismiss-btn:hover {
+    background: rgba(var(--warning-color-rgb), 0.14);
+    color: var(--text-main);
+}
+
+.banner-dismiss-btn:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
 }
 </style>

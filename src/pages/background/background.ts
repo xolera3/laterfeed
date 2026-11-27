@@ -17,6 +17,7 @@ import {
   loadSyncMeta,
   removeCachedVideo,
   resetFullSyncFailureCount,
+  saveLastDismissedAnnouncementId,
   saveLastOpportunisticAttemptTime,
 } from '../../shared/storage';
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
@@ -214,6 +215,16 @@ function dispatchDomainMessage(
   sender: chrome.runtime.MessageSender,
   sendResponse: (value?: unknown) => void,
 ): void {
+
+  if (validMessage.type === 'DISMISS_ANNOUNCEMENT') {
+    if (!isOptionsSender(sender)) { sendResponse({ ok: false, error: 'forbidden' }); return; }
+    void saveLastDismissedAnnouncementId(validMessage.id).then(() => sendResponse({ ok: true }))
+      .catch((error: unknown) => {
+        bgLogger.error('Announcements', 'Failed to save announcement dismissal', error);
+        sendResponse({ ok: false });
+      });
+    return;
+  }
 
   if (validMessage.type === 'CONTROL_SUPPORT_RECORDING') {
     if (!isOptionsSender(sender)) { sendResponse({ ok: false, error: 'forbidden' }); return; }

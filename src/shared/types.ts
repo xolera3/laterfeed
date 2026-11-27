@@ -110,6 +110,7 @@ export interface StorageSchema {
   supportLogs?: SupportRecord[];
   syncMeta: SyncMeta;
   remoteConfig?: RemoteConfigState;
+  lastDismissedAnnouncementId?: string;
 }
 
 export interface SessionStorageSchema {

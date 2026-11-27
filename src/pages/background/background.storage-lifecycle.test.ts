@@ -65,10 +65,11 @@ describe('background storage and alarm lifecycle integration', () => {
         onAlarm: { addListener: vi.fn() },
       },
       runtime: {
+        id: 'test',
         onMessage: { addListener: (listener: typeof messageListener) => { messageListener = listener; } },
         onInstalled: { addListener: vi.fn() },
         onStartup: { addListener: (listener: () => void) => startupListeners.push(listener) },
-        getURL: vi.fn(() => 'chrome-extension://test/'),
+        getURL: vi.fn((path: string) => `chrome-extension://test/${path}`),
       },
       commands: { onCommand: { addListener: vi.fn() } },
       identity: {},
@@ -115,6 +116,23 @@ describe('background storage and alarm lifecycle integration', () => {
     alarms = new Map();
     startupListeners = [];
     vi.stubGlobal('chrome', chromeStub());
+  });
+
+  it('replaces the saved announcement ID only for the options page', async () => {
+    await activateWorker();
+    stored.lastDismissedAnnouncementId = 'old-incident';
+    const event = { type: 'DISMISS_ANNOUNCEMENT', id: 'new-incident', storageSchemaVersion: 1 };
+    const reject = await new Promise<unknown>(resolve => {
+      messageListener(event, { id: 'test', url: 'https://www.youtube.com/' }, resolve);
+    });
+    expect(reject).toEqual({ ok: false, error: 'forbidden' });
+    expect(stored.lastDismissedAnnouncementId).toBe('old-incident');
+
+    const reply = await new Promise<unknown>(resolve => {
+      messageListener(event, { id: 'test', url: 'chrome-extension://test/src/pages/options/index.html' }, resolve);
+    });
+    expect(reply).toEqual({ ok: true });
+    expect(stored.lastDismissedAnnouncementId).toBe('new-incident');
   });
 
   afterEach(() => {

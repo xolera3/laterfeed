@@ -65,6 +65,8 @@ Profile-setting additions are normalized through `AppSettingsSchema` before use 
 
 `scrollTopRowWithWheel` is a compatible addition to version 1 settings. Missing values default to `true` when settings are read. Existing profile data is preserved, and regular settings writes persist the preference with the rest of the profile.
 
+`lastDismissedAnnouncementId` is an optional local string at global version 1. A missing or invalid ID means there is no saved dismissal. The background replaces only this key on an explicit close-button action. Storage initialization, account changes and extension updates preserve it. Existing installations need no conversion or default write.
+
 Before editing persisted data, inventory every reader/writer and classify the change as initialization, a compatible extension, or a breaking migration.
 
 1. **Initialization:** define defaults for missing current-schema keys only. Confirm existing values are validated without being overwritten or deleted. Do not create a migration step for initial schema creation.

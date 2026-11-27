@@ -51,6 +51,7 @@ Base: `http://127.0.0.1:4173/src/pages/options/preview/`.
 | `checkout` | `none` (default), `saved`, `pending`, `unknown`, `ready`, `failed`, `expired`, `completed`. |
 | `ui` | `ready` (default), `checking`, `signing-in`, `worker-busy`, `cancelled`, `access-error`, `signout-error`, `signed-in-free`, `long-email`. |
 | `identityScenario` | Studio account page only; see Identity preview below. Direct `identity.html` uses its own `scenario` values. |
+| `announcement` | Direct popup settings preview only. `incident` shows a dismissible announcement and `onboarding` also shows the YouTube tab warning. Reload restores the fixture. |
 
 Examples:
 

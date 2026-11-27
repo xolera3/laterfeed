@@ -28,6 +28,26 @@ describe('LaterFeed HTTP and DTO boundary', () => {
     });
   });
 
+  it('loads the anonymous announcement with a short deadline and accepts an empty slot', async () => {
+    const deadline = vi.spyOn(AbortSignal, 'timeout');
+    const announcement = { id: 'sync-incident', title: 'Watch Later sync may fail', body: 'We are investigating.' };
+    request.mockResolvedValueOnce(Response.json({ announcement: { ...announcement, extra: true } }));
+    expect(await api.getAnnouncement()).toEqual({ ok: true, value: { announcement } });
+    expect(request).toHaveBeenCalledExactlyOnceWith(`${origin}/v1/extension/announcement`, {
+      method: 'GET', headers: {}, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal),
+    });
+    expect(deadline).toHaveBeenCalledWith(3_000);
+    request.mockResolvedValueOnce(Response.json({ announcement: null }));
+    expect(await api.getAnnouncement()).toEqual({ ok: true, value: { announcement: null } });
+  });
+
+  it.each([{}, { announcement: { id: ' ', title: 'Title', body: 'Body' } },
+    { announcement: { id: 'sync-incident', title: 'Title', body: 'a'.repeat(241) } },
+  ])('rejects invalid announcement payloads', async payload => {
+    request.mockResolvedValueOnce(Response.json(payload));
+    expect(await api.getAnnouncement()).toEqual({ ok: false, error: { kind: 'invalid-response' } });
+  });
+
   it('calls global fetch without binding it to the client', async () => {
     vi.stubGlobal('fetch', request);
     request.mockResolvedValueOnce(Response.json(offer));

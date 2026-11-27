@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { LaterFeedSessionSchema } from './laterfeedAuth';
 import { AccessSnapshotSchema } from './laterfeedPlus';
+import { AnnouncementResponseSchema } from './announcement';
 
 const AuthAttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
 const SessionRenewalSchema = v.pick(LaterFeedSessionSchema, ['expiresAt', 'renewAfter']);
@@ -100,6 +101,9 @@ export class LaterFeedApi {
     return result.value.status === 204 ? { ok: true, value: undefined } : { ok: false, error: { kind: 'invalid-response' } };
   }
   getOffer() { return this.json('checkouts/offer', PlusOfferSchema, { method: 'GET' }); }
+  getAnnouncement() {
+    return this.json('extension/announcement', AnnouncementResponseSchema, { method: 'GET' }, { timeoutMs: 3_000 });
+  }
   getAccess(token: string) { return this.json('access', AccessSnapshotSchema, {}, { token }); }
   activateTrial(token: string) { return this.json('trial', AccessSnapshotSchema, { method: 'POST', body: '{}' }, { token }); }
   createCheckout(token: string, idempotencyKey: string, options: { timeoutMs: number; returnOrigin: string }) {
