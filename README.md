@@ -111,10 +111,6 @@ Technical notes and design decisions live in [`docs/`](./docs):
 
 ## License
 
-Copyright (c) 2026 Xolera.
-
-Licensed under the [GNU General Public License v3.0 only (`GPL-3.0-only`)](./LICENSE).
-
----
+Copyright (c) 2026 Xolera. Licensed under the [GNU General Public License v3.0 only (`GPL-3.0-only`)](./LICENSE).
 
 <sub>LaterFeed is an independent project and is not affiliated with, endorsed by, or sponsored by YouTube or Google LLC.</sub>
