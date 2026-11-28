@@ -14,7 +14,7 @@ Run `yarn dev:chrome` or `yarn dev:firefox`, then reload the installed extension
 
 Set the flag to `false` and rebuild/reload to test real account/access/payment behavior using the configuration below. Turning the flag off removes local access; it does not restore previous preferences or immediately reset saved paid settings. Paid settings writes then require a verified receipt again, and the normal account downgrade lifecycle applies. Production builds reject an enabled flag; `.env.development.local` itself is not loaded by production builds.
 
-Set `LATERFEED_API_ORIGIN` to an HTTPS origin without a path, credentials, query or trailing slash before starting a development build:
+Every build with live Plus requires `LATERFEED_API_ORIGIN` and `LATERFEED_RECEIPT_PUBLIC_JWK`. Use an HTTPS origin without a path, credentials, query or trailing slash and a file containing the API deployment's public P-256 JWK.
 
 For repeatable local development, put these values in the gitignored `.env.development.local` at the project root:
 
@@ -36,7 +36,7 @@ yarn dev:chrome
 # Or: yarn dev:firefox
 ```
 
-The build embeds the origin and adds its host permission plus the browser `identity` permission. Without the variable, sign-in is unavailable and those permissions are omitted. This configuration is for development/testing, not production deployment. The public JWK is exported by the test service; for the sibling local server it is `.local/access-signing/public.jwk.json`. Use only its public file. Without this key, identity can work but Plus activation reports unavailable configuration. Rebuild/reload the dev extension after changing either build setting.
+The build embeds the origin and public JWK and adds its host permission plus the browser `identity` permission. The sibling local server exports its public JWK to `.local/access-signing/public.jwk.json`. Rebuild and reload the extension after changing either build setting.
 
 For each browser installation, obtain the callback with `chrome.identity.getRedirectURL()` from extension background DevTools and register that exact URI with the API deployment. Do not construct it manually. A changed extension ID can change the callback.
 

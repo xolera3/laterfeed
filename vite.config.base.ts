@@ -5,28 +5,35 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import manifest from './manifest.json' with { type: 'json' };
 import devManifest from './manifest.dev.json' with { type: 'json' };
 import pkg from './package.json' with { type: 'json' };
+import { createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as v from 'valibot';
-import { ReceiptKeySchema } from './src/shared/plusAccess';
+import { ReceiptKeySchema } from './src/shared/plusAccess.ts';
 
 
 const isDev = process.env.__DEV__ === 'true';
 const identityEnv = loadEnv(isDev ? 'development' : 'production', import.meta.dirname, 'LATERFEED_');
 const devPlus = identityEnv.LATERFEED_DEV_PLUS === 'true';
-if (devPlus && !isDev) throw new Error('LATERFEED_DEV_PLUS is only available in development builds');
-
-// Explicit opt-in for the development/testing identity server; no production default.
 const identityOrigin = devPlus ? null : identityEnv.LATERFEED_API_ORIGIN || null;
-const receiptKeyPath = devPlus ? undefined : identityEnv.LATERFEED_RECEIPT_PUBLIC_JWK;
-// Explicit public-only dev trust. Never load a signing private key into a client build.
-const receiptKey = receiptKeyPath ? v.parse(ReceiptKeySchema, JSON.parse(readFileSync(receiptKeyPath, 'utf8'))) : null;
-if (identityOrigin) {
-  const url = new URL(identityOrigin);
-  if (url.protocol !== 'https:' || url.origin !== identityOrigin) {
+
+function validateApiOrigin(origin: string | null): void {
+  if (!origin) throw new Error('LATERFEED_API_ORIGIN is required for builds with live Plus');
+  const url = URL.parse(origin);
+  if (url?.protocol !== 'https:' || url.origin !== origin) {
     throw new Error('LATERFEED_API_ORIGIN must be an HTTPS origin without a path or trailing slash');
   }
 }
 
+function readReceiptKey(path: string | undefined) {
+  if (!path) throw new Error('LATERFEED_RECEIPT_PUBLIC_JWK must point to a public JWK file for builds with live Plus');
+  try {
+    const key = v.parse(ReceiptKeySchema, JSON.parse(readFileSync(path, 'utf8')));
+    createPublicKey({ key, format: 'jwk' });
+    return key;
+  } catch {
+    throw new Error('LATERFEED_RECEIPT_PUBLIC_JWK must point to a readable JSON file containing a public P-256 JWK');
+  }
+}
 
 export const baseManifest = {
   ...manifest,
@@ -53,13 +60,23 @@ export const baseBuildOptions: BuildOptions = {
 }
 
 export default defineConfig({
-  define: {
-    __DEV__: JSON.stringify(isDev),
-    __LATERFEED_DEV_PLUS__: JSON.stringify(devPlus),
-    __LATERFEED_API_ORIGIN__: JSON.stringify(identityOrigin),
-    __LATERFEED_RECEIPT_KEY__: JSON.stringify(receiptKey),
-  },
   plugins: [
+    {
+      name: 'laterfeed-plus-build',
+      config() {
+        if (devPlus && !isDev) throw new Error('LATERFEED_DEV_PLUS is only available in development builds');
+        if (!devPlus) validateApiOrigin(identityOrigin);
+        const receiptKey = devPlus ? null : readReceiptKey(identityEnv.LATERFEED_RECEIPT_PUBLIC_JWK);
+        return {
+          define: {
+            __DEV__: JSON.stringify(isDev),
+            __LATERFEED_DEV_PLUS__: JSON.stringify(devPlus),
+            __LATERFEED_API_ORIGIN__: JSON.stringify(identityOrigin),
+            __LATERFEED_RECEIPT_KEY__: JSON.stringify(receiptKey),
+          },
+        };
+      },
+    },
     svelte(),
     compileMainWorldPlugin({ isDev }),
     fixSourcemapNewlinesPlugin(),

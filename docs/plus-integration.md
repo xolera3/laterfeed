@@ -18,7 +18,7 @@ Status (2026-11-11): the extension connects Google sign-in, automatic trial, sig
 
 ## Payment return
 
-A configured API build exposes only `src/pages/options/index.html` to that API origin and `https://www.creem.io/*` through `web_accessible_resources`; there is no separate probe flag. The Creem origin comes from the observed return initiator. Browser and host permissions remain those of the ordinary configured build. The whole options HTML is accessible, not just `#plus`; an unconfigured build keeps this entrypoint private.
+A build with live Plus exposes `src/pages/options/index.html` to the API origin and `https://www.creem.io/*` through `web_accessible_resources`. The Creem origin comes from the observed return initiator. The rule exposes the whole options HTML. Development-only local Plus keeps the entrypoint private.
 
 Checkout creation sends `returnOrigin: chrome.runtime.getURL('')` with the existing idempotency key. The server stores this navigation-only origin on the attempt, constructs an HTTPS success URL and redirects to the fixed options path `?payment-return=1#plus`. Firefox's runtime UUID is installation/profile-specific and is not its manifest add-on ID. Replay preserves the originally accepted origin. The redirect never proves payment or grants access.
 
