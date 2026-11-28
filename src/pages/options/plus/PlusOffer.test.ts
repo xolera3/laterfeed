@@ -5,12 +5,14 @@ import PlusPage from './PlusPage.svelte';
 import { PlusStore } from './plus.svelte';
 import { PlusPreviewStore } from './preview.svelte';
 import { SettingsStore } from '../stores/settings.svelte';
+import { EMPTY_PLUS_STATE } from '../../../shared/laterfeedPlus';
 
 const offer = {
   group: 'test', plan: 'plus', billingType: 'one_time', amountMinor: 1234,
   currency: 'USD', trialDurationDays: 14,
 };
 const request = vi.fn<typeof fetch>();
+const sendMessage = vi.fn();
 let settings: SettingsStore;
 
 beforeEach(() => {
@@ -21,7 +23,8 @@ beforeEach(() => {
   request.mockReset().mockImplementation(async () => Response.json(offer));
   settings = new SettingsStore();
   settings.selectedAccountId = 'profile';
-  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ ok: true, state: { configured: true, account: null, busy: false } })) } });
+  sendMessage.mockReset().mockResolvedValue({ ok: true, state: { configured: true, account: null, busy: false } });
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
 });
 
 afterEach(() => {
@@ -96,11 +99,15 @@ describe('Plus offer in the real component', () => {
     expect(settings.settings).toEqual(before);
   });
 
-  it('shows an unconfigured build honestly without a futile retry', async () => {
+  it('leaves the offer and sign-in out of the local Plus mode', async () => {
     vi.stubGlobal('__LATERFEED_API_ORIGIN__', null);
+    sendMessage.mockResolvedValue({
+      ok: true, state: { configured: false, account: null, busy: false, plus: { ...EMPTY_PLUS_STATE, access: 'development' } },
+    });
     render(PlusPage, { flow: new PlusStore(), surface: 'full', onBack: vi.fn() });
-    expect(await screen.findByRole('alert')).toHaveTextContent('isn’t available in this build');
-    expect(screen.queryByRole('button', { name: 'Retry loading offer' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Plus enabled for development' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
   });
 

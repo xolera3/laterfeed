@@ -96,13 +96,15 @@ export class PlusStore implements PlusFlow {
   }
 
   loadOffer(): Promise<void> {
-    this.offerRequest ??= this.fetchOffer();
+    const origin = __LATERFEED_API_ORIGIN__;
+    if (!origin) return Promise.resolve();
+    this.offerRequest ??= this.fetchOffer(origin);
     return this.offerRequest;
   }
-  private async fetchOffer(): Promise<void> {
+  private async fetchOffer(origin: string): Promise<void> {
     // Revalidate a known offer without replacing it with a loading placeholder.
     if (this.offerState.status !== 'ready') this.offerState = { status: 'loading' };
-    try { this.offerState = await loadPlusOffer(__LATERFEED_API_ORIGIN__ ? new LaterFeedApi(__LATERFEED_API_ORIGIN__) : null); }
+    try { this.offerState = await loadPlusOffer(new LaterFeedApi(origin)); }
     catch {
       logger.error('Failed to load the LaterFeed Plus offer');
       this.offerState = { status: 'unavailable', reason: 'unavailable' };

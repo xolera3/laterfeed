@@ -9,10 +9,6 @@ describe('Plus offer presentation', () => {
     expect(getOffer).toHaveBeenCalledOnce();
   });
 
-  it('keeps the offer unavailable in an unconfigured build', async () => {
-    expect(await loadPlusOffer(null)).toEqual({ status: 'unavailable', reason: 'unconfigured' });
-  });
-
   it.each<ApiError>([
     { kind: 'offline' }, { kind: 'network' }, { kind: 'timeout' }, { kind: 'server', status: 503 },
     { kind: 'rejected', status: 404 }, { kind: 'unauthorized', status: 401 },

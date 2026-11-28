@@ -3,11 +3,10 @@ import type { LaterFeedApi, PlusOffer } from '../../../shared/laterfeedApi';
 export type PlusOfferState =
   | { status: 'loading' }
   | { status: 'ready'; offer: PlusOffer }
-  | { status: 'unavailable'; reason: 'unconfigured' | 'offline' | 'unavailable' | 'rate-limited' | 'invalid-response' };
+  | { status: 'unavailable'; reason: 'offline' | 'unavailable' | 'rate-limited' | 'invalid-response' };
 
 /** Map the anonymous API outcome to presentation state; never invent offer terms. */
-export async function loadPlusOffer(api: Pick<LaterFeedApi, 'getOffer'> | null): Promise<Exclude<PlusOfferState, { status: 'loading' }>> {
-  if (!api) return { status: 'unavailable', reason: 'unconfigured' };
+export async function loadPlusOffer(api: Pick<LaterFeedApi, 'getOffer'>): Promise<Exclude<PlusOfferState, { status: 'loading' }>> {
   const result = await api.getOffer();
   if (result.ok) return { status: 'ready', offer: result.value };
   const kind = result.error.kind;

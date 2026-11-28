@@ -53,7 +53,6 @@
   const showProgress = $derived(signingIn || actionIndicator.visible);
   const checkingPayment = $derived(pendingAction === 'check-payment');
   const offerErrors: Record<Extract<PlusOfferState, { status: 'unavailable' }>['reason'], string> = {
-    unconfigured: 'The Plus offer isn’t available in this build.',
     offline: 'No internet connection. Couldn’t load pricing.',
     'rate-limited': 'Too many requests. Wait a moment.',
     'invalid-response': 'Couldn’t verify the response for Plus pricing.',
@@ -283,7 +282,7 @@
                     <h3>Buy Plus, pay once</h3>
                     <p class="plus-description">One-time purchase · All future features included</p>
                   </div>
-                  {#if flow.offerState.status === 'unavailable' && flow.offerState.reason !== 'unconfigured'}
+                  {#if flow.offerState.status === 'unavailable'}
                     <button class="btn plus-main-action" class:btn-primary={flow.account !== null} class:btn-secondary={flow.account === null} type="button" data-offer-retry onclick={retryOffer}>Retry loading offer</button>
                   {:else}
                     <button class="btn btn-secondary plus-main-action plus-buy" type="button" data-buy disabled={locked || !offer} onclick={() => perform('checkout', () => flow.checkout(surface))}><span>{offer ? 'Buy Plus —' : 'Buy Plus'}</span>{#if offer}<span class="plus-price">{price}</span>{/if}</button>
