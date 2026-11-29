@@ -3,7 +3,7 @@
     "id": 1,
     "priority": 1,
     "condition": {
-      "urlFilter": "||youtube.com/youtubei/",
+      "urlFilter": "||www.youtube.com/youtubei/",
       "resourceTypes": ["xmlhttprequest"]
     },
     "action": {

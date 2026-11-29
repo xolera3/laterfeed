@@ -3,7 +3,6 @@ import { defineConfig, loadEnv, type BuildOptions } from 'vite';
 import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins.ts';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import manifest from './manifest.json' with { type: 'json' };
-import devManifest from './manifest.dev.json' with { type: 'json' };
 import pkg from './package.json' with { type: 'json' };
 import { createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -38,17 +37,15 @@ function readReceiptKey(path: string | undefined) {
 export const baseManifest = {
   ...manifest,
   version: pkg.version,
-  ...(isDev ? devManifest : {}),
   permissions: [...manifest.permissions, ...(identityOrigin ? ['identity'] : [])],
   host_permissions: [...manifest.host_permissions, ...(identityOrigin ? [`${identityOrigin}/*`] : [])],
-  web_accessible_resources: [
-    ...manifest.web_accessible_resources,
-    ...(identityOrigin ? [{
+  ...(identityOrigin ? {
+    web_accessible_resources: [{
       resources: [manifest.options_ui.page],
       // A 302 keeps the original checkout initiator; observed Creem return referrer is www.creem.io.
       matches: [`${identityOrigin}/*`, 'https://www.creem.io/*'],
-    }] : []),
-  ],
+    }],
+  } : {}),
 }
 
 export const baseBuildOptions: BuildOptions = {

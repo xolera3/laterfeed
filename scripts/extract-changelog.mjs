@@ -4,6 +4,9 @@ import { resolve } from 'node:path';
 const rootDir = resolve(import.meta.dirname, '..');
 const changelogPath = resolve(rootDir, 'CHANGELOG.md');
 const TAG_RE = /^v(\d+\.\d+\.\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+const HEADING_RE = /^## \[([^\]]+)\]/;
+const REFERENCE_LINK_RE = /^\[[^\]]+\]:\s/;
+const FENCE_RE = /^(`{3,}|~{3,})/;
 
 function fail(message) {
   console.error(`Changelog extraction error: ${message}`);
@@ -13,7 +16,6 @@ function fail(message) {
 function parseArgs(argv) {
   let tag = null;
   let out = null;
-  let allowUnreleased = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--tag') {
@@ -22,34 +24,51 @@ function parseArgs(argv) {
     } else if (arg === '--out') {
       out = argv[++i] ?? null;
       if (!out) fail('--out requires a file path');
-    } else if (arg === '--allow-unreleased') {
-      allowUnreleased = true;
     } else {
       fail(`Unknown argument: ${arg}`);
     }
   }
   if (!tag) fail('Missing required --tag argument.');
-  return { tag, out, allowUnreleased };
+  return { tag, out };
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+function extractSection(markdown, targetLabel) {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  let activeFence = null;
+  let collecting = false;
+  const collected = [];
 
-function extractSection(markdown, headingLabel) {
-  const normalized = markdown.replace(/\r\n/g, '\n');
-  const headingRe = new RegExp(`^## \\[${escapeRegExp(headingLabel)}\\][^\\n]*$`, 'm');
-  const match = headingRe.exec(normalized);
-  if (!match) return null;
+  for (const line of lines) {
+    const fence = FENCE_RE.exec(line);
+    if (fence) {
+      if (!activeFence) activeFence = fence[1][0];
+      else if (fence[1][0] === activeFence) activeFence = null;
+      if (collecting) collected.push(line);
+      continue;
+    }
 
-  const contentStart = match.index + match[0].length;
-  const rest = normalized.slice(contentStart);
-  const nextHeading = rest.search(/^## \[/m);
-  const section = (nextHeading === -1 ? rest : rest.slice(0, nextHeading)).trim();
+    if (!activeFence) {
+      const heading = HEADING_RE.exec(line);
+      if (heading) {
+        if (collecting) break;
+        if (heading[1] === targetLabel) {
+          collecting = true;
+          continue;
+        }
+      }
+      if (collecting && REFERENCE_LINK_RE.test(line)) {
+        break;
+      }
+    }
+
+    if (collecting) collected.push(line);
+  }
+
+  const section = collected.join('\n').trim();
   return section.length > 0 ? section : null;
 }
 
-const { tag, out, allowUnreleased } = parseArgs(process.argv.slice(2));
+const { tag, out } = parseArgs(process.argv.slice(2));
 const match = TAG_RE.exec(tag);
 if (!match) {
   fail(`Tag "${tag}" must match vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease.`);
@@ -59,11 +78,7 @@ const [, baseVersion, prerelease] = match;
 const fullVersion = prerelease ? `${baseVersion}-${prerelease}` : baseVersion;
 const changelog = readFileSync(changelogPath, 'utf8');
 
-const candidates = prerelease
-  ? [fullVersion, baseVersion, 'Unreleased']
-  : allowUnreleased
-    ? [baseVersion, 'Unreleased']
-    : [baseVersion];
+const candidates = prerelease ? [fullVersion, baseVersion] : [baseVersion];
 let notes = null;
 for (const candidate of candidates) {
   notes = extractSection(changelog, candidate);

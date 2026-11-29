@@ -41,7 +41,7 @@ The core extension is free and requires no account. An optional **LaterFeed Plus
 - **Chrome / Chromium:** [Chrome Web Store](https://chromewebstore.google.com/detail/placeholder-id) *(placeholder)*
 - **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/placeholder-id/) *(placeholder)*
 
-**Requirements:** Chrome 124+ or Firefox 128+.
+**Requirements:** Chrome 124+ or Firefox 140+ (desktop).
 
 ## Privacy
 

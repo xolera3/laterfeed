@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import chromeManifest from '../manifest.chrome.json' with { type: 'json' };
 
 const rootDir = resolve(import.meta.dirname, '..');
 const releaseDir = resolve(rootDir, 'dist_release');
@@ -11,16 +12,19 @@ const TAG_RE = /^v(\d+\.\d+\.\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
 function parseArgs(argv) {
   let tag = null;
+  let chromeOnly = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--tag') {
       tag = argv[++i] ?? null;
       if (!tag) fail('--tag requires a value (for example: --tag v1.0.0)');
+    } else if (arg === '--chrome-only') {
+      chromeOnly = true;
     } else {
       fail(`Unknown argument: ${arg}`);
     }
   }
-  return { tag };
+  return { tag, chromeOnly };
 }
 
 function fail(message) {
@@ -59,21 +63,35 @@ function validateDist(dirName, expectedVersion, browser) {
   const dirPath = resolve(rootDir, dirName);
   const manifestPath = resolve(dirPath, 'manifest.json');
   if (!existsSync(manifestPath)) {
-    fail(`Missing ${dirName}/manifest.json. Run "yarn build:all" before packaging.`);
+    fail(`Missing ${dirName}/manifest.json. Run "yarn build:${browser}" before packaging.`);
   }
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (manifest.version !== expectedVersion) {
     fail(`${dirName}/manifest.json version "${manifest.version}" does not match package.json version "${expectedVersion}".`);
   }
-  if (manifest.icons?.['128'] === 'public/icon-128.png') {
-    fail(`${dirName}/manifest.json contains development icon path from manifest.dev.json.`);
+  if (!manifest.permissions?.includes('identity')) {
+    fail(`${dirName}/manifest.json is missing the identity permission for live Plus. Rebuild before packaging.`);
   }
   if (browser === 'chrome' && !manifest.background?.service_worker) {
     fail(`${dirName}/manifest.json is missing Chrome background.service_worker.`);
   }
+  if (browser === 'chrome' && manifest.key !== chromeManifest.key) {
+    fail(`${dirName}/manifest.json has the wrong Chrome Web Store public key. Rebuild before packaging.`);
+  }
   if (browser === 'firefox' && !manifest.browser_specific_settings?.gecko?.id) {
     fail(`${dirName}/manifest.json is missing Firefox browser_specific_settings.gecko.id.`);
+  }
+  if (browser === 'firefox') {
+    const gecko = manifest.browser_specific_settings.gecko;
+    if (gecko.strict_min_version !== '140.0') {
+      fail(`${dirName}/manifest.json must require Firefox 140.0 or later for built-in data collection consent.`);
+    }
+    if (!Array.isArray(gecko.data_collection_permissions?.required)
+      || gecko.data_collection_permissions.required.length === 0
+      || gecko.data_collection_permissions.required.includes('none')) {
+      fail(`${dirName}/manifest.json must declare the required Firefox data collection categories.`);
+    }
   }
 
   const maps = findSourceMaps(dirPath);
@@ -112,7 +130,7 @@ function packTrackedSource(filename) {
   );
 }
 
-const { tag } = parseArgs(process.argv.slice(2));
+const { tag, chromeOnly } = parseArgs(process.argv.slice(2));
 
 if (process.env.__DEV__ === 'true' || process.env.LATERFEED_DEV_PLUS === 'true') {
   fail('Refusing to package release artifacts with __DEV__=true or LATERFEED_DEV_PLUS=true.');
@@ -135,20 +153,22 @@ if (tag !== null) {
 }
 
 validateDist('dist_chrome', pkg.version, 'chrome');
-validateDist('dist_firefox', pkg.version, 'firefox');
+if (!chromeOnly) {
+  validateDist('dist_firefox', pkg.version, 'firefox');
+  rmSync(releaseDir, { recursive: true, force: true });
+}
 
-rmSync(releaseDir, { recursive: true, force: true });
 mkdirSync(releaseDir, { recursive: true });
 
 const chromeZip = `laterfeed-v${artifactLabel}-chrome.zip`;
-const firefoxZip = `laterfeed-v${artifactLabel}-firefox.zip`;
-const sourceZip = `laterfeed-v${artifactLabel}-firefox-source.zip`;
-
 packExtension('dist_chrome', chromeZip);
-packExtension('dist_firefox', firefoxZip);
-packTrackedSource(sourceZip);
-
 console.log(`Packaged release artifacts in dist_release/:`);
 console.log(`  - ${chromeZip}`);
-console.log(`  - ${firefoxZip}`);
-console.log(`  - ${sourceZip}`);
+if (!chromeOnly) {
+  const firefoxZip = `laterfeed-v${artifactLabel}-firefox.zip`;
+  const sourceZip = `laterfeed-v${artifactLabel}-firefox-source.zip`;
+  packExtension('dist_firefox', firefoxZip);
+  packTrackedSource(sourceZip);
+  console.log(`  - ${firefoxZip}`);
+  console.log(`  - ${sourceZip}`);
+}

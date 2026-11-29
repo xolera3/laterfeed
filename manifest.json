@@ -1,6 +1,5 @@
 {
   "manifest_version": 3,
-  "minimum_chrome_version": "124",
   "name": "LaterFeed – Watch Later Feed for YouTube™",
   "short_name": "LaterFeed",
   "description": "Brings your Watch Later videos and playlists directly to the YouTube homepage. Watch what you saved, exactly how you want.",
@@ -15,10 +14,6 @@
     "32": "icon-32.png",
     "128": "icon-128.png"
   },
-  "background": {
-    "service_worker": "src/pages/background/background.ts",
-    "type": "module"
-  },
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -26,7 +21,7 @@
     "cookies"
   ],
   "host_permissions": [
-    "https://*.youtube.com/*",
+    "https://www.youtube.com/*",
     "https://raw.githubusercontent.com/*"
   ],
   "content_scripts": [
@@ -48,16 +43,6 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "icon-128.png"
-      ],
-      "matches": [
-        "https://www.youtube.com/*"
-      ]
     }
   ],
   "commands": {

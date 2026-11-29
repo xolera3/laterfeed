@@ -48,10 +48,11 @@ async function config(dev: boolean, plus: boolean, apiOrigin: string, keyPath: s
 
 describe('development Plus build configuration', () => {
   it('enables local access without requiring configured API origin or receipt key', async () => {
-    expect(await config(true, true, '', '')).toMatchObject({
+    const result = await config(true, true, '', '') as { define: Record<string, string>; manifest: Record<string, unknown> };
+    expect(result).toMatchObject({
       define: { __LATERFEED_DEV_PLUS__: 'true', __LATERFEED_API_ORIGIN__: 'null', __LATERFEED_RECEIPT_KEY__: 'null' },
-      manifest: { web_accessible_resources: [{ resources: ['icon-128.png'], matches: ['https://www.youtube.com/*'] }] },
     });
+    expect(result.manifest.web_accessible_resources).toBeUndefined();
   });
 
   it('ignores API configuration in local Plus mode', async () => {
@@ -94,7 +95,6 @@ describe('live Plus build configuration', () => {
         __LATERFEED_RECEIPT_KEY__: expect.stringContaining(vectors.publicJwk.kid),
       },
       manifest: { web_accessible_resources: [
-        { resources: ['icon-128.png'], matches: ['https://www.youtube.com/*'] },
         { resources: ['src/pages/options/index.html'], matches: ['https://api.example.test/*', 'https://www.creem.io/*'] },
       ] },
     });

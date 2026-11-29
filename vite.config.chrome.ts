@@ -2,6 +2,7 @@ import { resolve } from 'path';
 import { mergeConfig, defineConfig } from 'vite';
 import { crx, type ManifestV3Export } from '@crxjs/vite-plugin';
 import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base.ts';
+import chromeManifest from './manifest.chrome.json' with { type: 'json' };
 
 const outDir = resolve(import.meta.dirname, 'dist_chrome');
 
@@ -12,10 +13,7 @@ export default mergeConfig(
       crx({
         manifest: {
           ...baseManifest,
-          background: {
-            service_worker: 'src/pages/background/background.ts',
-            type: 'module'
-          },
+          ...chromeManifest,
         } as ManifestV3Export,
         browser: 'chrome',
         contentScripts: {

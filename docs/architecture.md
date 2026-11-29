@@ -4,7 +4,7 @@ Technical architecture, data flows, storage schemas, and Kevlar injection mechan
 
 ### Browser requirements
 
-The declared desktop minimum is Chrome 124 / Firefox 128. Required platform boundaries:
+The declared desktop minimum is Chrome 124 / Firefox 140. Firefox 140 provides the built-in data collection consent prompt declared in `manifest.firefox.json`. Required platform boundaries:
 
 | Contract | Chrome | Firefox |
 | --- | --- | --- |

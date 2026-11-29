@@ -15,15 +15,11 @@ export default mergeConfig(
       crx({
         manifest: {
           ...baseManifest,
-          background: {
-            scripts: [ 'src/pages/background/background.ts' ]
-          },
+          ...firefoxManifest,
           permissions: [
             ...basePermissions,
-            ...firefoxManifest.permissions
+            ...firefoxManifest.permissions,
           ],
-          declarative_net_request: firefoxManifest.declarative_net_request,
-          browser_specific_settings: firefoxManifest.browser_specific_settings,
         } as unknown as ManifestV3Export,
         browser: 'firefox',
         contentScripts: {
@@ -35,6 +31,5 @@ export default mergeConfig(
       ...baseBuildOptions,
       outDir
     },
-    publicDir: resolve(import.meta.dirname, 'public'),
   })
 )

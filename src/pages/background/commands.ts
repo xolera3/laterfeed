@@ -19,7 +19,6 @@ export const COMMAND_QUICK_SYNC = 'quick-sync';
 
 const DESKTOP_YOUTUBE_URL_PATTERNS = [
   'https://www.youtube.com/*',
-  'https://youtube.com/*',
 ];
 
 const TOAST_DURATION_IN_PROGRESS_MS = 15_000;

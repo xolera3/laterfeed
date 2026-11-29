@@ -43,22 +43,31 @@ Keep these distinct from the extension release version:
 
 ## GitHub Release automation
 
-`.github/workflows/release.yml` runs on `v*` tag pushes and manual `workflow_dispatch` dry-runs (routine branch pushes and PRs do not trigger CI).
+`.github/workflows/release.yml` runs on `v*` tag pushes (routine branch pushes and PRs do not trigger CI).
 
 On a `v*` tag push, the workflow:
-1. Validates the tag against `package.json` and extracts the matching `CHANGELOG.md` section (failing if missing or empty).
-2. Runs `yarn verify` (ESLint, TypeScript, Svelte check, Knip, Vitest).
-3. Builds production bundles with `yarn build:all` (consuming optional non-secret repository variables `LATERFEED_API_ORIGIN` and `LATERFEED_RECEIPT_PUBLIC_JWK` when configured; never private keys) and runs `yarn firefox:lint`.
-4. Runs `node scripts/package-release.mjs --tag <tag>`, which verifies production manifests, rejects dev flags or `.map` files, and produces three archives in `dist_release/`:
-   - `laterfeed-v<version>-chrome.zip` — Chrome Web Store upload / manual install package
-   - `laterfeed-v<version>-firefox.zip` — Firefox Add-ons (AMO) upload package
-   - `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`) for Mozilla AMO source review
-5. Creates a **Draft GitHub Release** (with `prerelease` enabled when the tag contains `-`) containing the `CHANGELOG.md` notes and the three `.zip` archives. GitHub automatically computes and displays SHA-256 digests for each release asset.
+1. Validates that the tag's base version matches `package.json`.
+2. Extracts the matching `CHANGELOG.md` section using `scripts/extract-changelog.mjs` (failing if missing or empty).
+3. Creates a **Draft GitHub Release** (with `prerelease` enabled when the tag contains `-`) containing the `CHANGELOG.md` notes and GitHub's automatic source code archives. Extension `.zip` binaries are not attached to GitHub Releases.
 
-To run the same packaging locally after `yarn build:all`:
+## Local store packaging
+
+To build and package store archives locally, run `yarn build:all` with `LATERFEED_API_ORIGIN` (HTTPS origin) and `LATERFEED_RECEIPT_PUBLIC_JWK` (public JWK file path), then run `yarn firefox:lint` and:
+
 ```bash
-yarn package:release
+yarn package:release --tag v<version>
 ```
+
+`scripts/package-release.mjs` verifies production manifests, rejects dev flags or `.map` files, and produces three archives in `dist_release/`:
+- `laterfeed-v<version>-chrome.zip` — Chrome Web Store upload / manual install package
+- `laterfeed-v<version>-firefox.zip` — Firefox Add-ons (AMO) upload package
+- `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`) for Mozilla AMO source review
+
+### Chrome tester package
+
+For a local QA package, set `LATERFEED_API_ORIGIN` and `LATERFEED_RECEIPT_PUBLIC_JWK` (public JWK file path) to the corresponding QA values. Run `yarn build:chrome` followed by `yarn package:release --chrome-only --tag v<version>-rc.<n>`.
+
+Extract the ZIP, enable **Developer mode** at `chrome://extensions`, and select the extracted folder via **Load unpacked**. Every Chrome build uses the Chrome Web Store public key from [`manifest.chrome.json`](../manifest.chrome.json), which fixes the extension ID across local builds, QA packages and installs from the same Store listing. Register the exact `chrome.identity.getRedirectURL()` for that ID with the QA API before distributing the ZIP.
 
 ## Store submission checklist (manual upload)
 
@@ -68,10 +77,11 @@ Before uploading to Chrome Web Store and Firefox Add-ons:
 1. **Permissions & privacy:** inspect `manifest.json` diff in both built zips (`permissions`, `host_permissions`, `web_accessible_resources`) and confirm [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) matches.
 2. **Clean-profile smoke test:** test the exact built `chrome.zip` and `firefox.zip` in clean Chrome and Firefox profiles (homepage injection, sync, options/popup, Help & FAQ version display, diagnostics export).
 3. **Upgrade test:** once a prior public release exists, test upgrading from the previous released package to the new package with existing profiles and cache intact (see [storage migrations release gate](./storage-migrations.md#developer-workflow-for-persisted-data-changes)).
-4. **AMO source submission:** upload `laterfeed-v<version>-firefox-source.zip` alongside `laterfeed-v<version>-firefox.zip` and include build instructions in AMO reviewer notes:
+4. **Firefox consent prompt:** the Firefox manifest declares the required `authenticationInfo` category and requires Firefox 140 for its built-in consent prompt. Install `laterfeed-v<version>-firefox.zip` in a clean Firefox 140+ profile from `about:addons` → **Install Add-on From File** and inspect the prompt. `about:debugging` temporary installs do not display install-time permission and data-consent prompts. For an unsigned local package, use Firefox Developer Edition or Nightly with `xpinstall.signatures.required=false` in a test profile; an AMO-signed unlisted package can be tested without disabling signature checks.
+5. **AMO source submission:** upload `laterfeed-v<version>-firefox-source.zip` alongside `laterfeed-v<version>-firefox.zip` and include build instructions in AMO reviewer notes:
    - OS / runtime: Node.js version from `.nvmrc` (currently `24.19.0`) and Yarn Classic (`1.22.x`).
-   - Commands: `yarn install --frozen-lockfile && yarn build:firefox` (output in `dist_firefox/`). Note any production `LATERFEED_API_ORIGIN` / public JWK variables if enabled for that build.
-5. **Publish Draft Release:** once approved, publish the Draft GitHub Release.
+   - Commands: `yarn install --frozen-lockfile && yarn build:firefox` (output in `dist_firefox/`). Supply the release `LATERFEED_API_ORIGIN` and the `LATERFEED_RECEIPT_PUBLIC_JWK` file path in the build instructions.
+6. **Publish Draft Release:** once approved, publish the Draft GitHub Release.
 
 ## GitHub repository settings
 

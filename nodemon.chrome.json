@@ -13,7 +13,7 @@
     "custom-vite-plugins.ts",
     "svelte.config.js",
     "manifest.json",
-    "manifest.dev.json"
+    "manifest.chrome.json"
   ],
   "ext": "ts,tsx,svelte,css,html,json,env,local,development",
   "ignore": [
