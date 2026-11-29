@@ -5,6 +5,7 @@ import PlusPage from './PlusPage.svelte';
 import { PlusStore } from './plus.svelte';
 import { PlusPreviewStore } from './preview.svelte';
 import { SettingsStore } from '../stores/settings.svelte';
+import { SUPPORT_EMAIL } from '../constants';
 import { EMPTY_PLUS_STATE } from '../../../shared/laterfeedPlus';
 
 const offer = {
@@ -63,7 +64,7 @@ describe('Plus offer in the real component', () => {
     expect(screen.getByText('One-time purchase · All future features included')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Included with Plus' })).toHaveTextContent('Scrollable Top Row');
     await fireEvent.click(screen.getByText('Contact support'));
-    expect(screen.getByText('contact.xolera@gmail.com')).toBeVisible();
+    expect(screen.getByText(SUPPORT_EMAIL)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy email' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Open email app' })).not.toBeInTheDocument();
     const details = screen.getByText('Trial & purchase details');

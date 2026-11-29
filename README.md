@@ -47,7 +47,7 @@ The core extension is free and requires no account. An optional **LaterFeed Plus
 
 Your YouTube playlist cache, settings, and feed rendering stay local in your browser. LaterFeed includes no analytics, telemetry, or third-party ad SDKs. Signing in is optional and only used if you choose to activate LaterFeed Plus.
 
-See [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) for details.
+See [Privacy Policy](./legal/PRIVACY_POLICY.md), [Terms of Service](./legal/TERMS_OF_SERVICE.md), and [Refund Policy](./legal/REFUND_POLICY.md) for details.
 
 ## Development
 
