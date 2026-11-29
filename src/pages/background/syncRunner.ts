@@ -119,8 +119,7 @@ async function canRunSync(syncType: SyncType, trigger: string, dataSyncId?: stri
   return null;
 }
 
-// WHY: Quick sync intentionally has no failure counter or retries. It fetches only page 1 (20 videos)
-// without continuation tokens. Flood prevention is handled by the session cooldown in background.ts.
+// Quick sync reports failures without scheduling retries.
 async function performQuickSync(trigger: string, signal: AbortSignal, reportProgress: (progress: SyncProgress) => Promise<void>): Promise<SyncResult> {
   try {
     if (signal.aborted) {

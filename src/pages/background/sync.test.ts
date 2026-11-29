@@ -236,6 +236,50 @@ describe('syncWatchLaterQuick', () => {
   });
 
   describe('Happy path', () => {
+    it.each([
+      { scenario: 'a short first page', emptyFirstPage: false },
+      { scenario: 'a short page after an empty first page', emptyFirstPage: true },
+    ])('seeds an empty cache from $scenario without requesting another page', async ({ emptyFirstPage }) => {
+      const videos = Array.from({ length: 19 }, (_, index) => vid(`video-${index}`));
+      const requestNextPage = vi.fn(() => [vid('continuation-video')]);
+      const pageNumber = emptyFirstPage ? 2 : 1;
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        if (emptyFirstPage) {
+          yield { videos: [], hadVideoCandidates: false, pageNumber: 1 };
+        }
+        yield { videos, hadVideoCandidates: true, pageNumber };
+        yield { videos: requestNextPage(), hadVideoCandidates: true, pageNumber: pageNumber + 1 };
+      });
+
+      const result = await syncWatchLaterQuick(undefined, { signal: new AbortController().signal });
+
+      expect(result).toEqual({ freshCount: 19, totalCached: 19 });
+      expect(requestNextPage).not.toHaveBeenCalled();
+      expect(storage.saveSyncResult).toHaveBeenCalledExactlyOnceWith(
+        videos,
+        expect.objectContaining({ cachedVideoCount: 19 }),
+      );
+    });
+
+    it('reads the continuation for the merge anchor when the cache is populated', async () => {
+      const oldCache = Array.from({ length: 20 }, (_, index) => vid(`cached-${index}`));
+      const freshPage = Array.from({ length: 19 }, (_, index) => vid(`new-${index}`));
+      const anchor = vid('cached-0');
+      vi.mocked(storage.loadCachedVideos).mockResolvedValue(oldCache);
+      vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
+        yield { videos: freshPage, hadVideoCandidates: true, pageNumber: 1 };
+        yield { videos: [anchor, vid('outside-quick-limit')], hadVideoCandidates: true, pageNumber: 2 };
+      });
+
+      const result = await syncWatchLaterQuick(undefined, { signal: new AbortController().signal });
+
+      expect(result).toEqual({ freshCount: 20, totalCached: 39 });
+      expect(storage.saveSyncResult).toHaveBeenCalledExactlyOnceWith(
+        [...freshPage, ...oldCache],
+        expect.objectContaining({ cachedVideoCount: 39 }),
+      );
+    });
+
     it('collects first page, merges with old cache, updates lastQuickSyncTime, and returns counts', async () => {
       const oldCache = [vid('anchor'), vid('tail1'), vid('tail2')];
       vi.mocked(storage.loadCachedVideos).mockResolvedValue(oldCache);
@@ -311,14 +355,15 @@ describe('syncWatchLaterQuick', () => {
 
       vi.mocked(fetchPlaylistPages).mockImplementation(async function* () {
         yield { videos: [vid('v1')], hadVideoCandidates: true, pageNumber: 1 };
-        controller.abort();
       });
 
       await expect(
-        syncWatchLaterQuick(undefined, { signal: controller.signal }),
+        syncWatchLaterQuick(progress => {
+          if (progress.fetched > 0) controller.abort();
+        }, { signal: controller.signal }),
       ).rejects.toThrow('Sync aborted after fetch');
 
-      expect(storage.loadCachedVideos).not.toHaveBeenCalled();
+      expect(storage.loadSyncMeta).not.toHaveBeenCalled();
       expect(storage.saveSyncResult).not.toHaveBeenCalled();
     });
 
@@ -329,13 +374,10 @@ describe('syncWatchLaterQuick', () => {
         yield { videos: [vid('v1')], hadVideoCandidates: true, pageNumber: 1 };
       });
 
-      vi.mocked(storage.loadCachedVideos).mockImplementation(async () => {
-        controller.abort();
-        return [];
-      });
-
       await expect(
-        syncWatchLaterQuick(undefined, { signal: controller.signal }),
+        syncWatchLaterQuick(progress => {
+          if (progress.phase === 'saving') controller.abort();
+        }, { signal: controller.signal }),
       ).rejects.toThrow('Sync aborted before save');
 
       expect(storage.saveSyncResult).not.toHaveBeenCalled();

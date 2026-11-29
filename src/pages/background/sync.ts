@@ -19,8 +19,8 @@ import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
 import type { Innertube } from 'youtubei.js/web';
 
-// MWEB returns 20 items per page with high-quality thumbnails (unlike WEB which returns 100 with lower quality).
-const QUICK_SYNC_PAGE_SIZE = 20;
+// MWEB typically returns 20 items per page with high-quality thumbnails.
+const QUICK_SYNC_VIDEO_LIMIT = 20;
 const KEEPALIVE_INTERVAL_MS = 20_000;
 
 /**
@@ -62,7 +62,8 @@ async function collectVideos(
   maxVideos: number,
   syncType: SyncType,
   startedAt: number,
-  onProgress: ProgressReporter | undefined
+  onProgress: ProgressReporter | undefined,
+  stopAfterFirstUsablePage = false,
 ): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string; hadVideoCandidates: boolean }> {
   const videos: CachedVideo[] = [];
   let page = 1;
@@ -86,7 +87,7 @@ async function collectVideos(
       startedAt,
     });
 
-    if (videos.length >= maxVideos) {
+    if (videos.length >= maxVideos || (stopAfterFirstUsablePage && videos.length > 0)) {
       break;
     }
   }
@@ -107,15 +108,16 @@ export async function syncWatchLaterQuick(
     type: 'quick',
     phase: 'fetching',
     fetched: 0,
-    total: QUICK_SYNC_PAGE_SIZE,
+    total: QUICK_SYNC_VIDEO_LIMIT,
     page: 1,
     startedAt,
   });
 
-  const [sapisidCookie, sessionInfo, settings] = await Promise.all([
+  const [sapisidCookie, sessionInfo, settings, oldCache] = await Promise.all([
     buildSapisidCookie(),
     loadSessionInfo(),
     loadSettings(),
+    loadCachedVideos(),
   ]);
 
   const client = await createWatchLaterClient(
@@ -128,17 +130,17 @@ export async function syncWatchLaterQuick(
   const { videos, page, playlistTitle } = await collectVideos(
     client,
     settings.playlistId,
-    QUICK_SYNC_PAGE_SIZE,
+    QUICK_SYNC_VIDEO_LIMIT,
     'quick',
     startedAt,
-    onProgress
+    onProgress,
+    oldCache.length === 0,
   );
 
   if (options.signal.aborted) {
     throw new Error('Sync aborted after fetch');
   }
 
-  const oldCache = await loadCachedVideos();
   const nextCache = mergeByIdAnchor(videos, oldCache);
   const meta = await loadSyncMeta();
 
@@ -146,7 +148,7 @@ export async function syncWatchLaterQuick(
     type: 'quick',
     phase: 'saving',
     fetched: videos.length,
-    total: QUICK_SYNC_PAGE_SIZE,
+    total: QUICK_SYNC_VIDEO_LIMIT,
     page,
     startedAt,
   });
@@ -173,9 +175,7 @@ export async function syncWatchLaterQuick(
  * Builds a fresh SyncMeta for a completed full sync.
  *
  * Write a fresh record so retired metadata fields disappear on the next successful full sync.
- * WHY update lastQuickSyncTime: Full sync is a strict superset of quick sync,
- * fetching page 1 (the newest videos) plus all subsequent pages. Marking both
- * as fresh prevents confusing UI state ('Quick sync: 12m ago • Full sync: Just now').
+ * Full sync refreshes the quick-sync prefix while rebuilding the cache, so both timestamps advance.
  */
 export function buildFullSyncMeta(
   meta: SyncMeta,
