@@ -57,6 +57,10 @@ export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
 export const GITHUB_BUG_URL = `${GITHUB_REPO_URL}/issues/new?template=bug_report.yml`;
 export const GITHUB_FEATURE_URL = `${GITHUB_REPO_URL}/issues/new?template=feature_request.yml`;
 export const SUPPORT_EMAIL = 'support@later.pp.ua';
+const LATERFEED_SITE_URL = 'https://later.pp.ua';
+export const PRIVACY_POLICY_URL = `${LATERFEED_SITE_URL}/privacy`;
+export const TERMS_OF_SERVICE_URL = `${LATERFEED_SITE_URL}/terms`;
+export const REFUND_POLICY_URL = `${LATERFEED_SITE_URL}/refunds`;
 // TODO: Replace 'placeholder-id' with actual extension store IDs before public release
 export const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/placeholder-id';
 export const FIREFOX_STORE_URL = 'https://addons.mozilla.org/firefox/addon/placeholder-id/';

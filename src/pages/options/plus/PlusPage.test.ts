@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlusPage from './PlusPage.svelte';
 import { PlusStore } from './plus.svelte';
 import { PlusPreviewStore } from './preview.svelte';
-import { SUPPORT_EMAIL } from '../constants';
+import {
+  PRIVACY_POLICY_URL,
+  REFUND_POLICY_URL,
+  SUPPORT_EMAIL,
+  TERMS_OF_SERVICE_URL,
+} from '../constants';
 import { EMPTY_PLUS_STATE, type LaterFeedPlusState } from '../../../shared/laterfeedPlus';
 import type { LaterFeedAuthResult } from '../../../shared/laterfeedAuth';
 
@@ -125,6 +130,7 @@ describe('Plus page scenarios', () => {
     expect([flow.canUseFullFeed, flow.canUseHorizontalTopRow, flow.canUsePlaylist, flow.canUseLargeSync]).toEqual([true, true, true, true]);
     expect(screen.queryByRole('button', { name: /Google|Buy Plus|Sign out|payment/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Trial & purchase details')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Legal documents' })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     expect(onBack).toHaveBeenCalledOnce();
   });
@@ -352,5 +358,20 @@ describe('Plus page scenarios', () => {
     if (success) expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible();
     else expect(await screen.findByText('Couldn’t copy. Select and copy the address above.')).toBeVisible();
     expect(screen.getByText(SUPPORT_EMAIL)).toBeVisible();
+  });
+
+  it('shows links to public legal documents in the footer', () => {
+    render(PlusPage, { flow: preview, surface: 'full', onBack: vi.fn() });
+    const legal = screen.getByRole('navigation', { name: 'Legal documents' });
+    for (const [label, href] of [
+      ['Privacy', PRIVACY_POLICY_URL],
+      ['Terms', TERMS_OF_SERVICE_URL],
+      ['Refunds', REFUND_POLICY_URL],
+    ] as const) {
+      const link = within(legal).getByRole('link', { name: label });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
   });
 });

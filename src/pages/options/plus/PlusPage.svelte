@@ -6,7 +6,12 @@
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import PlusIcon from '../icons/PlusIcon.svelte';
   import googleLogo from '../icons/google-g.png';
-  import { SUPPORT_EMAIL } from '../constants';
+  import {
+    PRIVACY_POLICY_URL,
+    REFUND_POLICY_URL,
+    SUPPORT_EMAIL,
+    TERMS_OF_SERVICE_URL,
+  } from '../constants';
   import { logger } from '../../../shared/logger';
   import type { PlusFlow } from './flow';
   import type { PlusOfferState } from './offer';
@@ -346,6 +351,13 @@
       </div>
       <p class="plus-copy-feedback" class:plus-feedback-error={copyState === 'failed'} role="status">{copyState === 'failed' ? 'Couldn’t copy. Select and copy the address above.' : ''}</p>
     </details>
+    <nav class="plus-legal-links" aria-label="Legal documents">
+      <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">Privacy</a>
+      <span aria-hidden="true">·</span>
+      <a href={TERMS_OF_SERVICE_URL} target="_blank" rel="noopener noreferrer">Terms</a>
+      <span aria-hidden="true">·</span>
+      <a href={REFUND_POLICY_URL} target="_blank" rel="noopener noreferrer">Refunds</a>
+    </nav>
   </footer>
   {/if}
 </div>
