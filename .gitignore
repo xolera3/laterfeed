@@ -129,6 +129,7 @@ web_modules/
 .env
 .env.development.local
 .env.test.local
+.env.testing.local
 .env.production.local
 .env.local
 
@@ -384,6 +385,7 @@ $RECYCLE.BIN/
 /dist
 /dist_chrome
 /dist_firefox
+/dist_testing
 /dist_firefox_artifacts
 /dist_release
 .firefox-dev-profile/

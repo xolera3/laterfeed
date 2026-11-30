@@ -77,7 +77,14 @@ The HTTP-client extraction relocates the unchanged session field schema to `shar
 
 ## Signed access and expiry
 
-`shared/plusAccess.ts` uses JOSE for ES256 signature verification and Valibot for the signed claims. The build explicitly trusts one public P-256 JWK supplied through `LATERFEED_RECEIPT_PUBLIC_JWK`; remote URLs/embedded keys never establish trust. The development protocol is `laterfeed-access+jwt`, issuer `urn:laterfeed:access:development`, audience `laterfeed-extension:development`, schema `1`.
+`shared/plusAccess.ts` verifies ES256 signatures against the build's public P-256 keys. The protected `kid` selects a key from that local set. Verification requires `typ=laterfeed-access+jwt`, schema `1`, and the exact issuer and audience for the [build mode](extension-identity.md#build-modes).
+
+| Receipt environment | `iss` | `aud` |
+| --- | --- | --- |
+| Production | `urn:laterfeed:access:production` | `laterfeed-extension:production` |
+| Development and testing | `urn:laterfeed:access:development` | `laterfeed-extension:development` |
+
+Start with one production public key. To prepare a planned rotation, supply both public JWK paths in `LATERFEED_RECEIPT_PUBLIC_JWK` and roll out that build before the server switches to the next signing key. The same signed JWS storage format and `(epoch, revision)` ordering apply during the overlap. Removing the previous key needs a recovery plan for clients that miss the overlap. A cached receipt signed by a removed key currently stops refresh before the new response is verified, and cached revocations have no expiry.
 
 The worker account service owns the cached access decision: both UI snapshots and `hasPlusAccess()` for settings/shortcuts use its `plusState` mapping and receipt validation. Authorization reads stay local and do not refresh the API or start authentication. The UI derives capability visibility from this worker result; writes still check access at execution time. With the explicit development-only `LATERFEED_DEV_PLUS=true` build flag, this same mapping returns `development` access without credentials or receipts, and account actions skip the real lifecycle entirely. This transient IPC state is never persisted. See [local development setup](extension-identity.md#development-configuration).
 
@@ -93,12 +100,12 @@ Without renewed access at expiry, on signed revocation or on sign-out, the backg
 
 ## Dev testing and server follow-up
 
-Use the installed dev extension for the real browser identity flow; localhost studio has no `chrome.identity` and stays isolated for design scenarios. Configure the API origin, public JWK path and exact browser callback as described in [account setup](extension-identity.md). Do not embed a private signing key or production credential. Enable identity, access, offer/checkout and payment processing on the test service.
+Use the installed development or testing extension for the real browser identity flow. Configure the API origin, public key paths and exact browser callback as described in [account setup](extension-identity.md). Enable identity, access, offer/checkout and payment processing on the test service.
 
 Existing server APIs support this account/trial/access flow; no registration or Restore endpoint is needed. Outstanding server work:
 
 1. The current contract covers Failed creation and Completed/Expired payment outcomes. The service bounds Pending/Unknown creation; only server-confirmed Failed/Expired permits explicit replacement. GET status/access read server-known facts, not a fresh provider check. The client's eight-second preparation budget does not infer server failure or provider expiry. External failure/retry acceptance against the current service remains pending.
-2. Production signing trust, key rotation/recovery and deployment acceptance remain separate server release work. Current development issuer/audience must not be reused as production trust.
+2. Production key provisioning, signing-key rollout and deployment acceptance remain server release work.
 3. If anonymous offer availability is needed while test checkout is disabled, separate those route switches. The current deployment must enable checkout for this offer screen.
 
 Local checks cover real .NET public-only receipt vectors, trial recovery, cancellation, stale-account replies, revocation ordering, expiry/outage, checkout-key replay, paid/manual accounts, all-profile downgrade and UI states. They do not establish external Google authorization, real Creem payment/webhook delivery, browser callback registration or worker termination behavior. Run Chrome/Firefox acceptance separately; the user completes Google authentication and test payment.

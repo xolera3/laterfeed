@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 export default defineConfig({
-  define: { __LATERFEED_API_ORIGIN__: 'null', __LATERFEED_RECEIPT_KEY__: 'null', __LATERFEED_DEV_PLUS__: 'false' },
+  define: { __LATERFEED_API_ORIGIN__: 'null', __LATERFEED_RECEIPT_TRUST__: 'null', __LATERFEED_DEV_PLUS__: 'false' },
   plugins: [
     svelte({ compilerOptions: { dev: true } }),
   ],

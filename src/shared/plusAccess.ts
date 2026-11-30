@@ -1,17 +1,22 @@
 import * as v from 'valibot';
-import { compactVerify, importJWK } from 'jose';
+import { compactVerify, createLocalJWKSet } from 'jose';
 import type { AccessSnapshot } from './laterfeedPlus';
 
 export const ReceiptKeySchema = v.strictObject({
   kty: v.literal('EC'), crv: v.literal('P-256'),
-  x: v.string(), y: v.string(), kid: v.pipe(v.string(), v.minLength(1)),
+  x: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/)),
+  y: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/)),
+  kid: v.pipe(v.string(), v.minLength(1)),
   alg: v.optional(v.literal('ES256')), use: v.optional(v.literal('sig')),
 });
-export type ReceiptKey = v.InferOutput<typeof ReceiptKeySchema>;
+export interface ReceiptTrust {
+  environment: 'development' | 'production';
+  keys: v.InferOutput<typeof ReceiptKeySchema>[];
+}
 const integer = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 const positive = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 const claimsSchema = v.object({
-  iss: v.literal('urn:laterfeed:access:development'), aud: v.literal('laterfeed-extension:development'),
+  iss: v.string(), aud: v.string(),
   schemaVersion: v.literal(1), sub: v.pipe(v.string(), v.uuid()), entitlementId: v.pipe(v.string(), v.uuid()),
   epoch: positive, revision: positive, iat: integer,
   exp: v.optional(integer), plan: v.picklist(['plus', 'free']), state: v.picklist(['active', 'revoked']),
@@ -20,16 +25,26 @@ const claimsSchema = v.object({
 export type ReceiptClaims = v.InferOutput<typeof claimsSchema>;
 
 /** Verify even expired receipts: their signed version must still prevent rollback. */
-export async function verifyPlusReceipt(receipt: string, subject: string, key: ReceiptKey, now = Date.now()): Promise<ReceiptClaims> {
-  const verified = await compactVerify(receipt, await importJWK(key, 'ES256'), { algorithms: ['ES256'] });
-  if (verified.protectedHeader.kid !== key.kid || verified.protectedHeader.typ !== 'laterfeed-access+jwt') throw new Error('Invalid receipt header');
-  const raw: unknown = JSON.parse(new TextDecoder().decode(verified.payload));
-  const claims = v.parse(claimsSchema, raw);
-  if (claims.sub !== subject || claims.iat > Math.floor(now / 1000)) throw new Error('Invalid receipt subject or time');
-  if (claims.state === 'active') {
-    if (claims.plan !== 'plus' || claims.basis.length !== 1 || claims.exp === undefined || claims.exp <= claims.iat) throw new Error('Invalid active receipt');
-  } else if (claims.plan !== 'free' || claims.basis.length !== 0 || claims.exp !== undefined) throw new Error('Invalid revocation receipt');
-  return claims;
+export function createPlusReceiptVerifier({ environment, keys }: ReceiptTrust) {
+  const issuer = `urn:laterfeed:access:${environment}`;
+  const audience = `laterfeed-extension:${environment}`;
+  const resolveKey = createLocalJWKSet({ keys });
+  return async (receipt: string, subject: string, now = Date.now()): Promise<ReceiptClaims> => {
+    const verified = await compactVerify(receipt, header => {
+      if (header.typ !== 'laterfeed-access+jwt' || typeof header.kid !== 'string' || !header.kid) {
+        throw new Error('Invalid receipt header');
+      }
+      return resolveKey(header);
+    }, { algorithms: ['ES256'] });
+    const raw: unknown = JSON.parse(new TextDecoder().decode(verified.payload));
+    const claims = v.parse(claimsSchema, raw);
+    if (claims.iss !== issuer || claims.aud !== audience) throw new Error('Invalid receipt issuer or audience');
+    if (claims.sub !== subject || claims.iat > Math.floor(now / 1000)) throw new Error('Invalid receipt subject or time');
+    if (claims.state === 'active') {
+      if (claims.plan !== 'plus' || claims.basis.length !== 1 || claims.exp === undefined || claims.exp <= claims.iat) throw new Error('Invalid active receipt');
+    } else if (claims.plan !== 'free' || claims.basis.length !== 0 || claims.exp !== undefined) throw new Error('Invalid revocation receipt');
+    return claims;
+  };
 }
 
 export function receiptHasAccess(claims: ReceiptClaims, now = Date.now()): boolean {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as v from 'valibot';
 import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import vectors from '../../shared/fixtures/access-vectors.json';
-import { ReceiptKeySchema, verifyPlusReceipt, type ReceiptClaims } from '../../shared/plusAccess';
+import { ReceiptKeySchema, createPlusReceiptVerifier, type ReceiptClaims } from '../../shared/plusAccess';
 import type { AccessSnapshot } from '../../shared/laterfeedPlus';
 import type { ApiError, ApiResult, CheckoutStatus, LaterFeedApi } from '../../shared/laterfeedApi';
 import type { IdentitySession, IdentityStore } from './identityStore';
@@ -10,6 +10,7 @@ import { LaterFeedIdentity } from './identity';
 import { hasPlusAccess, handleLaterFeedAccount, initializeLaterFeedAccess, LaterFeedAccount, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
 import type { LaterFeedAccountProgress, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
 const key = v.parse(ReceiptKeySchema, vectors.publicJwk);
+const verifyReceipt = createPlusReceiptVerifier({ environment: 'development', keys: [key] });
 const checkedAt = new Date(vectors.verifyAt * 1000).toISOString();
 const endsAt = new Date(vectors.expiresAt * 1000).toISOString();
 let saved: IdentitySession | null;
@@ -34,7 +35,7 @@ const snapshot = (basis: 'trial' | 'paid' | 'manual' | 'revoked' = 'trial'): Acc
   receipt: basis === 'trial' ? vectors.receipt : basis === 'paid' ? vectors.paidReceipt : basis === 'manual' ? vectors.manualReceipt : vectors.revokedReceipt,
 });
 function account(auth: Pick<LaterFeedIdentity, 'handle'> = identity): LaterFeedAccount {
-  return new LaterFeedAccount(api, key, store, auth, open, changed, notify, openPage, false, setRenewalAlarm);
+  return new LaterFeedAccount(api, verifyReceipt, store, auth, open, changed, notify, openPage, false, setRenewalAlarm);
 }
 const attemptId = '253a0f76-ae95-4c19-b903-02b2463e5a11';
 const continuation = { key: 'saved-purchase-key-123456', attemptId };
@@ -596,10 +597,23 @@ describe('LaterFeed account workflow', () => {
     expect(saved?.plus?.activationPending).toBe(true);
   });
 
-  it('rejects an older active receipt after a persisted revocation', async () => {
+  it('preserves a cached revocation when an older active receipt arrives signed by the next key', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('ES256');
+    const nextKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'rotation-test' });
+    const verifyRotatedReceipt = createPlusReceiptVerifier({ environment: 'development', keys: [key, nextKey] });
+    const active = await verifyReceipt(vectors.receipt, vectors.subjectId);
+    const revoked = await verifyReceipt(vectors.revokedReceipt, vectors.subjectId);
+    const sign = (claims: ReceiptClaims) => new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
+      .setProtectedHeader({ alg: 'ES256', typ: 'laterfeed-access+jwt', kid: nextKey.kid }).sign(privateKey);
+    const newRevocation = await sign(revoked);
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: { ...snapshot(), receipt: await sign(active) } })
+      .mockResolvedValueOnce({ ok: true, value: { ...snapshot('revoked'), receipt: newRevocation } });
     saved = { ...session(), plus: { activationPending: false, snapshot: snapshot('revoked'), checkout: null } };
-    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', error: 'invalid-response' } } });
+    const service = new LaterFeedAccount(api, verifyRotatedReceipt, store, identity, open, changed, notify, openPage);
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', error: 'invalid-response' } } });
     expect(saved?.plus?.snapshot?.receipt).toBe(vectors.revokedReceipt);
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', error: null } } });
+    expect(saved?.plus?.snapshot?.receipt).toBe(newRevocation);
   });
 
   it('preserves signed access through an outage and downgrades at expiry', async () => {
@@ -657,7 +671,7 @@ describe('LaterFeed account workflow', () => {
   it('keeps newly purchased access when checkout completion crosses the trial deadline', async () => {
     const { privateKey, publicKey } = await generateKeyPair('ES256');
     const receiptKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'expiry-test' });
-    const trialClaims = await verifyPlusReceipt(vectors.receipt, vectors.subjectId, key);
+    const trialClaims = await verifyReceipt(vectors.receipt, vectors.subjectId);
     const sign = (claims: ReceiptClaims) => new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
       .setProtectedHeader({ alg: 'ES256', typ: 'laterfeed-access+jwt', kid: receiptKey.kid }).sign(privateKey);
     const trial = { ...snapshot(), receipt: await sign(trialClaims) };
@@ -666,7 +680,8 @@ describe('LaterFeed account workflow', () => {
     saved = { ...session(), plus: { activationPending: false, snapshot: trial, checkout: continuation } };
     api.getAccess.mockResolvedValueOnce({ ok: true, value: trial }).mockResolvedValueOnce({ ok: true, value: paid });
     vi.setSystemTime(vectors.expiresAt * 1000 - 1000);
-    const service = new LaterFeedAccount(api, receiptKey, store, identity, open, changed, notify, openPage);
+    const verifyTestReceipt = createPlusReceiptVerifier({ environment: 'development', keys: [receiptKey] });
+    const service = new LaterFeedAccount(api, verifyTestReceipt, store, identity, open, changed, notify, openPage);
     await service.handle('LATERFEED_PLUS_REFRESH');
     changed.mockClear();
     let finish: (result: ApiResult<CheckoutStatus>) => void = () => { throw new Error('Checkout did not start'); };

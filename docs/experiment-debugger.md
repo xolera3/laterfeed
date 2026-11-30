@@ -25,7 +25,7 @@ The Experiment Debugger allows developers of `yt-watchlater` to:
 
 > [!NOTE]
 > **Development Builds Only:**
-> `experimentDebugger.ts` is guarded by `if (__DEV__)` in [`mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts) and tree-shaken out of production extension builds. It is only active in development (`yarn dev` / `__DEV__ === 'true'`).
+> `experimentDebugger.ts` is guarded by `if (__DEV__)` in [`mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts). Vite enables this compile-time constant in development mode (`yarn dev`).
 
 Because `experimentDebugger` runs in the page context (MAIN world):
 

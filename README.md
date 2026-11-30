@@ -64,6 +64,8 @@ cd laterfeed
 yarn install
 ```
 
+Configure the desired [build mode](docs/extension-identity.md#build-modes) before building.
+
 ### Scripts
 
 | Command | Description |
@@ -72,6 +74,7 @@ yarn install
 | `yarn dev:firefox` | Watch and rebuild the Firefox extension (`dist_firefox/`) |
 | `yarn firefox:run` | Launch Firefox with auto-reload in an isolated dev profile via `web-ext` |
 | `yarn build:all` | Build production bundles for both Chrome and Firefox |
+| `yarn build:chrome --mode testing` / `yarn build:firefox --mode testing` | Build minified QA bundles in `dist_testing/` |
 | `yarn preview:ui` | Open the isolated Options UI preview studio |
 | `yarn verify` | Run ESLint, TypeScript, Svelte check, Knip, and Vitest |
 

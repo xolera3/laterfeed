@@ -1,23 +1,20 @@
-import { resolve } from 'path';
-import { mergeConfig, defineConfig } from 'vite';
+import { defineConfig } from 'vite';
 import { crx, type ManifestV3Export } from '@crxjs/vite-plugin';
-import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base.ts';
+import { createExtensionConfig } from './vite.config.base.ts';
 import firefoxManifest from './manifest.firefox.json' with { type: 'json' };
 
-const outDir = resolve(import.meta.dirname, 'dist_firefox');
-
-const basePermissions = (baseManifest as { permissions?: string[] }).permissions ?? [];
-
-export default mergeConfig(
-  baseConfig,
-  defineConfig({
+export default defineConfig(({ mode }) => {
+  const { config, manifest } = createExtensionConfig(mode, 'firefox');
+  return {
+    ...config,
     plugins: [
+      ...config.plugins,
       crx({
         manifest: {
-          ...baseManifest,
+          ...manifest,
           ...firefoxManifest,
           permissions: [
-            ...basePermissions,
+            ...manifest.permissions,
             ...firefoxManifest.permissions,
           ],
         } as unknown as ManifestV3Export,
@@ -27,9 +24,5 @@ export default mergeConfig(
         }
       })
     ],
-    build: {
-      ...baseBuildOptions,
-      outDir
-    },
-  })
-)
+  };
+});

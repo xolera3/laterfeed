@@ -31,7 +31,7 @@ YouTube DOM / Page Lifecycle
 ### Context & Initialization
 - **Explicit startup:** In a DEV MAIN console, run `window.__ytStartEventDebugger({ enabled: true, hookCommands: false })`. The controller is exposed as `window.__ytDebug` only after this call. No event listeners or private command hooks start automatically. Use `destroy()` for full cleanup; `disable()` only suppresses output.
 - **Execution World:** Injected via [`src/pages/content/mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts), meaning it executes directly inside the **MAIN page context** (not the isolated extension content script sandbox).
-- **Build Isolation:** Like `experimentDebugger.ts`, `eventDebugger.ts` is guarded by `if (__DEV__)` in [`mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts) and tree-shaken out of production extension builds. It is only active in development (`yarn dev` / `__DEV__ === 'true'`).
+- **Build Isolation:** Like `experimentDebugger.ts`, `eventDebugger.ts` is guarded by `if (__DEV__)` in [`mainWorld.iife.ts`](../src/pages/content/mainWorld.iife.ts) and tree-shaken out of production extension builds. Vite enables this compile-time constant only in development mode (`yarn dev`).
 
 ---
 

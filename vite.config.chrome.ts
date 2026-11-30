@@ -1,20 +1,19 @@
-import { resolve } from 'path';
-import { mergeConfig, defineConfig } from 'vite';
-import { crx, type ManifestV3Export } from '@crxjs/vite-plugin';
-import baseConfig, { baseManifest, baseBuildOptions } from './vite.config.base.ts';
+import { defineConfig } from 'vite';
+import { crx } from '@crxjs/vite-plugin';
+import { createExtensionConfig } from './vite.config.base.ts';
 import chromeManifest from './manifest.chrome.json' with { type: 'json' };
 
-const outDir = resolve(import.meta.dirname, 'dist_chrome');
-
-export default mergeConfig(
-  baseConfig,
-  defineConfig({
+export default defineConfig(({ mode }) => {
+  const { config, manifest } = createExtensionConfig(mode, 'chrome');
+  return {
+    ...config,
     plugins: [
+      ...config.plugins,
       crx({
         manifest: {
-          ...baseManifest,
+          ...manifest,
           ...chromeManifest,
-        } as ManifestV3Export,
+        },
         browser: 'chrome',
         contentScripts: {
           injectCss: true,
@@ -22,9 +21,5 @@ export default mergeConfig(
         }
       })
     ],
-    build: {
-      ...baseBuildOptions,
-      outDir
-    },
-  })
-)
+  };
+});

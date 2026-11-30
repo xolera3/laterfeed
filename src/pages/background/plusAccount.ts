@@ -3,7 +3,7 @@ import { EMPTY_PLUS_STATE, type AccessSnapshot, type LaterFeedPlusState, type Pl
 import { LATERFEED_REQUEST_TIMEOUT_MS, LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
 import type { LaterFeedAccountProgress, LaterFeedAuthResult, LaterFeedAuthState } from '../../shared/laterfeedAuth';
-import { canReplaceReceipt, receiptHasAccess, receiptMatchesSnapshot, verifyPlusReceipt, type ReceiptClaims, type ReceiptKey } from '../../shared/plusAccess';
+import { canReplaceReceipt, createPlusReceiptVerifier, receiptHasAccess, receiptMatchesSnapshot, type ReceiptClaims } from '../../shared/plusAccess';
 import { LaterFeedIdentity, type IdentityResult } from './identity';
 import { createIdentityStore, type IdentitySession, type IdentityStore } from './identityStore';
 import { LATERFEED_AUTH_CHANGED_KEY } from '../../shared/laterfeedAuth';
@@ -35,7 +35,7 @@ export class LaterFeedAccount {
   private observedDuringOperation = false;
   constructor(
     private readonly api: AccountApi | null,
-    private readonly key: ReceiptKey | null,
+    private readonly verifyReceipt: ReturnType<typeof createPlusReceiptVerifier> | null,
     private readonly store: IdentityStore,
     private readonly identity: Pick<LaterFeedIdentity, 'handle'>,
     private readonly openCheckout: (url: string) => Promise<void> = async url => { await chrome.tabs.create({ url }); },
@@ -214,8 +214,8 @@ export class LaterFeedAccount {
 
   private async claims(session: IdentitySession): Promise<ReceiptClaims | null> {
     const snapshot = session.plus?.snapshot;
-    if (!snapshot?.receipt || !this.key) return null;
-    const claims = await verifyPlusReceipt(snapshot.receipt, session.subjectId, this.key);
+    if (!snapshot?.receipt || !this.verifyReceipt) return null;
+    const claims = await this.verifyReceipt(snapshot.receipt, session.subjectId);
     if (!receiptMatchesSnapshot(claims, snapshot)) throw new AccessError('invalid-response');
     return claims;
   }
@@ -277,7 +277,7 @@ export class LaterFeedAccount {
     if (Date.parse(session.expiresAt) <= Date.now() || auth.state.busy) {
       return { ok: true, state: await this.localState() };
     }
-    if (!this.api || !this.key) return { ok: true, state: await this.state('unconfigured') };
+    if (!this.api || !this.verifyReceipt) return { ok: true, state: await this.state('unconfigured') };
     const sessionToken = session.accessToken;
     try {
       // Reading a saved account never starts a trial unless a successful sign-in left this marker.
@@ -355,8 +355,8 @@ export class LaterFeedAccount {
     if (snapshot.subjectId !== session.subjectId) throw new AccessError('invalid-response');
     const previous = await this.claims(session);
     let next: ReceiptClaims | null = null;
-    if (snapshot.receipt && this.key) {
-      next = await verifyPlusReceipt(snapshot.receipt, session.subjectId, this.key);
+    if (snapshot.receipt && this.verifyReceipt) {
+      next = await this.verifyReceipt(snapshot.receipt, session.subjectId);
       if (!receiptMatchesSnapshot(next, snapshot)) throw new AccessError('invalid-response');
       if (previous && !canReplaceReceipt(previous, next)) throw new AccessError('invalid-response');
     } else {
@@ -435,7 +435,8 @@ function account(): LaterFeedAccount {
   const origin = __LATERFEED_API_ORIGIN__;
   const api = origin ? new LaterFeedApi(origin) : null;
   const store = createIdentityStore(origin ?? '');
-  service = new LaterFeedAccount(api, __LATERFEED_RECEIPT_KEY__, store,
+  const verifyReceipt = __LATERFEED_RECEIPT_TRUST__ ? createPlusReceiptVerifier(__LATERFEED_RECEIPT_TRUST__) : null;
+  service = new LaterFeedAccount(api, verifyReceipt, store,
     new LaterFeedIdentity(api, store, chrome.identity), undefined, async (claims, downgrade) => {
       if (claims && receiptHasAccess(claims) && claims.exp !== undefined) {
         await chrome.alarms.create(PLUS_EXPIRY_ALARM, { when: claims.exp * 1000 });

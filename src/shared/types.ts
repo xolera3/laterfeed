@@ -183,6 +183,6 @@ declare global {
   const __DEV__: boolean;
   const __LATERFEED_DEV_PLUS__: boolean;
   const __LATERFEED_API_ORIGIN__: string | null;
-  const __LATERFEED_RECEIPT_KEY__: import('./plusAccess').ReceiptKey | null;
+  const __LATERFEED_RECEIPT_TRUST__: import('./plusAccess').ReceiptTrust | null;
 }
 

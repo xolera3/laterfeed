@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { loadEnv } from 'vite';
 import chromeManifest from '../manifest.chrome.json' with { type: 'json' };
 
 const rootDir = resolve(import.meta.dirname, '..');
-const releaseDir = resolve(rootDir, 'dist_release');
 const webExtBin = resolve(rootDir, 'node_modules/web-ext/bin/web-ext.js');
 
 const NUMERIC_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -13,6 +13,7 @@ const TAG_RE = /^v(\d+\.\d+\.\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 function parseArgs(argv) {
   let tag = null;
   let chromeOnly = false;
+  let testing = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--tag') {
@@ -20,11 +21,13 @@ function parseArgs(argv) {
       if (!tag) fail('--tag requires a value (for example: --tag v1.0.0)');
     } else if (arg === '--chrome-only') {
       chromeOnly = true;
+    } else if (arg === '--testing') {
+      testing = true;
     } else {
       fail(`Unknown argument: ${arg}`);
     }
   }
-  return { tag, chromeOnly };
+  return { tag, chromeOnly, testing };
 }
 
 function fail(message) {
@@ -59,11 +62,11 @@ function findSourceMaps(dir, relBase = '') {
   return maps;
 }
 
-function validateDist(dirName, expectedVersion, browser) {
+function validateDist(dirName, expectedVersion, browser, { testing, expectedOrigin }) {
   const dirPath = resolve(rootDir, dirName);
   const manifestPath = resolve(dirPath, 'manifest.json');
   if (!existsSync(manifestPath)) {
-    fail(`Missing ${dirName}/manifest.json. Run "yarn build:${browser}" before packaging.`);
+    fail(`Missing ${dirName}/manifest.json. Run "yarn build:${browser}${testing ? ' --mode testing' : ''}" before packaging.`);
   }
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -72,6 +75,9 @@ function validateDist(dirName, expectedVersion, browser) {
   }
   if (!manifest.permissions?.includes('identity')) {
     fail(`${dirName}/manifest.json is missing the identity permission for live Plus. Rebuild before packaging.`);
+  }
+  if (expectedOrigin && !manifest.host_permissions?.includes(`${expectedOrigin}/*`)) {
+    fail(`${dirName}/manifest.json does not grant access to the ${testing ? 'testing' : 'production'} API configured for this packaging run. Rebuild before packaging.`);
   }
   if (browser === 'chrome' && !manifest.background?.service_worker) {
     fail(`${dirName}/manifest.json is missing Chrome background.service_worker.`);
@@ -96,7 +102,7 @@ function validateDist(dirName, expectedVersion, browser) {
 
   const maps = findSourceMaps(dirPath);
   if (maps.length > 0) {
-    fail(`${dirName} contains sourcemap files (${maps.slice(0, 3).join(', ')}). Build in production mode first.`);
+    fail(`${dirName} contains sourcemap files (${maps.slice(0, 3).join(', ')}). Rebuild in ${testing ? 'testing' : 'production'} mode first.`);
   }
 }
 
@@ -130,11 +136,16 @@ function packTrackedSource(filename) {
   );
 }
 
-const { tag, chromeOnly } = parseArgs(process.argv.slice(2));
-
-if (process.env.__DEV__ === 'true' || process.env.LATERFEED_DEV_PLUS === 'true') {
-  fail('Refusing to package release artifacts with __DEV__=true or LATERFEED_DEV_PLUS=true.');
+const { tag, chromeOnly, testing } = parseArgs(process.argv.slice(2));
+const modeEnv = loadEnv(testing ? 'testing' : 'production', rootDir, 'LATERFEED_');
+if (!testing && (!modeEnv.LATERFEED_API_ORIGIN || !modeEnv.LATERFEED_RECEIPT_PUBLIC_JWK)) {
+  fail('Configure LATERFEED_API_ORIGIN and LATERFEED_RECEIPT_PUBLIC_JWK in .env.production.local or the release environment before packaging.');
 }
+const expectedOrigin = modeEnv.LATERFEED_API_ORIGIN || null;
+const chromeDist = testing ? 'dist_testing/chrome' : 'dist_chrome';
+const firefoxDist = testing ? 'dist_testing/firefox' : 'dist_firefox';
+const releasePath = testing ? 'dist_testing/packages' : 'dist_release';
+const releaseDir = resolve(rootDir, releasePath);
 
 const pkg = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8'));
 validateStoreVersion(pkg.version);
@@ -152,22 +163,23 @@ if (tag !== null) {
   artifactLabel = tag.slice(1);
 }
 
-validateDist('dist_chrome', pkg.version, 'chrome');
+validateDist(chromeDist, pkg.version, 'chrome', { testing, expectedOrigin });
 if (!chromeOnly) {
-  validateDist('dist_firefox', pkg.version, 'firefox');
+  validateDist(firefoxDist, pkg.version, 'firefox', { testing, expectedOrigin });
   rmSync(releaseDir, { recursive: true, force: true });
 }
 
 mkdirSync(releaseDir, { recursive: true });
 
-const chromeZip = `laterfeed-v${artifactLabel}-chrome.zip`;
-packExtension('dist_chrome', chromeZip);
-console.log(`Packaged release artifacts in dist_release/:`);
+const archivePrefix = `laterfeed-v${artifactLabel}${testing ? '-testing' : ''}`;
+const chromeZip = `${archivePrefix}-chrome.zip`;
+packExtension(chromeDist, chromeZip);
+console.log(`Packaged ${testing ? 'testing' : 'release'} artifacts in ${releasePath}/:`);
 console.log(`  - ${chromeZip}`);
 if (!chromeOnly) {
-  const firefoxZip = `laterfeed-v${artifactLabel}-firefox.zip`;
-  const sourceZip = `laterfeed-v${artifactLabel}-firefox-source.zip`;
-  packExtension('dist_firefox', firefoxZip);
+  const firefoxZip = `${archivePrefix}-firefox.zip`;
+  const sourceZip = `${archivePrefix}-firefox-source.zip`;
+  packExtension(firefoxDist, firefoxZip);
   packTrackedSource(sourceZip);
   console.log(`  - ${firefoxZip}`);
   console.log(`  - ${sourceZip}`);
