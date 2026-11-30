@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated:** November 29, 2026
+**Last updated:** November 30, 2026
 
 These Terms govern your use of the LaterFeed website (`https://later.pp.ua`) and LaterFeed Plus (“LaterFeed”, “we”, “us”). By activating a trial or purchasing LaterFeed Plus, you agree to these Terms.
 
@@ -18,7 +18,7 @@ Payments, taxes, and receipts are handled by **Creem** as our Merchant of Record
 
 ## 3. Free Trial
 
-Every account gets a free 7-day trial of Plus with no payment card required. The trial starts only when you explicitly activate it and never turns into an automatic charge.
+Every eligible account gets a free 7-day trial of Plus with no payment card required. Signing in with Google activates the trial automatically if your account is eligible (existing Plus access is restored without using a trial), and it never turns into an automatic charge.
 
 ## 4. Account & Access
 
@@ -36,7 +36,7 @@ As the product evolves, we may update features, move features between Plus and F
 
 ## 6. Suspension or Revocation
 
-We may suspend or revoke Plus access in cases of fraud, abuse, attempts to bypass access checks, a full refund, or a payment dispute/chargeback.
+We may suspend or revoke Plus access in cases of fraud, abuse, attempts to bypass access checks, a full refund, or following manual review of a payment dispute/chargeback.
 
 ## 7. Disclaimer & Limitation of Liability
 

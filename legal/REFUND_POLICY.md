@@ -1,6 +1,6 @@
 # Refund Policy
 
-**Last updated:** November 29, 2026
+**Last updated:** November 30, 2026
 
 Payments for LaterFeed Plus are processed by **Creem** as our Merchant of Record and are also subject to [Creem’s Buyer Terms](https://www.creem.io/buyer-terms).
 
@@ -26,4 +26,6 @@ We reply within **3 business days**. Reaching out directly is always the fastest
 
 ## 4. After a Refund or Dispute
 
-If a full refund is issued or a payment dispute/chargeback is opened, Plus access for that purchase is revoked and the extension returns to Free mode.
+If a full refund is issued, Plus access for that purchase is revoked and the extension returns to Free mode (unless another active entitlement applies).
+
+Opening a payment dispute or chargeback does not automatically revoke Plus access. Disputes are reviewed manually, and access may only be revoked following manual review (for example, if a chargeback is upheld or a full refund is issued).
