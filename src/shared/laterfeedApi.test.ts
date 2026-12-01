@@ -8,7 +8,7 @@ const attemptId = '253a0f76-ae95-4c19-b903-02b2463e5a11';
 const request = vi.fn<typeof fetch>();
 const api = new LaterFeedApi(origin, request);
 const session = { accessToken: token, subjectId: vectors.subjectId, expiresAt: '2027-01-01T00:00:00Z', renewAfter: 180, account: { email: 'alex@example.com' } };
-const offer = { group: 'tier2', plan: 'plus', billingType: 'one_time', amountMinor: 1234, currency: 'USD', trialDurationDays: 14 };
+const offer = { group: 'tier2', plan: 'plus', billingType: 'one_time', amountMinor: 1234, currency: 'USD', trialDurationDays: 14, checkoutAvailable: true };
 const checkout: CheckoutStatus = { attemptId, state: 'Ready', paymentOutcome: 'Unconfirmed',
   offer: { group: 'tier2', amountMinor: 1234, currency: 'USD' }, checkoutUrl: 'https://www.creem.io/test/payment' };
 const snapshot: AccessSnapshot = {
@@ -136,10 +136,33 @@ describe('LaterFeed HTTP and DTO boundary', () => {
       expect(init).toMatchObject({ credentials: 'omit', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal) });
   });
 
+  it('recognizes the pause problem only on checkout creation', async () => {
+    const paused = () => Response.json({ error: 'checkout_unavailable' }, {
+      status: 503, headers: { 'Content-Type': 'application/problem+json; charset=utf-8' },
+    });
+    request.mockResolvedValueOnce(paused()).mockResolvedValueOnce(paused());
+    expect(await api.createCheckout(token, 'stable-key', { timeoutMs: 8000, returnOrigin: 'chrome-extension://laterfeed/' })).toEqual({
+      ok: false, error: { kind: 'checkout-paused', status: 503 },
+    });
+    expect(await api.getCheckout(token, attemptId, { timeoutMs: 8000 })).toEqual({ ok: false, error: { kind: 'server', status: 503 } });
+  });
+
+  it.each([
+    ['{"error":"checkout_dependency_unavailable"}', 'application/problem+json'],
+    ['{"error":"checkout_unavailable"}', 'application/json'],
+    ['invalid JSON', 'application/problem+json'],
+  ])('keeps an ambiguous checkout 503 as a server failure (%s)', async (body, contentType) => {
+    request.mockResolvedValueOnce(new Response(body, { status: 503, headers: { 'Content-Type': contentType } }));
+    expect(await api.createCheckout(token, 'stable-key', { timeoutMs: 8000, returnOrigin: 'chrome-extension://laterfeed/' })).toEqual({
+      ok: false, error: { kind: 'server', status: 503 },
+    });
+  });
+
   it.each([
     { plan: 'free' }, { billingType: 'subscription' }, { currency: 'EUR' }, { amountMinor: 1.5 },
     { amountMinor: 0 }, { amountMinor: Number.MAX_SAFE_INTEGER + 1 }, { trialDurationDays: 0 },
     { trialDurationDays: 2.5 }, { trialDurationDays: undefined }, { group: '' },
+    { checkoutAvailable: undefined }, { checkoutAvailable: 'false' },
   ])('rejects invalid offer terms: %j', async (invalid) => {
     request.mockResolvedValueOnce(Response.json({ ...offer, ...invalid }));
     expect(await api.getOffer()).toEqual({ ok: false, error: { kind: 'invalid-response' } });

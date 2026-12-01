@@ -10,7 +10,7 @@ import { EMPTY_PLUS_STATE } from '../../../shared/laterfeedPlus';
 
 const offer = {
   group: 'test', plan: 'plus', billingType: 'one_time', amountMinor: 1234,
-  currency: 'USD', trialDurationDays: 14,
+  currency: 'USD', trialDurationDays: 14, checkoutAvailable: true,
 };
 const request = vi.fn<typeof fetch>();
 const sendMessage = vi.fn();
@@ -74,6 +74,58 @@ describe('Plus offer in the real component', () => {
     expect(screen.getByText(/Trial is available once per account/)).toHaveTextContent('Free needs no account.');
     expect(flow.hasAccess).toBe(false);
     expect(request).toHaveBeenCalledOnce();
+  });
+
+  it.each(['popup', 'full'] as const)('shows price and trial with checkout paused in %s', async surface => {
+    request.mockResolvedValueOnce(Response.json({ ...offer, checkoutAvailable: false }));
+    render(PlusPage, { flow: new PlusStore(), surface, onBack: vi.fn() });
+    const notice = await screen.findByText('Payment temporarily unavailable.');
+    expect(notice).toBeVisible();
+    expect(screen.getByText('Please check back later.')).toBeVisible();
+    const price = screen.getByText('$12.34');
+    expect(price).toBeVisible();
+    expect(notice.closest('[role="status"]')).not.toContainElement(price);
+    expect(screen.getByText('Try 14 days free')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
+  });
+
+  it('applies a checkout pause immediately and ignores availability from an earlier offer read', async () => {
+    const flow = new PlusStore();
+    const view = render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
+    const buy = await screen.findByRole('button', { name: /^Buy Plus/ });
+    await waitFor(() => expect(buy).toBeEnabled());
+    let finish: (value: Response) => void = () => { throw new Error('Offer read did not start'); };
+    request.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
+    const earlierOffer = flow.loadOffer();
+    sendMessage.mockResolvedValueOnce({ ok: true, state: {
+      configured: true, account: null, busy: false, plus: { ...EMPTY_PLUS_STATE, error: 'checkout-paused' },
+    } });
+    buy.focus();
+    await fireEvent.click(buy);
+    expect((await screen.findByText('Payment temporarily unavailable.')).closest('[role="status"]')).toHaveFocus();
+    expect(screen.getByText('$12.34')).toBeVisible();
+    await act(async () => { finish(Response.json({ ...offer, amountMinor: 1300 })); await earlierOffer; });
+    expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
+    expect(screen.getByText('$13')).toBeVisible();
+    view.unmount();
+    render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
+    expect(await screen.findByRole('button', { name: /^Buy Plus/ })).toBeEnabled();
+  });
+
+  it.each(['ready', 'failed', 'expired'] as const)('keeps payment checks and only allows continuation of a live attempt (%s)', async checkout => {
+    history.replaceState(null, '', `?offer=paused&checkout=${checkout}`);
+    const flow = new PlusPreviewStore();
+    render(PlusPage, { flow, surface: 'full', onBack: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Check payment' })).toBeEnabled();
+    if (checkout === 'ready') {
+      expect(screen.getByRole('button', { name: 'Continue payment' })).toBeEnabled();
+    } else {
+      expect(screen.getByText('Payment temporarily unavailable.')).toBeVisible();
+      expect(screen.getByText('Please check back later.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Create new payment link|Try payment again/ })).not.toBeInTheDocument();
+    }
+    flow.destroy();
   });
 
   it('coalesces loading and keeps settings unchanged through failure, retry and cancellation', async () => {

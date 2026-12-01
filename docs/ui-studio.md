@@ -47,7 +47,7 @@ Base: `http://127.0.0.1:4173/src/pages/options/preview/`.
 | `page` | Studio only: `settings` (default), `plus`, `about`, `identity`. Direct app uses `#plus` / `#about`, otherwise settings. |
 | `scenario` | `free`, `trial`, `purchased`, `ended`. Explicitly resets isolated preview data **on each page load**, including reload. Omit to continue the saved interactive session. |
 | `profile` | `personal`, `work`. Selects a synthetic YouTube profile; applied after scenario reset. Omit to preserve the saved profile (or Personal after reset). |
-| `offer` | `ready` (default), `loading`, `unavailable`. |
+| `offer` | `ready` (default), `paused` (price and trial with no new checkout), `loading`, `unavailable`. |
 | `checkout` | `none` (default), `saved`, `pending`, `unknown`, `ready`, `failed`, `expired`, `completed`. |
 | `ui` | `ready` (default), `checking`, `signing-in`, `worker-busy`, `cancelled`, `access-error`, `signout-error`, `signed-in-free`, `long-email`. |
 | `identityScenario` | Studio account page only; see Identity preview below. Direct `identity.html` uses its own `scenario` values. |
@@ -106,6 +106,7 @@ The live offer reads current price/duration from the service. Google sign-in, tr
 Offer review links (use **Reset to Free** if an earlier preview has access):
 
 - [Popup offer](http://127.0.0.1:4173/src/pages/options/preview/index.html?page=plus&surface=popup&offer=ready)
+- [Popup with purchases paused](http://127.0.0.1:4173/src/pages/options/preview/app.html?surface=popup&scenario=free&offer=paused#plus)
 - [Full-page loading](http://127.0.0.1:4173/src/pages/options/preview/index.html?page=plus&surface=full&offer=loading)
 - [Popup failure and retry](http://127.0.0.1:4173/src/pages/options/preview/index.html?page=plus&surface=popup&offer=unavailable)
 

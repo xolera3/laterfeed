@@ -551,6 +551,32 @@ describe('LaterFeed account workflow', () => {
     expect(open).toHaveBeenCalledExactlyOnceWith('https://www.creem.io/test/payment');
   });
 
+  it.each(['LATERFEED_CHECKOUT', 'LATERFEED_CHECKOUT_STATE'] as const)('clears only a key the server declined during a pause (%s)', async action => {
+    const noAttempt = { ...continuation, attemptId: null };
+    saved = savedPlus(action === 'LATERFEED_CHECKOUT_STATE' ? noAttempt : null);
+    api.createCheckout.mockResolvedValueOnce({ ok: false, error: { kind: 'checkout-paused', status: 503 } });
+    const service = account();
+    expect(await service.handle(action)).toMatchObject({ state: { plus: { error: 'checkout-paused', checkout: 'none' } } });
+    expect(saved?.plus?.checkout).toBeNull();
+    expect(api.createCheckout).toHaveBeenCalledOnce();
+    if (action === 'LATERFEED_CHECKOUT_STATE') expect(api.createCheckout.mock.calls[0]?.[1]).toBe(continuation.key);
+    expect(api.getCheckout).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('continues a saved attempt if POST replay succeeds while new purchases are paused', async () => {
+    saved = savedPlus({ ...continuation, attemptId: null });
+    const service = account();
+    expect(await service.handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { checkout: 'ready', error: null } } });
+    expect(saved?.plus?.checkout).toEqual(continuation);
+    expect(api.createCheckout.mock.calls.map(([, key]) => key)).toEqual([continuation.key]);
+    expect(open).not.toHaveBeenCalled();
+    await service.handle('LATERFEED_CHECKOUT');
+    expect(api.getCheckout).toHaveBeenCalledOnce();
+    expect(api.createCheckout).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   it('starts trial only after sign-in and returns no credential or receipt', async () => {
     const result = await account().handle('LATERFEED_SIGN_IN');
     expect(result).toMatchObject({ state: { plus: { access: 'trial', trialEndsAt: endsAt } } });

@@ -46,6 +46,10 @@
 .plus-purchased-summary h3 { font-size: 20px; }
 .plus-purchased-thanks { color: var(--text-light); text-wrap: pretty; }
 .plus-sign-in > div, .plus-offer-terms > div { display: flex; flex-direction: column; gap: 5px; }
+.plus-offer-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.plus-offer-title .plus-price { color: var(--text-main); font-weight: 600; }
+.plus-checkout-notice { display: grid; gap: 2px; }
+.plus-checkout-notice strong { color: var(--text-light); font-weight: 600; }
 .plus-main-action { justify-content: center; width: 100%; min-height: 42px; text-decoration: none; }
 .plus-main-action svg { flex-shrink: 0; }
 .plus-main-action[aria-disabled="true"] { opacity: .5; cursor: wait; }

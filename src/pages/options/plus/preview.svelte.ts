@@ -46,6 +46,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     const offer = new SvelteURLSearchParams(window.location.search).get('offer');
     if (offer === 'loading') this.offerState = { status: 'loading' };
     if (offer === 'unavailable') this.offerState = { status: 'unavailable', reason: 'unavailable' };
+    if (offer === 'paused') this.offerState = { status: 'ready', offer: PREVIEW_OFFER, checkoutPaused: true };
     switch (new SvelteURLSearchParams(window.location.search).get('ui')) {
       case 'checking': this.initialized = false; break;
       case 'signing-in': this.busy = true; this.progress = 'signing-in'; break;
@@ -223,7 +224,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     const params = new SvelteURLSearchParams(window.location.search);
     url.searchParams.set('surface', 'full');
     const offer = params.get('offer');
-    if (offer === 'loading' || offer === 'unavailable') url.searchParams.set('offer', offer);
+    if (offer === 'loading' || offer === 'unavailable' || offer === 'paused') url.searchParams.set('offer', offer);
     if (this.checkoutStatus !== 'none') url.searchParams.set('checkout', this.checkoutStatus);
     const ui = params.get('ui');
     if (ui) url.searchParams.set('ui', ui);

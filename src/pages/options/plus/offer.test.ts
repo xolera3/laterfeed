@@ -3,9 +3,9 @@ import { loadPlusOffer } from './offer';
 import type { ApiError, LaterFeedApi } from '../../../shared/laterfeedApi';
 const offer = { group: 'tier2', plan: 'plus', billingType: 'one_time', amountMinor: 1234, currency: 'USD', trialDurationDays: 14 } as const;
 describe('Plus offer presentation', () => {
-  it('renders API terms without a fallback price or trial duration', async () => {
-    const getOffer = vi.fn<LaterFeedApi['getOffer']>().mockResolvedValue({ ok: true, value: offer });
-    expect(await loadPlusOffer({ getOffer })).toEqual({ status: 'ready', offer });
+  it.each([true, false])('keeps API terms with checkout availability %s', async checkoutAvailable => {
+    const getOffer = vi.fn<LaterFeedApi['getOffer']>().mockResolvedValue({ ok: true, value: { ...offer, checkoutAvailable } });
+    expect(await loadPlusOffer({ getOffer })).toEqual({ status: 'ready', offer, checkoutPaused: checkoutAvailable ? undefined : true });
     expect(getOffer).toHaveBeenCalledOnce();
   });
 

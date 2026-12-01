@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.stubGlobal('__LATERFEED_API_ORIGIN__', 'https://api.example.test');
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
     group: 'test', plan: 'plus', billingType: 'one_time', amountMinor: 1250,
-    currency: 'USD', trialDurationDays: 14,
+    currency: 'USD', trialDurationDays: 14, checkoutAvailable: true,
   })));
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.spyOn(document.body, 'scrollTo').mockImplementation(() => {});

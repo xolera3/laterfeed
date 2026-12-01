@@ -17,7 +17,7 @@
   let error = $state(initialized ? '' : 'Preview storage is unavailable.');
   let snapshot = $state(readPreviewState());
   const scenario = $derived(snapshot.phase === 'ended' ? 'ended' : snapshot.access);
-  let offerScenario = $state(['loading', 'unavailable'].includes(params.get('offer') ?? '') ? params.get('offer') ?? 'ready' : 'ready');
+  let offerScenario = $state(['loading', 'unavailable', 'paused'].includes(params.get('offer') ?? '') ? params.get('offer') ?? 'ready' : 'ready');
   const offerQuery = $derived(offerScenario === 'ready' ? '' : `&offer=${offerScenario}`);
   let checkoutScenario = $state(params.get('checkout') ?? 'none');
   const checkoutQuery = $derived(checkoutScenario === 'none' ? '' : `&checkout=${encodeURIComponent(checkoutScenario)}`);
@@ -122,6 +122,7 @@
     <label>Public offer
       <select bind:value={offerScenario}>
         <option value="ready">Available · example price</option>
+        <option value="paused">Payments paused · example price</option>
         <option value="loading">Loading</option>
         <option value="unavailable">Unavailable · retry</option>
       </select>

@@ -25,12 +25,15 @@ const PlusOfferSchema = v.object({
   group: v.pipe(v.string(), v.minLength(1)), plan: v.literal('plus'), billingType: v.literal('one_time'),
   amountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(1)), currency: v.literal('USD'),
   trialDurationDays: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  checkoutAvailable: v.boolean(),
 });
+const CheckoutPausedProblemSchema = v.object({ error: v.literal('checkout_unavailable') });
 export type PlusOffer = v.InferOutput<typeof PlusOfferSchema>;
 export const LATERFEED_REQUEST_TIMEOUT_MS = 20_000;
 export type ApiError =
   | { kind: 'offline' | 'network' | 'timeout' | 'invalid-response' }
   | { kind: 'unauthorized' | 'rejected' | 'server'; status: number }
+  | { kind: 'checkout-paused'; status: 503 }
   | { kind: 'rate-limited'; status: number; retryAt?: number };
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError };
 interface RequestOptions { token?: string; timeoutMs?: number }
@@ -63,6 +66,12 @@ export class LaterFeedApi {
       if (status === 429) {
         const retryAt = retryAfter(response);
         return { ok: false, error: { kind: 'rate-limited', status, ...(retryAt === undefined ? {} : { retryAt }) } };
+      }
+      if (status === 503 && path === 'checkouts' && init.method === 'POST'
+        && response.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase() === 'application/problem+json') {
+        const problem: unknown = await response.json().catch(() => null);
+        if (deadline.aborted) return { ok: false, error: { kind: 'timeout' } };
+        if (v.is(CheckoutPausedProblemSchema, problem)) return { ok: false, error: { kind: 'checkout-paused', status } };
       }
       if (status >= 500) return { ok: false, error: { kind: 'server', status } };
       if (status >= 400) return { ok: false, error: { kind: 'rejected', status } };

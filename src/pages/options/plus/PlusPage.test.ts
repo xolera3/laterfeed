@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.stubGlobal('chrome', { runtime: { sendMessage } });
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({
     group: 'test', plan: 'plus', billingType: 'one_time', amountMinor: 1000,
-    currency: 'USD', trialDurationDays: 7,
+    currency: 'USD', trialDurationDays: 7, checkoutAvailable: true,
   })));
   sendMessage.mockReset();
   preview = new PlusPreviewStore();

@@ -399,6 +399,11 @@ export class LaterFeedAccount {
       const result = pending.attemptId
         ? await api.getCheckout(session.accessToken, pending.attemptId, options)
         : await api.createCheckout(session.accessToken, pending.key, { ...options, returnOrigin: chrome.runtime.getURL('') });
+      if (!pending.attemptId && !result.ok && result.error.kind === 'checkout-paused') {
+        // The server honors accepted keys during a pause, so this key was declined.
+        if (!await this.store.updatePlusIfCurrent(session.accessToken, { ...plus, checkout: null })) throw new AccessError('signed-out');
+        throw new AccessError('checkout-paused');
+      }
       const status = await this.apiValue(session, result, 'checkout');
       if (pending.attemptId && status.attemptId !== pending.attemptId) throw new AccessError('invalid-response');
       pending = { ...pending, attemptId: status.attemptId };

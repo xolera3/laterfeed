@@ -11,7 +11,7 @@ import { LaterFeedApi } from '../../../shared/laterfeedApi';
 
 type PlusErrorCode = LaterFeedAuthError | NonNullable<LaterFeedPlusState['error']>;
 
-const errorMessages: Record<PlusErrorCode, string> = {
+const errorMessages: Record<Exclude<PlusErrorCode, 'checkout-paused'>, string> = {
   unconfigured: 'Plus isn’t configured in this build.',
   offline: 'No internet connection.',
   unavailable: 'LaterFeed is temporarily unavailable.',
@@ -34,7 +34,7 @@ const errorMessages: Record<PlusErrorCode, string> = {
 
 const isTransientUnavailable = (error: PlusErrorCode | null): boolean => error === 'unavailable' || error === 'offline';
 
-function formatError(code: PlusErrorCode, action: LaterFeedAccountAction, hasSavedCheckout = false): string {
+function formatError(code: Exclude<PlusErrorCode, 'checkout-paused'>, action: LaterFeedAccountAction, hasSavedCheckout = false): string {
   if (code === 'offline') {
     if (action === 'LATERFEED_SIGN_OUT') return 'No internet connection. Session kept on this device.';
     if (hasSavedCheckout) return 'No internet connection. Your payment attempt is saved.';
@@ -103,11 +103,17 @@ export class PlusStore implements PlusFlow {
   }
   private async fetchOffer(origin: string): Promise<void> {
     // Revalidate a known offer without replacing it with a loading placeholder.
-    if (this.offerState.status !== 'ready') this.offerState = { status: 'loading' };
-    try { this.offerState = await loadPlusOffer(new LaterFeedApi(origin)); }
+    if (this.offerState.status !== 'ready') this.offerState = { status: 'loading', checkoutPaused: this.offerState.checkoutPaused };
+    const previous = this.offerState;
+    try {
+      const state = await loadPlusOffer(new LaterFeedApi(origin));
+      // An in-flight offer read can predate a definitive pause response from checkout.
+      this.offerState = state.status === 'ready' && this.offerState === previous
+        ? state : { ...state, checkoutPaused: this.offerState.checkoutPaused ?? state.checkoutPaused };
+    }
     catch {
       logger.error('Failed to load the LaterFeed Plus offer');
-      this.offerState = { status: 'unavailable', reason: 'unavailable' };
+      this.offerState = { status: 'unavailable', reason: 'unavailable', checkoutPaused: this.offerState.checkoutPaused };
     }
     finally { this.offerRequest = undefined; }
   }
@@ -132,10 +138,12 @@ export class PlusStore implements PlusFlow {
     await this.run('LATERFEED_PLUS_REFRESH', { checkCheckout: true, silent: true });
   }
   async restartCheckout(surface: 'popup' | 'full'): Promise<void> {
+    if (this.offerState.checkoutPaused) return;
     await this.run('LATERFEED_CHECKOUT_RESTART', { openFullView: surface === 'popup' });
   }
 
   async checkout(surface: 'popup' | 'full'): Promise<void> {
+    if (this.offerState.checkoutPaused && this.checkoutStatus === 'none') return;
     // The worker owns sign-in and checkout continuation even after this popup closes.
     await this.run('LATERFEED_CHECKOUT', { openFullView: surface === 'popup' });
   }
@@ -200,7 +208,10 @@ export class PlusStore implements PlusFlow {
     // Preserve the ended notice when an access check downgrades a previously active account.
     if (this.account && previous !== 'free' && this.access === 'free') this.plus.ended = true;
     const error = !result.ok ? result.error : state.plus?.error ?? null;
-    if (silent && this.hasAccess && isTransientUnavailable(error)) {
+    if (error === 'checkout-paused') {
+      this.offerState = { ...this.offerState, checkoutPaused: true };
+      this.error = '';
+    } else if (silent && this.hasAccess && isTransientUnavailable(error)) {
       this.plus.error = null;
       this.error = '';
     } else {
