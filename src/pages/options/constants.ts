@@ -54,8 +54,7 @@ export const DISPLAY_MODE_CARDS: readonly DisplayModeCard[] = [
 export const GITHUB_REPO_URL = 'https://github.com/xolera3/laterfeed';
 export const GITHUB_ISSUES_URL = `${GITHUB_REPO_URL}/issues`;
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
-export const GITHUB_BUG_URL = `${GITHUB_REPO_URL}/issues/new?template=bug_report.yml`;
-export const GITHUB_FEATURE_URL = `${GITHUB_REPO_URL}/issues/new?template=feature_request.yml`;
+export const GITHUB_DISCUSSIONS_URL = `${GITHUB_REPO_URL}/discussions`;
 export const SUPPORT_EMAIL = 'support@later.pp.ua';
 const LATERFEED_SITE_URL = 'https://later.pp.ua';
 export const PRIVACY_POLICY_URL = `${LATERFEED_SITE_URL}/privacy`;

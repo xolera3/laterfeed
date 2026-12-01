@@ -3,6 +3,11 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import AboutPage from './AboutPage.svelte';
 import { createPreviewDiagnostics } from '../preview/diagnostics';
+import {
+  GITHUB_DISCUSSIONS_URL,
+  GITHUB_RELEASES_URL,
+  SUPPORT_EMAIL,
+} from '../constants';
 
 describe('AboutPage', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -67,5 +72,20 @@ describe('AboutPage', () => {
     render(AboutPage, { onBack: vi.fn(), diagnostics: createPreviewDiagnostics(null) });
 
     expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+  });
+
+  it('copies the support email and links to the email, discussions, and release notes', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { userAgent: '', clipboard: { writeText } });
+    render(AboutPage, { onBack: vi.fn(), diagnostics: createPreviewDiagnostics(null) });
+
+    expect(screen.getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy email' }));
+    expect(writeText).toHaveBeenCalledWith(SUPPORT_EMAIL);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+
+    expect(screen.getByRole('link', { name: 'What’s New' })).toHaveAttribute('href', GITHUB_RELEASES_URL);
+    expect(screen.getByRole('link', { name: 'GitHub Discussions' })).toHaveAttribute('href', GITHUB_DISCUSSIONS_URL);
+    expect(screen.queryByRole('link', { name: 'Privacy' })).not.toBeInTheDocument();
   });
 });

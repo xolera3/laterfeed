@@ -2,14 +2,13 @@
   import { commands } from '../../../../manifest.json';
   import { logger } from '../../../shared/logger';
   import {
-    GITHUB_BUG_URL,
-    GITHUB_FEATURE_URL,
+    GITHUB_DISCUSSIONS_URL,
     GITHUB_RELEASES_URL,
+    SUPPORT_EMAIL,
   } from '../constants';
   import ArrowLeftIcon from '../icons/ArrowLeftIcon.svelte';
-  import BugIcon from '../icons/BugIcon.svelte';
-  import LightbulbIcon from '../icons/LightbulbIcon.svelte';
-  import GithubIcon from '../icons/GithubIcon.svelte';
+  import CheckIcon from '../icons/CheckIcon.svelte';
+  import CopyIcon from '../icons/CopyIcon.svelte';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import DiagnosticsSection from './DiagnosticsSection.svelte';
   import type { DiagnosticsControls } from '../diagnosticsControls';
@@ -35,6 +34,26 @@
     ? 'https://support.mozilla.org/en-US/kb/manage-extension-shortcuts-firefox'
     : 'https://developer.chrome.com/docs/extensions/reference/api/commands#scope';
   let shortcutSettingsFailed = $state(false);
+  let copyState = $state<'idle' | 'copying' | 'copied' | 'failed'>('idle');
+  const copyLabel = $derived(copyState === 'copied' ? 'Copied' : 'Copy email');
+
+  $effect(() => {
+    if (copyState !== 'copied') return;
+    const timer = setTimeout(() => { copyState = 'idle'; }, 2000);
+    return () => clearTimeout(timer);
+  });
+
+  async function copyEmail() {
+    if (copyState === 'copying') return;
+    copyState = 'copying';
+    try {
+      await navigator.clipboard.writeText(SUPPORT_EMAIL);
+      copyState = 'copied';
+    } catch (error) {
+      logger.warn('Could not copy the support email', error);
+      copyState = 'failed';
+    }
+  }
 
   function formatShortcut(keys: { default: string; mac: string }): string {
     return isMac ? keys.mac.replace('Alt+', 'Option+') : keys.default;
@@ -129,41 +148,56 @@
   <div class="group-header">
     <h2>Resources & Support</h2>
   </div>
-  <div class="about-links">
-    <a
-      href={GITHUB_BUG_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="about-link"
-      title="Report a bug on GitHub"
-    >
-      <BugIcon class="about-link-icon" size={16} />
-      <span>Report a Bug</span>
-      <ExternalLinkIcon class="about-link-external" size={12} />
-    </a>
 
-    <a
-      href={GITHUB_FEATURE_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="about-link"
-      title="Suggest a feature on GitHub"
-    >
-      <LightbulbIcon class="about-link-icon" size={16} />
-      <span>Suggest a Feature</span>
-      <ExternalLinkIcon class="about-link-external" size={12} />
-    </a>
+  <div class="support-resources">
+    <div>
+      <a
+        href={GITHUB_DISCUSSIONS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="resource-link"
+      >
+        <span>GitHub Discussions</span>
+        <ExternalLinkIcon class="resource-link-external" size={12} />
+      </a>
+      <p class="support-hint">Ask questions or suggest ideas.</p>
+    </div>
+
+    <div>
+      <div class="support-address">
+        <a class="resource-link support-email" href="mailto:{SUPPORT_EMAIL}">{SUPPORT_EMAIL}</a>
+        <button
+          type="button"
+          class="support-copy"
+          class:is-copied={copyState === 'copied'}
+          aria-label={copyLabel}
+          title={copyLabel}
+          aria-disabled={copyState === 'copying'}
+          onclick={copyEmail}
+        >
+          {#if copyState === 'copied'}
+            <CheckIcon size={14} />
+          {:else}
+            <CopyIcon size={14} />
+          {/if}
+          <span class="visually-hidden" aria-live="polite">{copyLabel}</span>
+        </button>
+      </div>
+      <p class="support-hint">Report a bug or get help with Plus.</p>
+      {#if copyState === 'failed'}
+        <p class="support-copy-error" role="status">Could not copy. Select and copy the address above.</p>
+      {/if}
+    </div>
 
     <a
       href={GITHUB_RELEASES_URL}
       target="_blank"
       rel="noopener noreferrer"
-      class="about-link"
+      class="resource-link"
       title="View release notes on GitHub"
     >
-      <GithubIcon class="about-link-icon" size={16} />
-      <span>Release Notes on GitHub</span>
-      <ExternalLinkIcon class="about-link-external" size={12} />
+      <span>What’s New</span>
+      <ExternalLinkIcon class="resource-link-external" size={12} />
     </a>
   </div>
 </section>
@@ -311,46 +345,96 @@
   outline-offset: 2px;
 }
 
-.about-links {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.support-resources {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
 }
 
-.about-link {
+.support-hint {
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.support-address {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.support-email {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.support-copy {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.support-copy:hover {
+  background-color: var(--card-hover-bg);
+  color: var(--text-main);
+}
+
+.support-copy.is-copied {
+  color: var(--success-color);
+}
+
+.support-copy:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.support-copy-error {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--error-color);
+  line-height: 1.4;
+}
+
+.resource-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--text-light);
   text-decoration: none;
+  text-underline-offset: 2px;
   font-size: var(--text-sm);
   font-weight: 500;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  transition: color var(--transition-fast), background-color var(--transition-fast);
-  align-self: flex-start;
+  line-height: 1.3;
+  transition: color var(--transition-fast);
 }
 
-.about-link:hover {
+.resource-link:hover {
   color: var(--text-main);
-  background-color: var(--card-hover-bg);
+  text-decoration: underline;
 }
 
-.about-link:focus-visible {
+.resource-link:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
   color: var(--text-main);
 }
 
-.about-link :global(.about-link-icon) {
-  flex-shrink: 0;
-  color: currentColor;
-}
-
-.about-link :global(.about-link-external) {
+.resource-link :global(.resource-link-external) {
   flex-shrink: 0;
   color: var(--text-muted);
-  opacity: 0.7;
+  opacity: 0.75;
 }
 
 :global(:where(html.is-compact)) .subview-header {
@@ -381,6 +465,11 @@
 :global(:where(html.is-compact)) .faq-thread {
   padding-left: 10px;
   margin-left: 1px;
+}
+
+:global(:where(html.is-compact)) .support-hint,
+:global(:where(html.is-compact)) .resource-link {
+  font-size: var(--text-xs);
 }
 
 :global(:where(html.is-compact)) .faq-answer {
