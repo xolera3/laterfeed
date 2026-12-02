@@ -6,13 +6,14 @@
   import DisplayModeDiagram from './DisplayModeDiagram.svelte';
   import { getPlusContext } from '../plus/flow';
   import PlusMarker from '../plus/PlusMarker.svelte';
+  import { settingRequiresPlus } from '../../../shared/plusSettings';
 
   const store = getSettingsContext();
   const plus = getPlusContext();
   const selectedMode = $derived(store.settings.displayMode);
 
   function handleModeSelect(mode: DisplayMode) {
-    if (mode === 'full-feed' && plus && !plus.canUseFullFeed) {
+    if (settingRequiresPlus('displayMode', mode) && plus && !plus.hasAccess) {
       plus.request();
       return;
     }
@@ -28,7 +29,7 @@
 
   function handleHorizontalChange(e: Event) {
     if (!(e.currentTarget instanceof HTMLInputElement)) return;
-    if (e.currentTarget.checked && plus && !plus.canUseHorizontalTopRow) {
+    if (settingRequiresPlus('horizontalTopRow', e.currentTarget.checked) && plus && !plus.hasAccess) {
       e.currentTarget.checked = store.settings.horizontalTopRow;
       plus.request();
       return;
@@ -61,7 +62,7 @@
           onchange={() => handleModeSelect(card.mode)}
         />
         <div class="mode-card-header">
-          <h3>{card.label}{#if card.mode === 'full-feed' && plus?.initialized && !plus.canUseFullFeed}<PlusMarker />{/if}</h3>
+          <h3>{card.label}{#if settingRequiresPlus('displayMode', card.mode) && plus?.initialized && !plus.hasAccess}<PlusMarker />{/if}</h3>
           <div class="card-select-indicator" aria-hidden="true">
             <CheckIcon />
           </div>
@@ -77,7 +78,7 @@
   {#if selectedMode === 'first-row' || selectedMode === 'first-row-and-mixed'}
     <div class="setting-item shuffle-option-row">
       <div class="setting-info">
-        <label for="horizontal-top-row">Scrollable Top Row{#if plus?.initialized && !plus.canUseHorizontalTopRow}<PlusMarker />{/if}</label>
+        <label for="horizontal-top-row">Scrollable Top Row{#if plus?.initialized && !plus.hasAccess}<PlusMarker />{/if}</label>
         <span class="description">Scroll horizontally through more saved videos in the top row.</span>
       </div>
       <div class="setting-control">

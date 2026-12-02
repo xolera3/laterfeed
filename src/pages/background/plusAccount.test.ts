@@ -107,7 +107,7 @@ describe('LaterFeed account workflow', () => {
       'LATERFEED_SIGN_IN', 'LATERFEED_SIGN_OUT', 'LATERFEED_CHECKOUT', 'LATERFEED_CHECKOUT_RESTART'] as const) {
       expect(await service.handle(action, true)).toMatchObject({ ok: true, state: {
         configured: false, busy: false, account: null,
-        plus: { access: 'development', ended: false, error: null, checkout: 'none', trialEndsAt: null },
+        plus: { access: 'development', checkout: 'none' },
       } });
       expect(await service.hasPlusAccess()).toBe(true);
     }
@@ -180,7 +180,7 @@ describe('LaterFeed account workflow', () => {
   });
 
   it.each(['LATERFEED_AUTH_STATE', 'LATERFEED_PLUS_REFRESH', 'LATERFEED_CHECKOUT_STATE', 'LATERFEED_ACCOUNT_UPDATE'] as const)('leaves an anonymous installation unchanged on %s', async (action) => {
-    expect(await account().handle(action)).toMatchObject({ state: { account: null, plus: { access: 'free', error: null, checkout: 'none' } } });
+    expect(await account().handle(action)).toMatchObject({ state: { account: null, plus: { access: 'free', checkout: 'none' } } });
     expect(changed).not.toHaveBeenCalled();
     expectNoApiCalls();
     expect(saved).toBeNull();
@@ -190,12 +190,27 @@ describe('LaterFeed account workflow', () => {
     saved = savedPlus();
     changed.mockRejectedValueOnce(new Error('Unavailable'));
     const service = account();
-    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ state: { account: null, plus: { error: 'settings-reset' } } });
+    expect(await service.handle('LATERFEED_SIGN_OUT')).toMatchObject({ plusError: 'settings-reset', state: { account: null } });
     expect(saved).toBeNull();
-    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { plus: { error: null } } });
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { account: null } });
     expect(changed).toHaveBeenCalledOnce();
-    await service.handle('LATERFEED_SIGN_OUT');
+    const restarted = account();
+    expect((await restarted.handle('LATERFEED_RETRY_SETTINGS_RESET')).plusError).toBeUndefined();
     expect(changed).toHaveBeenCalledTimes(2);
+    expect(identity.handle).toHaveBeenCalledExactlyOnceWith('LATERFEED_SIGN_OUT');
+  });
+
+  it('does not reset settings or sign out a newly signed-in account on stale cleanup retry', async () => {
+    saved = savedPlus();
+    changed.mockRejectedValueOnce(new Error('Unavailable'));
+    const service = account();
+    expect((await service.handle('LATERFEED_SIGN_OUT')).plusError).toBe('settings-reset');
+    await service.handle('LATERFEED_SIGN_IN');
+    changed.mockClear();
+    identity.handle.mockClear();
+    expect(await service.handle('LATERFEED_RETRY_SETTINGS_RESET')).toMatchObject({ state: { plus: { access: 'trial' } } });
+    expect(identity.handle).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it('schedules renewal before a short session expires even when the receipt lasts longer', async () => {
@@ -315,10 +330,10 @@ describe('LaterFeed account workflow', () => {
     }, store, { getRedirectURL: vi.fn(), launchWebAuthFlow: vi.fn() }, notify);
     const service = account(auth);
     expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({
-      ok: true, state: { account: null, plus: { access: 'trial', checkout: 'saved', error: null } },
+      ok: true, state: { account: null, plus: { access: 'trial', checkout: 'saved' } },
     });
     expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({
-      ok: true, state: { account: null, plus: { access: 'trial', checkout: 'saved', error: null } },
+      ok: true, state: { account: null, plus: { access: 'trial', checkout: 'saved' } },
     });
     expect(saved).toEqual(initial);
     expect(renewSession).not.toHaveBeenCalled();
@@ -353,7 +368,7 @@ describe('LaterFeed account workflow', () => {
   it('removes only the checked session, downgrades and notifies on unauthorized access', async () => {
     saved = savedPlus();
     api.getAccess.mockResolvedValueOnce({ ok: false, error: { kind: 'unauthorized', status: 401 } });
-    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { account: null, plus: { access: 'free', error: 'signed-out' } } });
+    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ plusError: 'signed-out', state: { account: null, plus: { access: 'free' } } });
     expect(changed).toHaveBeenCalledExactlyOnceWith(null, true);
     expect(notify).toHaveBeenCalledOnce();
   });
@@ -362,6 +377,8 @@ describe('LaterFeed account workflow', () => {
     saved = savedPlus(continuation);
     const service = account();
     await service.handle('LATERFEED_CHECKOUT');
+    expect(await service.handle('LATERFEED_AUTH_STATE')).toMatchObject({ state: { plus: { checkout: 'ready' } } });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { checkout: 'ready' } } });
     api.getCheckout.mockResolvedValueOnce({ ok: true, value: checkoutStatus('Expired') });
     await service.handle('LATERFEED_CHECKOUT_STATE');
     expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({ action: 'LATERFEED_CHECKOUT_STATE', state: { plus: { checkout: 'expired' } } });
@@ -374,9 +391,45 @@ describe('LaterFeed account workflow', () => {
     const service = account();
     await service.handle('LATERFEED_CHECKOUT');
     await service.handle('LATERFEED_AUTH_STATE');
-    expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({ action: 'LATERFEED_CHECKOUT', state: { plus: {
-          checkout: outcome === 'failed' ? 'failed' : 'saved', error: outcome === 'failed' ? null : 'checkout-unavailable',
-        } } });
+    const update = await service.handle('LATERFEED_ACCOUNT_UPDATE');
+    expect(update.plusError).toBe(outcome === 'failed' ? undefined : 'checkout-unavailable');
+    expect(update).toMatchObject({ action: 'LATERFEED_CHECKOUT', state: { plus: { checkout: outcome === 'failed' ? 'failed' : 'saved' } } });
+  });
+
+  it.each(['subject', 'key'] as const)('does not reuse purchase feedback after the checkout %s changes', async changedField => {
+    saved = savedPlus(continuation);
+    const service = account();
+    await service.handle('LATERFEED_CHECKOUT');
+    api.getCheckout.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
+    await service.handle('LATERFEED_CHECKOUT_STATE');
+    expect((await service.handle('LATERFEED_ACCOUNT_UPDATE')).plusError).toBe('checkout-unavailable');
+    const subjectId = changedField === 'subject' ? attemptId : vectors.subjectId;
+    const checkout = changedField === 'key' ? { ...continuation, key: 'other-purchase-key' } : continuation;
+    saved = { ...session(), subjectId, plus: { activationPending: false, snapshot: null, checkout } };
+    const update = await service.handle('LATERFEED_ACCOUNT_UPDATE');
+    expect(update.plusError).toBeUndefined();
+    expect(update).toMatchObject({ state: { account: { subjectId }, plus: { checkout: 'saved' } } });
+  });
+
+  it('does not replay the error of an ordinary refresh after access succeeds', async () => {
+    saved = savedPlus();
+    const service = account();
+    api.getAccess.mockResolvedValueOnce({ ok: false, error: { kind: 'network' } });
+    expect((await service.handle('LATERFEED_PLUS_REFRESH')).plusError).toBe('unavailable');
+    expect((await service.handle('LATERFEED_PLUS_REFRESH')).plusError).toBeUndefined();
+    expect((await service.handle('LATERFEED_ACCOUNT_UPDATE')).plusError).toBeUndefined();
+  });
+
+  it('clears sign-in access feedback when a later refresh successfully activates trial', async () => {
+    const service = account();
+    api.activateTrial.mockResolvedValue({ ok: false, error: { kind: 'server', status: 503 } });
+    expect((await service.handle('LATERFEED_SIGN_IN')).plusError).toBe('unavailable');
+    expect((await service.handle('LATERFEED_ACCOUNT_UPDATE')).plusError).toBe('unavailable');
+    api.activateTrial.mockResolvedValue({ ok: true, value: snapshot() });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'trial' } } });
+    const update = await service.handle('LATERFEED_ACCOUNT_UPDATE');
+    expect(update.state?.plus?.access).toBe('trial');
+    expect(update.plusError).toBeUndefined();
   });
 
   it('opens a persistent Plus page before authentication and continues the purchase once', async () => {
@@ -395,7 +448,7 @@ describe('LaterFeed account workflow', () => {
 
   it('stops before authentication if the full page cannot open', async () => {
     openPage.mockRejectedValueOnce(new Error('No tab'));
-    expect(await account().handle('LATERFEED_CHECKOUT', true)).toMatchObject({ state: { plus: { error: 'checkout' } } });
+    expect(await account().handle('LATERFEED_CHECKOUT', true)).toMatchObject({ plusError: 'checkout', state: { plus: {  } } });
     expect(identity.handle).not.toHaveBeenCalled();
     expectNoApiCalls();
   });
@@ -418,7 +471,7 @@ describe('LaterFeed account workflow', () => {
   it.each(['Pending', 'Unknown', 'Ready', 'Failed'] as const)('reads a saved %s attempt without creating or opening payment', async (state) => {
     saved = savedPlus(continuation);
     api.getCheckout.mockResolvedValueOnce({ ok: true, value: checkoutStatus('Unconfirmed', state) });
-    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { checkout: state.toLowerCase(), error: null } } });
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { checkout: state.toLowerCase() } } });
     expect(api.getCheckout).toHaveBeenCalledExactlyOnceWith('private-bearer', attemptId, { timeoutMs: 8000 });
     expect(api.createCheckout).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
@@ -476,18 +529,57 @@ describe('LaterFeed account workflow', () => {
     expect(saved?.plus?.checkout).toEqual(continuation);
   });
 
-  it('never grants access from completed checkout if access verification is unavailable', async () => {
-    saved = { ...session(), plus: { activationPending: false, snapshot: null, checkout: continuation } };
+  it('checks a completed payment without activating a pending trial', async () => {
+    saved = { ...session(), plus: { activationPending: true, snapshot: null, checkout: continuation } };
     api.getCheckout.mockResolvedValueOnce({ ok: true, value: checkoutStatus('Completed') });
-    api.getAccess.mockResolvedValueOnce({ ok: false, error: { kind: 'server', status: 503 } });
-    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { access: 'free', error: 'unavailable' } } });
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: snapshot('paid') });
+    const service = account();
+    expect(await service.handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { access: 'purchased', checkout: 'completed' } } });
     expect(saved?.plus?.checkout).toBeNull();
+    expect(saved?.plus?.activationPending).toBe(true);
+    expect(api.activateTrial).not.toHaveBeenCalled();
+    api.activateTrial.mockResolvedValueOnce({ ok: true, value: snapshot('paid') });
+    await service.handle('LATERFEED_PLUS_REFRESH');
+    expect(saved?.plus?.activationPending).toBe(false);
+  });
+
+  it.each(['paid', 'revoked'] as const)('keeps a completed checkout across worker restart until %s access is verified', async basis => {
+    saved = { ...session(), plus: { activationPending: false, snapshot: null, checkout: continuation } };
+    api.getCheckout.mockResolvedValue({ ok: true, value: checkoutStatus('Completed') });
+    api.getAccess.mockResolvedValue({ ok: false, error: { kind: 'server', status: 503 } });
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ plusError: 'unavailable',
+      state: { plus: { access: 'free', checkout: 'saved' } },
+    });
+    expect(saved?.plus?.checkout).toEqual(continuation);
+    const restarted = account();
+    expect(await restarted.handle('LATERFEED_CHECKOUT')).toMatchObject({ plusError: 'unavailable',
+      state: { plus: { access: 'free', checkout: 'saved' } },
+    });
+    expect(saved?.plus?.checkout).toEqual(continuation);
+    expect(api.createCheckout).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    api.getAccess.mockResolvedValue({ ok: true, value: snapshot(basis) });
+    expect(await restarted.handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({
+      state: { plus: { access: basis === 'paid' ? 'purchased' : 'free', checkout: 'completed' } },
+    });
+    expect(api.getCheckout.mock.calls.map(([, id]) => id)).toEqual([attemptId, attemptId]);
+    expect(saved?.plus?.checkout).toBeNull();
+    expect(saved?.plus?.snapshot?.receipt).toBe(snapshot(basis).receipt);
+  });
+
+  it('does not start a new checkout when an ordinary access read is temporarily unavailable', async () => {
+    saved = savedPlus();
+    api.getAccess.mockResolvedValue({ ok: false, error: { kind: 'server', status: 503 } });
+    expect(await account().handle('LATERFEED_CHECKOUT')).toMatchObject({ plusError: 'unavailable', state: { plus: {  } } });
+    expect(saved?.plus?.checkout).toBeNull();
+    expect(api.createCheckout).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('rejects a checkout reply for a different attempt', async () => {
     saved = savedPlus(continuation);
     api.getCheckout.mockResolvedValueOnce({ ok: true, value: { ...checkoutStatus(), attemptId: '353a0f76-ae95-4c19-b903-02b2463e5a11' } });
-    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { error: 'invalid-response' } } });
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ plusError: 'invalid-response', state: { plus: {  } } });
     expect(saved?.plus?.checkout).toEqual(continuation);
   });
 
@@ -497,7 +589,7 @@ describe('LaterFeed account workflow', () => {
       saved = { ...session(), accessToken: 'replacement' };
       return { ok: true, value: checkoutStatus('Expired') };
     });
-    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { error: 'signed-out' } } });
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ plusError: 'signed-out', state: { plus: {  } } });
     expect(saved?.plus).toBeUndefined();
   });
 
@@ -534,7 +626,7 @@ describe('LaterFeed account workflow', () => {
   ])('keeps the checkout key on %j without retrying creation', async (error, code) => {
     saved = savedPlus();
     api.createCheckout.mockResolvedValueOnce({ ok: false, error });
-    expect(await account().handle('LATERFEED_CHECKOUT')).toMatchObject({ state: { plus: { error: code, checkout: 'saved' } } });
+    expect(await account().handle('LATERFEED_CHECKOUT')).toMatchObject({ plusError: code, state: { plus: { checkout: 'saved' } } });
     expect(api.createCheckout).toHaveBeenCalledOnce();
     expect(api.getCheckout).not.toHaveBeenCalled();
     expect(saved?.plus?.checkout?.key).toBeTruthy();
@@ -556,7 +648,7 @@ describe('LaterFeed account workflow', () => {
     saved = savedPlus(action === 'LATERFEED_CHECKOUT_STATE' ? noAttempt : null);
     api.createCheckout.mockResolvedValueOnce({ ok: false, error: { kind: 'checkout-paused', status: 503 } });
     const service = account();
-    expect(await service.handle(action)).toMatchObject({ state: { plus: { error: 'checkout-paused', checkout: 'none' } } });
+    expect(await service.handle(action)).toMatchObject({ plusError: 'checkout-paused', state: { plus: { checkout: 'none' } } });
     expect(saved?.plus?.checkout).toBeNull();
     expect(api.createCheckout).toHaveBeenCalledOnce();
     if (action === 'LATERFEED_CHECKOUT_STATE') expect(api.createCheckout.mock.calls[0]?.[1]).toBe(continuation.key);
@@ -567,7 +659,7 @@ describe('LaterFeed account workflow', () => {
   it('continues a saved attempt if POST replay succeeds while new purchases are paused', async () => {
     saved = savedPlus({ ...continuation, attemptId: null });
     const service = account();
-    expect(await service.handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { checkout: 'ready', error: null } } });
+    expect(await service.handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { checkout: 'ready' } } });
     expect(saved?.plus?.checkout).toEqual(continuation);
     expect(api.createCheckout.mock.calls.map(([, key]) => key)).toEqual([continuation.key]);
     expect(open).not.toHaveBeenCalled();
@@ -579,7 +671,7 @@ describe('LaterFeed account workflow', () => {
 
   it('starts trial only after sign-in and returns no credential or receipt', async () => {
     const result = await account().handle('LATERFEED_SIGN_IN');
-    expect(result).toMatchObject({ state: { plus: { access: 'trial', trialEndsAt: endsAt } } });
+    expect(result).toMatchObject({ state: { plus: { access: 'trial', accessEndsAt: endsAt } } });
     expect(api.activateTrial).toHaveBeenCalledExactlyOnceWith('private-bearer');
     expect(saved?.plus?.activationPending).toBe(false);
     expect(JSON.stringify(result)).not.toContain('private-bearer');
@@ -598,7 +690,7 @@ describe('LaterFeed account workflow', () => {
 
   it('retains the activation marker after two transient failures and recovers after restart', async () => {
     api.activateTrial.mockResolvedValue({ ok: false, error: { kind: 'network' } });
-    expect(await account().handle('LATERFEED_SIGN_IN')).toMatchObject({ state: { account: { email: 'alex@example.com' }, plus: { error: 'unavailable' } } });
+    expect(await account().handle('LATERFEED_SIGN_IN')).toMatchObject({ plusError: 'unavailable', state: { account: { email: 'alex@example.com' }, plus: {  } } });
     expect(api.activateTrial).toHaveBeenCalledTimes(2);
     expect(saved?.plus?.activationPending).toBe(true);
     api.activateTrial.mockResolvedValue({ ok: true, value: snapshot() });
@@ -619,7 +711,7 @@ describe('LaterFeed account workflow', () => {
 
   it('rejects unsigned active access without clearing the activation marker', async () => {
     api.activateTrial.mockResolvedValueOnce({ ok: true, value: { ...snapshot(), receipt: null } });
-    expect(await account().handle('LATERFEED_SIGN_IN')).toMatchObject({ state: { plus: { error: 'invalid-response' } } });
+    expect(await account().handle('LATERFEED_SIGN_IN')).toMatchObject({ plusError: 'invalid-response', state: { plus: {  } } });
     expect(saved?.plus?.activationPending).toBe(true);
   });
 
@@ -636,20 +728,77 @@ describe('LaterFeed account workflow', () => {
       .mockResolvedValueOnce({ ok: true, value: { ...snapshot('revoked'), receipt: newRevocation } });
     saved = { ...session(), plus: { activationPending: false, snapshot: snapshot('revoked'), checkout: null } };
     const service = new LaterFeedAccount(api, verifyRotatedReceipt, store, identity, open, changed, notify, openPage);
-    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', error: 'invalid-response' } } });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ plusError: 'invalid-response', state: { plus: { access: 'free' } } });
     expect(saved?.plus?.snapshot?.receipt).toBe(vectors.revokedReceipt);
-    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', error: null } } });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free' } } });
     expect(saved?.plus?.snapshot?.receipt).toBe(newRevocation);
   });
 
   it('preserves signed access through an outage and downgrades at expiry', async () => {
     saved = savedPlus();
     api.getAccess.mockResolvedValue({ ok: false, error: { kind: 'network' } });
-    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'trial', error: 'unavailable' } } });
+    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ plusError: 'unavailable', state: { plus: { access: 'trial' } } });
     expect(changed).not.toHaveBeenCalled();
     vi.setSystemTime(new Date(vectors.expiresAt * 1000));
     expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', ended: true } } });
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ state: 'active' }), true);
+  });
+
+  it('accepts a same-version refund as the fallback trial ends and permits another purchase', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('ES256');
+    const receiptKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'refund-test' });
+    const verify = createPlusReceiptVerifier({ environment: 'development', keys: [key, receiptKey] });
+    const revoked = await verifyReceipt(vectors.revokedReceipt, vectors.subjectId);
+    const sign = (iat: number) => new CompactSign(new TextEncoder().encode(JSON.stringify({ ...revoked, revision: 1, iat })))
+      .setProtectedHeader({ alg: 'ES256', typ: 'laterfeed-access+jwt', kid: receiptKey.kid }).sign(privateKey);
+    const refund: AccessSnapshot = { ...snapshot('revoked'), version: { epoch: 1, revision: 1 }, receipt: await sign(vectors.expiresAt) };
+    const earlyRefund = { ...refund, receipt: await sign(vectors.expiresAt - 1) };
+    const service = new LaterFeedAccount(api, verify, store, identity, open);
+    saved = savedPlus();
+    vi.setSystemTime((vectors.expiresAt - 1) * 1000);
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: earlyRefund });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ plusError: 'invalid-response', state: { plus: { access: 'trial' } } });
+    vi.setSystemTime(vectors.expiresAt * 1000);
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: refund });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free' } } });
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: snapshot() });
+    expect(await service.handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ plusError: 'invalid-response', state: { plus: { access: 'free' } } });
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: refund });
+    expect(await service.handle('LATERFEED_CHECKOUT')).toMatchObject({ state: { plus: { access: 'free', checkout: 'ready' } } });
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it('keeps accepting unsigned Free after ordinary trial expiry', async () => {
+    saved = savedPlus();
+    vi.setSystemTime(vectors.expiresAt * 1000);
+    api.getAccess.mockResolvedValueOnce({ ok: true, value: { ...snapshot(), plan: 'free', state: 'none',
+      reason: 'trial_expired', basis: [], receipt: null } });
+    expect(await account().handle('LATERFEED_PLUS_REFRESH')).toMatchObject({ state: { plus: { access: 'free', ended: true } } });
+    expect(saved?.plus?.snapshot?.receipt).toBe(vectors.receipt);
+  });
+
+  it.each(['paid', 'manual'] as const)('uses current %s expiry in account updates while preserving checkout feedback', async basis => {
+    const access = snapshot(basis);
+    const claims = await verifyReceipt(basis === 'paid' ? vectors.paidReceipt : vectors.manualReceipt, vectors.subjectId);
+    const expiry = (claims.exp ?? 0) * 1000;
+    saved = { ...session(), plus: { activationPending: false, snapshot: access, checkout: continuation } };
+    api.getCheckout.mockResolvedValueOnce({ ok: true, value: checkoutStatus('Unconfirmed', 'Failed') });
+    const service = account();
+    await service.handle('LATERFEED_CHECKOUT_STATE');
+    api.getAccess.mockResolvedValue({ ok: false, error: { kind: 'offline' } });
+    vi.setSystemTime(expiry - 1);
+    expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({
+      state: { plus: { access: 'purchased', accessEndsAt: new Date(expiry).toISOString(), checkout: 'failed' } },
+    });
+    expect(await service.hasPlusAccess()).toBe(true);
+    notify.mockClear();
+    vi.setSystemTime(expiry);
+    expect(await service.hasPlusAccess()).toBe(false);
+    await service.handle('LATERFEED_PLUS_REFRESH', false, 'expiry-alarm');
+    expect(notify).toHaveBeenCalledExactlyOnceWith();
+    expect(await service.handle('LATERFEED_ACCOUNT_UPDATE')).toMatchObject({
+      action: 'LATERFEED_CHECKOUT_STATE', state: { plus: { access: 'free', ended: true, checkout: 'failed' } },
+    });
   });
 
   it.each([
@@ -680,7 +829,7 @@ describe('LaterFeed account workflow', () => {
     // The one-shot background alarm cannot enter the busy account service.
     expect(await service.handle('LATERFEED_PLUS_REFRESH')).toEqual({ ok: false, error: 'busy' });
     finish({ ok: true, value: checkoutStatus(outcome, state) });
-    expect(await pending).toMatchObject({ state: { plus: { access: 'free', ended: true, checkout, error: null } } });
+    expect(await pending).toMatchObject({ state: { plus: { access: 'free', ended: true, checkout } } });
     expect(changed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ exp: vectors.expiresAt }), true);
     expect(api.getAccess).toHaveBeenCalledTimes(accessCalls);
     expect(open).toHaveBeenCalledTimes(action === 'LATERFEED_CHECKOUT_STATE' ? 0 : 1);
@@ -717,7 +866,7 @@ describe('LaterFeed account workflow', () => {
     vi.setSystemTime(vectors.expiresAt * 1000);
     expect(await service.handle('LATERFEED_PLUS_REFRESH')).toEqual({ ok: false, error: 'busy' });
     finish({ ok: true, value: checkoutStatus('Completed') });
-    expect(await pending).toMatchObject({ state: { plus: { access: 'purchased', ended: false, checkout: 'completed', error: null } } });
+    expect(await pending).toMatchObject({ state: { plus: { access: 'purchased', checkout: 'completed' } } });
     expect(changed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 2, basis: ['paid'] }), true);
     expect(saved?.plus?.snapshot).toEqual(paid);
     expect(saved?.plus?.checkout).toBeNull();
@@ -733,7 +882,7 @@ describe('LaterFeed account workflow', () => {
       saved = replacement;
       return { ok: true, value: checkoutStatus() };
     });
-    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ state: { plus: { access: 'purchased', error: 'signed-out' } } });
+    expect(await account().handle('LATERFEED_CHECKOUT_STATE')).toMatchObject({ plusError: 'signed-out', state: { plus: { access: 'purchased' } } });
     expect(saved).toEqual(replacement);
     expect(changed).not.toHaveBeenCalled();
   });

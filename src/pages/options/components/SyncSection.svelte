@@ -9,6 +9,7 @@
   import EditIcon from '../icons/EditIcon.svelte';
   import { getPlusContext } from '../plus/flow';
   import PlusEditIcon from '../icons/PlusEditIcon.svelte';
+  import { settingRequiresPlus } from '../../../shared/plusSettings';
 
   interface Props {
     store?: SettingsStore;
@@ -17,7 +18,7 @@
   const props: Props = $props();
   const store = $derived(props.store ?? getSettingsContext());
   const plus = getPlusContext();
-  const needsPlaylistAccess = $derived(store.settings.playlistId === DEFAULT_PLAYLIST_ID && plus?.canUsePlaylist === false);
+  const needsPlaylistAccess = $derived(store.settings.playlistId === DEFAULT_PLAYLIST_ID && plus?.hasAccess === false);
   const showPlaylistPlusMarker = $derived(needsPlaylistAccess && plus?.initialized === true);
 
   let editor = $state<'view' | 'edit' | 'saving'>('view');
@@ -53,7 +54,7 @@
     editor = 'saving';
     try {
       if (playlistId !== previous) {
-        if (playlistId !== DEFAULT_PLAYLIST_ID && plus && !plus.canUsePlaylist) {
+        if (settingRequiresPlus('playlistId', playlistId) && plus && !plus.hasAccess) {
           plus.request();
           return;
         }

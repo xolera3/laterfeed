@@ -25,13 +25,15 @@ export const PlusSessionSchema = v.object({
 });
 export type PlusSession = v.InferOutput<typeof PlusSessionSchema>;
 
-/** Extension-owned UI state. Neither credentials nor signed receipts leave the worker. */
-export interface LaterFeedPlusState {
-  access: 'free' | 'trial' | 'purchased' | 'development';
-  trialEndsAt: string | null;
-  ended: boolean;
-  error: 'unconfigured' | 'offline' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | 'checkout-paused' | 'checkout-unavailable' | 'checkout-timeout' | 'checkout-rejected' | 'settings-reset' | null;
-  checkout: 'none' | 'saved' | 'pending' | 'unknown' | 'ready' | 'failed' | 'expired' | 'completed';
-}
+export type PlusError = 'unconfigured' | 'offline' | 'unavailable' | 'invalid-response' | 'rate-limited' | 'signed-out' | 'checkout' | 'checkout-paused' | 'checkout-unavailable' | 'checkout-timeout' | 'checkout-rejected' | 'settings-reset';
+export type LaterFeedAccess =
+  | { access: 'free'; ended: boolean }
+  | { access: 'trial' | 'purchased'; accessEndsAt: string }
+  | { access: 'development' };
 
-export const EMPTY_PLUS_STATE: LaterFeedPlusState = { access: 'free', trialEndsAt: null, ended: false, error: null, checkout: 'none' };
+/** Extension-owned UI state. Neither credentials nor signed receipts leave the worker. */
+export type LaterFeedPlusState = LaterFeedAccess & {
+  checkout: 'none' | 'saved' | 'pending' | 'unknown' | 'ready' | 'failed' | 'expired' | 'completed';
+};
+
+export const EMPTY_PLUS_STATE: LaterFeedPlusState = { access: 'free', ended: false, checkout: 'none' };

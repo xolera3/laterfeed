@@ -10,18 +10,19 @@ import {
   SUPPORT_EMAIL,
   TERMS_OF_SERVICE_URL,
 } from '../constants';
-import { EMPTY_PLUS_STATE, type LaterFeedPlusState } from '../../../shared/laterfeedPlus';
+import { EMPTY_PLUS_STATE, type LaterFeedPlusState, type PlusError } from '../../../shared/laterfeedPlus';
 import type { LaterFeedAuthResult } from '../../../shared/laterfeedAuth';
 
 let preview: PlusPreviewStore;
 const sendMessage = vi.fn();
-const paymentState = (checkout: LaterFeedPlusState['checkout'], error: LaterFeedPlusState['error'] = null,
+const paymentState = (checkout: LaterFeedPlusState['checkout'], error: PlusError | null = null,
   access: LaterFeedPlusState['access'] = 'trial'): LaterFeedAuthResult => ({
-  ok: true,
+  ok: true, plusError: error ?? undefined,
   state: {
     configured: true, busy: false,
     account: { subjectId: '253a0f76-ae95-4c19-b903-02b2463e5a11', expiresAt: '2030-01-01T00:00:00Z', email: 'alex@example.com' },
-    plus: { ...EMPTY_PLUS_STATE, access, checkout, error },
+    plus: access === 'trial' || access === 'purchased' ? { access, checkout, accessEndsAt: '2030-01-01T00:00:00Z' }
+      : access === 'development' ? { access, checkout } : { ...EMPTY_PLUS_STATE, checkout },
   },
 });
 
@@ -120,14 +121,14 @@ describe('Plus page scenarios', () => {
 
   it.each(['popup', 'full'] as const)('shows local development access without account or payment actions on %s', async surface => {
     sendMessage.mockResolvedValue({ ok: true, state: {
-      configured: false, busy: false, account: null, plus: { ...EMPTY_PLUS_STATE, access: 'development' },
+      configured: false, busy: false, account: null, plus: { checkout: 'none', access: 'development' },
     } } satisfies LaterFeedAuthResult);
     const flow = new PlusStore();
     const onBack = vi.fn();
     render(PlusPage, { flow, surface, onBack });
     expect(await screen.findByRole('heading', { name: 'Plus enabled for development' })).toBeVisible();
     expect(screen.getByText('All Plus features are unlocked locally. No account or payment is required.')).toBeVisible();
-    expect([flow.canUseFullFeed, flow.canUseHorizontalTopRow, flow.canUsePlaylist, flow.canUseLargeSync]).toEqual([true, true, true, true]);
+    expect(flow.hasAccess).toBe(true);
     expect(screen.queryByRole('button', { name: /Google|Buy Plus|Sign out|payment/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Trial & purchase details')).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Legal documents' })).not.toBeInTheDocument();
@@ -241,14 +242,14 @@ describe('Plus page scenarios', () => {
 
   it('does not flash a Free offer before the saved account check resolves or steal focus on its result', async () => {
     let finish: (value: unknown) => void = () => { throw new Error('Account check did not start'); };
-    sendMessage.mockResolvedValue({ ok: true, state: { configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'purchased' } } });
+    sendMessage.mockResolvedValue(paymentState('none', null, 'purchased'));
     sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     render(PlusPage, { flow: new PlusStore(), surface: 'popup', onBack: vi.fn() });
     expect(screen.queryByText('Checking your Plus access…')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Buy Plus|Continue with Google/ })).not.toBeInTheDocument();
     const back = screen.getByRole('button', { name: 'Back to settings' });
     back.focus();
-    await act(() => finish({ ok: true, state: { configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'purchased' } } }));
+    await act(() => finish(paymentState('none', null, 'purchased')));
     expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Go to settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Buy Plus/ })).not.toBeInTheDocument();
@@ -325,12 +326,12 @@ describe('Plus page scenarios', () => {
     expect(sendMessage.mock.calls.filter(([message]) => message.type === 'LATERFEED_PLUS_REFRESH')).toHaveLength(1);
     expect(await screen.findByRole('button', { name: 'Checking payment…' })).toBe(check);
     expect(screen.queryByText('Checking your Plus access…')).not.toBeInTheDocument();
-    await act(() => finishAccess(paymentState('saved')));
+    await act(() => finishAccess(paymentState('ready')));
     expect(screen.getByRole('heading', { name: 'Finish on the payment page' })).toBe(title);
     expect(screen.queryByRole('heading', { name: 'Continue your purchase' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Checking payment…' })).toBe(check);
     expect(flow.checkoutStatus).toBe('ready');
-    await act(() => finishCheckout(outcome === 'unavailable' ? paymentState('saved', 'checkout-unavailable') : paymentState(outcome)));
+    await act(() => finishCheckout(outcome === 'unavailable' ? paymentState('ready', 'checkout-unavailable') : paymentState(outcome)));
     await waitFor(() => expect(flow.busy).toBe(false));
     expect(await screen.findByRole('button', { name: 'Check payment' })).toBe(check);
     expect(check).toHaveFocus();

@@ -32,7 +32,7 @@ import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
 import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
-import { handleLaterFeedAccount, handleSessionRenewalAlarm, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
+import { handleLaterFeedAccount, handlePlusExpiryAlarm, handleSessionRenewalAlarm, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { appendSupportLog, controlSupportRecording } from './supportRecorder';
 
@@ -117,7 +117,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === PLUS_EXPIRY_ALARM || alarm.name === SESSION_RENEWAL_ALARM) {
     const check = alarm.name === SESSION_RENEWAL_ALARM
       ? handleSessionRenewalAlarm()
-      : handleLaterFeedAccount('LATERFEED_PLUS_REFRESH');
+      : handlePlusExpiryAlarm();
     return check.catch(() => logger.error('LaterFeed scheduled check failed'));
   }
   if (alarm.name === QUICK_ALARM_NAME) {

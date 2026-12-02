@@ -14,6 +14,7 @@
   } from '../constants';
   import { logger } from '../../../shared/logger';
   import type { PlusFlow } from './flow';
+  import { FREE_SYNC_LIMIT } from '../../../shared/plusSettings';
   import type { PlusOfferState } from './offer';
   import type { LaterFeedAccountProgress } from '../../../shared/laterfeedAuth';
   import { delayedIndicator } from './delayedIndicator.svelte';
@@ -76,8 +77,7 @@
       default: return 'Working on your Plus request…';
     }
   });
-  const feedbackError = $derived(flow.error || (flow.phase === 'unavailable' ? 'LaterFeed is temporarily unavailable.' : '')
-    || (flow.access !== 'purchased' && !hasCheckout ? offerError : ''));
+  const feedbackError = $derived(flow.error || (flow.access !== 'purchased' && !hasCheckout ? offerError : ''));
 
   onMount(() => {
     let stopped = false;
@@ -176,7 +176,7 @@
         <li><CheckIcon /><span>Full Feed — only your saved videos</span></li>
         <li><CheckIcon /><span>Scrollable Top Row</span></li>
         <li><CheckIcon /><span>Choose another playlist</span></li>
-        <li><CheckIcon /><span>Sync more than 500 videos</span></li>
+        <li><CheckIcon /><span>Sync more than {FREE_SYNC_LIMIT} videos</span></li>
       </ul>
     </section>
 
@@ -206,7 +206,7 @@
                 <p class="plus-description plus-purchased-thanks">Thanks for supporting LaterFeed — it means a lot.</p>
               {/if}
             </div>
-          {:else if flow.phase === 'ended'}
+          {:else if flow.ended}
             <div class="plus-access-summary">
               <span class="plus-eyebrow">Free plan</span>
               <h3>Your Plus access has ended</h3>
@@ -221,11 +221,11 @@
             </div>
           {/if}
 
-          {#if !flow.account && !flow.hasAccess && !hasCheckout && flow.phase !== 'checkout'}
+          {#if !flow.account && !flow.hasAccess && !hasCheckout && !flow.purchaseIntro}
             <div class="plus-sign-in">
               <div>
-                <h3>{flow.phase === 'ended' ? 'Sign in to Plus' : offer ? `Try ${offer.trialDurationDays} days free` : 'Try Plus free'}</h3>
-                <p class="plus-description">{flow.phase === 'ended' ? 'Use your Google account to check your trial or existing Plus access.' : 'No card. No automatic charge.'}</p>
+                <h3>{flow.ended ? 'Sign in to Plus' : offer ? `Try ${offer.trialDurationDays} days free` : 'Try Plus free'}</h3>
+                <p class="plus-description">{flow.ended ? 'Use your Google account to check your trial or existing Plus access.' : 'No card. No automatic charge.'}</p>
               </div>
               {@render signInButton()}
               <p class="plus-description plus-small">Already purchased? Sign in with the same account.</p>
@@ -233,10 +233,10 @@
           {/if}
 
           {#if flow.access !== 'purchased'}
-            <div class="plus-purchase" class:plus-purchase-separated={flow.hasAccess || flow.phase === 'ended' || (!hasCheckout && flow.phase !== 'checkout')}>
-              {#if flow.phase === 'checkout' && flow.isPreview && !hasCheckout && !checkoutPaused}
-                <h3>Complete your purchase</h3>
-                <p class="plus-description">Use the studio controls to preview the payment result.</p>
+            <div class="plus-purchase" class:plus-purchase-separated={flow.hasAccess || flow.ended || (!hasCheckout && !flow.purchaseIntro)}>
+              {#if flow.purchaseIntro && !hasCheckout && !checkoutPaused}
+                <h3>{flow.purchaseIntro.heading}</h3>
+                <p class="plus-description">{flow.purchaseIntro.description}</p>
                 <button class="plus-text-button" type="button" onclick={() => flow.request()}>Back to Plus</button>
               {:else if hasCheckout}
                 <div class="plus-checkout-status" role="status">
@@ -331,6 +331,9 @@
         <div class="plus-feedback">
           {#if feedbackError && pendingAction === null && !flow.busy && !flow.serviceBusy}
             <p class:plus-feedback-error={!flow.cancelled} role={flow.cancelled ? 'status' : 'alert'}>{feedbackError}
+              {#if flow.retrySettingsReset}
+                <button class="plus-text-button" type="button" disabled={locked} onclick={() => perform('sign-out', async () => { await flow.retrySettingsReset?.(); })}>Try again</button>
+              {/if}
             </p>
           {:else}
             <p role="status">{progressMessage || (offerIndicator.visible && flow.access !== 'purchased' && !hasCheckout ? 'Loading current price and trial terms…' : '')}

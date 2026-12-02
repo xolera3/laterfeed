@@ -42,9 +42,7 @@ describe('Plus UI preview account and access transitions', () => {
     expect(reopened.syncMeta).toEqual(cacheBefore);
     expect(reopened.settings.playlistId).toBe(DEFAULT_SETTINGS.playlistId);
     expect(reopened.settings.maxVideos).toBe(DEFAULT_SETTINGS.maxVideos);
-    expect(reopened.canUseFullFeed).toBe(false);
-    expect(reopened.canUsePlaylist).toBe(false);
-    expect(reopened.canUseLargeSync).toBe(false);
+    expect(reopened.hasAccess).toBe(false);
     reopened.destroy();
   });
 

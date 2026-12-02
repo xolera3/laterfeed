@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import type { LaterFeedPlusState } from './laterfeedPlus';
+import type { LaterFeedPlusState, PlusError } from './laterfeedPlus';
 import type { LaterFeedAccountAction } from './laterfeedMessages';
 export type { LaterFeedAuthAction } from './laterfeedMessages';
 
@@ -29,6 +29,6 @@ export type LaterFeedAuthError = 'unconfigured' | 'busy' | 'cancelled' | 'browse
 export type LaterFeedAuthResult = (
   | { ok: true; state: LaterFeedAuthState }
   | { ok: false; error: LaterFeedAuthError; state?: LaterFeedAuthState }
-) & { action?: LaterFeedAccountAction };
+) & { action?: LaterFeedAccountAction; plusError?: PlusError };
 
 export const LATERFEED_AUTH_CHANGED_KEY = 'laterfeedAuthChanged';

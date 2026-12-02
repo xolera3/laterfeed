@@ -14,13 +14,13 @@
   import { MAX_VIDEOS_PRESETS, SYNC_INTERVAL_PRESETS, FULL_SYNC_INTERVAL_PRESETS } from '../constants';
   import PresetSelectInput from './PresetSelectInput.svelte';
   import { getPlusContext } from '../plus/flow';
-  import { FREE_SYNC_LIMIT } from '../../../shared/plusSettings';
+  import { FREE_SYNC_LIMIT, settingRequiresPlus } from '../../../shared/plusSettings';
 
   const store = getSettingsContext();
   const plus = getPlusContext();
-  const freeVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value <= FREE_SYNC_LIMIT);
-  const plusVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => preset.value > FREE_SYNC_LIMIT);
-  const needsLargeSyncAccess = $derived(plus?.initialized === true && !plus.canUseLargeSync);
+  const freeVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => !settingRequiresPlus('maxVideos', preset.value));
+  const plusVideoPresets = MAX_VIDEOS_PRESETS.filter((preset) => settingRequiresPlus('maxVideos', preset.value));
+  const needsLargeSyncAccess = $derived(plus?.initialized === true && !plus.hasAccess);
 
   function handleSyncIntervalChange(val: string) {
     store.updateSetting('syncInterval', val);
@@ -28,7 +28,7 @@
   }
 
   function handleMaxVideosChange(val: number) {
-    if (val > FREE_SYNC_LIMIT && plus && !plus.canUseLargeSync) {
+    if (settingRequiresPlus('maxVideos', val) && plus && !plus.hasAccess) {
       plus.request();
       return;
     }
@@ -120,7 +120,7 @@
         customUnit="videos"
         customMin={MIN_MAX_VIDEOS}
         customMax={MAX_MAX_VIDEOS}
-        customPlaceholder="500"
+        customPlaceholder={String(FREE_SYNC_LIMIT)}
         customInputId="max-videos"
         clampCustom={clampMaxVideos}
         onchange={handleMaxVideosChange}

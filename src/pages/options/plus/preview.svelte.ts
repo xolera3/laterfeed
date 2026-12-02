@@ -29,8 +29,15 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   readonly configured = true;
   get trialEndsAt(): string | null { return this.access === 'trial' ? '2026-11-16T12:00:00Z' : null; }
   checkoutStatus = $state<LaterFeedPlusState['checkout']>('none');
-  phase = $state<PlusPreviewState['phase']>('offer');
-  error = $state('');
+  private phase = $state<PlusPreviewState['phase']>('offer');
+  private actionError = $state('');
+  get error(): string { return this.actionError || (this.phase === 'unavailable' ? 'LaterFeed is temporarily unavailable.' : ''); }
+  set error(value: string) { this.actionError = value; }
+  get ended(): boolean { return this.phase === 'ended'; }
+  get purchaseIntro(): PlusFlow['purchaseIntro'] {
+    return this.phase === 'checkout'
+      ? { heading: 'Complete your purchase', description: 'Use the studio controls to preview the payment result.' } : undefined;
+  }
   offerState = $state<PlusOfferState>({ status: 'ready', offer: PREVIEW_OFFER });
   onRequest = () => { window.location.hash = 'plus'; };
   private stopPreviewListener: (() => void) | undefined;
@@ -72,10 +79,6 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     return this.accountEmail || this.hasAccess || this.checkoutStatus !== 'none'
       ? { email: this.accountEmail ?? 'alex@example.com' } : null;
   }
-  get canUseFullFeed(): boolean { return this.hasAccess; }
-  get canUseHorizontalTopRow(): boolean { return this.hasAccess; }
-  get canUsePlaylist(): boolean { return this.hasAccess; }
-  get canUseLargeSync(): boolean { return this.hasAccess; }
 
   async loadOffer(): Promise<void> {
     this.offerState = { status: 'ready', offer: PREVIEW_OFFER };

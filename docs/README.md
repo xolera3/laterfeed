@@ -11,6 +11,7 @@ Read this index first. Current contracts describe the implementation to maintain
 | [`storage-migrations.md`](./storage-migrations.md) | Persistent storage initialization, migration and recovery contract. |
 | [`diagnostics.md`](./diagnostics.md) | Production/DEV logging, support recording, JSON export and investigation workflow. |
 | [`extension-identity.md`](./extension-identity.md) | Client-side LaterFeed sign-in integration and its consumed API contract. |
+| [`plus-integration.md`](./plus-integration.md) | Trial, signed access, checkout, payment return and settings downgrade. |
 | [`youtube/horizontal-top-row.md`](./youtube/horizontal-top-row.md) | Optional horizontal row contract, dependencies, recovery and acceptance criteria. |
 | [`tech-debt.md`](./tech-debt.md) | Current deferred work only. |
 | [`ui-studio.md`](./ui-studio.md) | UI preview workflow. |
@@ -18,9 +19,9 @@ Read this index first. Current contracts describe the implementation to maintain
 | [`event-debugger.md`](./event-debugger.md), [`experiment-debugger.md`](./experiment-debugger.md) | Developer-only YouTube diagnostics. |
 | [`youtube/notifications.md`](./youtube/notifications.md) | LaterFeed notifications on YouTube. |
 
-## Planned integration
+## Review and design notes
 
-[`plus-integration.md`](./plus-integration.md) records the accepted offer, automatic post-sign-in trial and purchase UX, available public API dependencies and client implementation sequence. Public offer loading is implemented; access, activation/recovery and checkout remain planned.
+[`plus-refactoring-plan.md`](./plus-refactoring-plan.md) records the implemented checkout, receipt and panel fixes and the acceptance criteria for the client refactoring.
 
 [`cache-home-diagnostics-proposal.md`](./cache-home-diagnostics-proposal.md) is the original research proposal. The owner approved a smaller logging/support-recording design; the implemented contract is [diagnostics.md](./diagnostics.md). The research did not establish the incident's root cause.
 

@@ -3,13 +3,13 @@ import * as v from 'valibot';
 import { logger } from '../../../shared/logger';
 import { withStorageVersion } from '../../../shared/storageAccess';
 import { LATERFEED_AUTH_CHANGED_KEY, LaterFeedProgressSignalSchema, type LaterFeedAccountProgress, type LaterFeedAuthError, type LaterFeedAuthResult } from '../../../shared/laterfeedAuth';
-import { EMPTY_PLUS_STATE, type LaterFeedPlusState } from '../../../shared/laterfeedPlus';
+import { EMPTY_PLUS_STATE, type LaterFeedPlusState, type PlusError } from '../../../shared/laterfeedPlus';
 import type { LaterFeedAccountAction } from '../../../shared/laterfeedMessages';
 import type { PlusFlow } from './flow';
 import { loadPlusOffer, type PlusOfferState } from './offer';
 import { LaterFeedApi } from '../../../shared/laterfeedApi';
 
-type PlusErrorCode = LaterFeedAuthError | NonNullable<LaterFeedPlusState['error']>;
+type PlusErrorCode = LaterFeedAuthError | PlusError;
 
 const errorMessages: Record<Exclude<PlusErrorCode, 'checkout-paused'>, string> = {
   unconfigured: 'Plus isn’t configured in this build.',
@@ -29,7 +29,7 @@ const errorMessages: Record<Exclude<PlusErrorCode, 'checkout-paused'>, string> =
   'checkout-unavailable': 'Payment service is temporarily unavailable. Your attempt is saved.',
   'checkout-timeout': 'Payment service didn’t respond in time. Your attempt is saved.',
   'checkout-rejected': 'Payment request was rejected. Contact support if this persists.',
-  'settings-reset': 'You’re signed out, but Plus settings couldn’t be reset. Reload the page.',
+  'settings-reset': 'You’re signed out, but Plus settings couldn’t be reset.',
 };
 
 const isTransientUnavailable = (error: PlusErrorCode | null): boolean => error === 'unavailable' || error === 'offline';
@@ -57,6 +57,7 @@ export class PlusStore implements PlusFlow {
   progress = $state<LaterFeedAccountProgress | null>(null);
   configured = $state(false);
   error = $state('');
+  private lastError = $state<PlusErrorCode | null>(null);
   offerState = $state<PlusOfferState>({ status: 'loading' });
   private offerRequest: Promise<void> | undefined;
   private initialization: Promise<void> | undefined;
@@ -64,14 +65,13 @@ export class PlusStore implements PlusFlow {
   private updatePending = false;
 
   get access(): LaterFeedPlusState['access'] { return this.plus.access; }
-  get trialEndsAt(): string | null { return this.plus.trialEndsAt; }
+  get trialEndsAt(): string | null { return this.plus.access === 'trial' ? this.plus.accessEndsAt : null; }
   get checkoutStatus(): LaterFeedPlusState['checkout'] { return this.plus.checkout; }
-  get phase(): PlusFlow['phase'] { return this.hasAccess ? 'complete' : this.plus.ended ? 'ended' : 'offer'; }
+  get ended(): boolean { return this.plus.access === 'free' && this.plus.ended; }
   get hasAccess(): boolean { return this.access !== 'free'; }
-  get canUseFullFeed(): boolean { return this.hasAccess; }
-  get canUseHorizontalTopRow(): boolean { return this.hasAccess; }
-  get canUsePlaylist(): boolean { return this.hasAccess; }
-  get canUseLargeSync(): boolean { return this.hasAccess; }
+  get retrySettingsReset(): (() => Promise<void>) | undefined {
+    return this.lastError === 'settings-reset' ? () => this.run('LATERFEED_RETRY_SETTINGS_RESET') : undefined;
+  }
 
   initialize(): Promise<void> {
     this.initialization ??= this.run('LATERFEED_AUTH_STATE');
@@ -88,11 +88,15 @@ export class PlusStore implements PlusFlow {
         this.serviceBusy = true;
         return;
       }
-      if (this.busy) this.updatePending = true;
-      else void this.run('LATERFEED_ACCOUNT_UPDATE');
+      this.readAccountUpdate();
     };
     chrome.storage.onChanged.addListener(changed);
     return () => { chrome.storage.onChanged.removeListener(changed); clearTimeout(this.expires); };
+  }
+
+  private readAccountUpdate(): void {
+    if (this.busy) this.updatePending = true;
+    else void this.run('LATERFEED_ACCOUNT_UPDATE');
   }
 
   loadOffer(): Promise<void> {
@@ -157,12 +161,13 @@ export class PlusStore implements PlusFlow {
     this.progress = null;
     this.cancelled = false;
     this.error = '';
+    this.lastError = null;
     try {
       const result: LaterFeedAuthResult = await chrome.runtime.sendMessage(withStorageVersion({ type: action,
         ...(options.openFullView ? { openFullView: true } : {}),
       }));
       this.applyResult(result, result.action ?? action, options.silent);
-      if (options.checkCheckout && result.ok && !this.serviceBusy && !result.state?.plus?.error && this.checkoutStatus !== 'none') {
+      if (options.checkCheckout && result.ok && !this.serviceBusy && !result.plusError && this.checkoutStatus !== 'none') {
         const checkout: LaterFeedAuthResult = await chrome.runtime.sendMessage(withStorageVersion({ type: 'LATERFEED_CHECKOUT_STATE' }));
         this.applyResult(checkout, checkout.action ?? 'LATERFEED_CHECKOUT_STATE', options.silent);
       }
@@ -183,6 +188,8 @@ export class PlusStore implements PlusFlow {
 
   private applyResult(result: LaterFeedAuthResult, action: LaterFeedAccountAction, silent = false): void {
     this.cancelled = !result.ok && result.error === 'cancelled';
+    const error = !result.ok ? result.error : result.plusError ?? null;
+    this.lastError = error;
     if (!result.ok && !result.state) {
       this.serviceBusy = false;
       this.progress = null;
@@ -193,42 +200,35 @@ export class PlusStore implements PlusFlow {
     }
     const state = result.state;
     if (!state) return;
-    const previous = this.access;
     this.account = state.account;
     this.serviceBusy = state.busy;
     this.progress = state.busy ? state.progress ?? null : null;
     this.configured = state.configured;
-    // Reads cannot replace a checkout attempt. `saved` only reports its continuation,
-    // so retain the last checked status until a checkout read provides a new result.
-    const reading = action === 'LATERFEED_AUTH_STATE' || action === 'LATERFEED_PLUS_REFRESH'
-      || action === 'LATERFEED_CHECKOUT_STATE' || action === 'LATERFEED_ACCOUNT_UPDATE';
-    const checkout = reading && state.plus?.checkout === 'saved' && this.checkoutStatus !== 'none'
-      ? this.checkoutStatus : state.plus?.checkout ?? 'none';
-    this.plus = { ...EMPTY_PLUS_STATE, ...state.plus, checkout };
-    // Preserve the ended notice when an access check downgrades a previously active account.
-    if (this.account && previous !== 'free' && this.access === 'free') this.plus.ended = true;
-    const error = !result.ok ? result.error : state.plus?.error ?? null;
+    this.plus = state.plus ?? EMPTY_PLUS_STATE;
+    this.scheduleExpiry();
     if (error === 'checkout-paused') {
       this.offerState = { ...this.offerState, checkoutPaused: true };
       this.error = '';
     } else if (silent && this.hasAccess && isTransientUnavailable(error)) {
-      this.plus.error = null;
       this.error = '';
     } else {
       const hasSavedCheckout = this.checkoutStatus !== 'none' && action !== 'LATERFEED_SIGN_IN';
       this.error = error ? formatError(error, action, hasSavedCheckout) : '';
     }
+  }
+
+  private scheduleExpiry(): void {
     clearTimeout(this.expires);
-    if (this.trialEndsAt) {
-      this.expires = setTimeout(() => {
-        // Expiry never grants a grace period while the worker rechecks.
-        if (this.trialEndsAt && Date.parse(this.trialEndsAt) <= Date.now()) {
-          this.plus.access = 'free';
-          this.plus.ended = true;
-        }
-        void this.refreshAccess();
-      }, Math.min(2_147_483_647, Math.max(0, Date.parse(this.trialEndsAt) - Date.now())));
+    if (this.plus.access !== 'purchased' && this.plus.access !== 'trial') return;
+    const remaining = Date.parse(this.plus.accessEndsAt) - Date.now();
+    if (remaining <= 0) {
+      this.plus = { checkout: this.plus.checkout, access: 'free', ended: true };
+      return;
     }
+    this.expires = setTimeout(() => {
+      this.scheduleExpiry();
+      if (this.plus.access === 'free') this.readAccountUpdate();
+    }, Math.min(2_147_483_647, remaining));
   }
 
   openFullView(): void {

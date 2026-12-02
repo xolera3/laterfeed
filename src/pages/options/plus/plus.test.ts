@@ -85,7 +85,7 @@ describe('Plus in the extension settings', () => {
     changed({ laterfeedAuthChanged: { newValue: { id: 'next', progress: 'checking-access' } } }, 'session');
     expect(flow.progress).toBe('checking-access');
     sendMessage.mockResolvedValueOnce({ ok: true, action: 'LATERFEED_SIGN_IN', state: {
-      configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'trial' },
+      configured: true, busy: false, account: { email: 'alex@example.com' }, plus: { access: 'trial', accessEndsAt: '2030-01-01T00:00:00Z' },
     } });
     changed({ laterfeedAuthChanged: { newValue: 'finished' } }, 'session');
     await waitFor(() => expect(flow.serviceBusy).toBe(false));
@@ -97,7 +97,7 @@ describe('Plus in the extension settings', () => {
   it('does not replace an observed operation with a competing saved-checkout read on entering Plus', async () => {
     sendMessage.mockResolvedValueOnce({ ok: true, state: {
       configured: true, busy: true, progress: 'checking-access', account: { email: 'alex@example.com' },
-      plus: { access: 'trial', checkout: 'saved' },
+      plus: { access: 'trial', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'saved' },
     } });
     const flow = new PlusStore();
     await flow.loadCheckout();
@@ -108,7 +108,7 @@ describe('Plus in the extension settings', () => {
 
   it('opens Plus for a new anonymous account without a sign-out recovery message or action', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: null, busy: false,
-      plus: { access: 'free', error: null, checkout: 'none' } } });
+      plus: { access: 'free', checkout: 'none' } } });
     history.replaceState(null, '', '#plus');
     render(App, { settingsStore: settings });
     expect(await screen.findByText('Try 14 days free')).toBeVisible();
@@ -118,12 +118,12 @@ describe('Plus in the extension settings', () => {
   });
   it('checks account access on opening and refreshes access and saved checkout on entering Plus', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'trial', checkout: 'saved', error: null } } });
+      plus: { access: 'trial', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'saved' } } });
     render(App, { settingsStore: settings });
     await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LATERFEED_AUTH_STATE' }));
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'trial', checkout: 'ready', error: null } } });
+      plus: { access: 'trial', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'ready' } } });
     await fireEvent.click(screen.getByRole('button', { name: /^LaterFeed Plus/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue payment' })).toBeEnabled());
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
@@ -143,7 +143,7 @@ describe('Plus in the extension settings', () => {
     history.replaceState(null, '', '#plus');
     sendMessage.mockImplementation(async (message: { type: string }) => ({ ok: true, state: {
       configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'free', checkout: message.type === 'LATERFEED_CHECKOUT_STATE' ? 'expired' : 'saved', error: null },
+      plus: { access: 'free', checkout: message.type === 'LATERFEED_CHECKOUT_STATE' ? 'expired' : 'saved' },
     } }));
     render(App, { settingsStore: settings, surface });
     const restart = await screen.findByRole('button', { name: 'Create new payment link' });
@@ -159,7 +159,7 @@ describe('Plus in the extension settings', () => {
   it('unlocks settings immediately and prompts re-auth on Plus when session expired with active receipt', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: {
       configured: true, account: null, busy: false,
-      plus: { access: 'purchased', checkout: 'none', error: null },
+      plus: { access: 'purchased', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'none' },
     } });
     render(App, { settingsStore: settings });
     await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
@@ -178,12 +178,12 @@ describe('Plus in the extension settings', () => {
       if (message.type === 'LATERFEED_AUTH_STATE') {
         return { ok: true, state: {
           configured: true, account: { email: 'alex@example.com' }, busy: false,
-          plus: { access: 'purchased', checkout: 'none', error: null },
+          plus: { access: 'purchased', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'none' },
         } };
       }
-      return { ok: true, state: {
+      return { plusError: error, ok: true, state: {
         configured: true, account: { email: 'alex@example.com' }, busy: false,
-        plus: { access: 'purchased', checkout: 'none', error },
+        plus: { access: 'purchased', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'none' },
       } };
     });
     history.replaceState(null, '', '#plus');
@@ -203,7 +203,7 @@ describe('Plus in the extension settings', () => {
     expect(screen.getByRole('button', { name: 'Edit playlist' })).toHaveAttribute('title', 'Edit playlist');
     finish({ ok: true, state: {
       configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'purchased', checkout: 'none', error: null },
+      plus: { access: 'purchased', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'none' },
     } });
     await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     expect(document.querySelectorAll('.plus-marker')).toHaveLength(0);
@@ -212,7 +212,7 @@ describe('Plus in the extension settings', () => {
 
   it('shows account-wide Plus after payment of another checkout without requiring completion of the saved one', async () => {
     sendMessage.mockResolvedValue({ ok: true, state: { configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'purchased', checkout: 'saved', error: null } } });
+      plus: { access: 'purchased', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'saved' } } });
     history.replaceState(null, '', '#plus');
     render(App, { settingsStore: settings });
     expect(await screen.findByRole('heading', { name: 'Enjoy your LaterFeed Plus' })).toBeVisible();
@@ -238,9 +238,9 @@ describe('Plus in the extension settings', () => {
     await flow.signOut();
     expect(flow.error).toBe('No internet connection. Session kept on this device.');
 
-    sendMessage.mockResolvedValueOnce({ ok: true, state: {
+    sendMessage.mockResolvedValueOnce({ plusError: 'offline', ok: true, state: {
       configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'free', checkout: 'saved', error: 'offline' },
+      plus: { access: 'free', checkout: 'saved' },
     } });
     await flow.checkout('full');
     expect(flow.error).toBe('No internet connection. Your payment attempt is saved.');
@@ -257,12 +257,12 @@ describe('Plus in the extension settings', () => {
 
   it.each([false, true])('explains unconfirmed sign-out and preserves the visible account (%s)', async withSavedState => {
     const state = { configured: true, account: { email: 'alex@example.com' }, busy: false,
-      plus: { access: 'trial', checkout: 'ready', error: null } };
+      plus: { access: 'trial', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'ready' } };
     sendMessage.mockResolvedValueOnce({ ok: true, state });
     const flow = new PlusStore();
     await flow.initialize();
     sendMessage.mockResolvedValueOnce({ ok: false, error: 'unavailable',
-      ...(withSavedState ? { state: { ...state, plus: { ...state.plus, error: 'unavailable' } } } : {}),
+      ...(withSavedState ? { plusError: 'unavailable', state: { ...state, plus: { ...state.plus } } } : {}),
     });
     await flow.signOut();
     expect(flow.error).toBe('LaterFeed is unavailable. Session kept on this device.');
@@ -283,7 +283,7 @@ describe('Plus in the extension settings', () => {
   it('delivers the original purchase outcome to the full page without replacing it with a new access read', async () => {
     sendMessage.mockResolvedValueOnce({ ok: true, action: 'LATERFEED_CHECKOUT',
       state: { configured: true, busy: false, account: { email: 'alex@example.com' },
-        plus: { access: 'free', checkout: 'failed', error: null } },
+        plus: { access: 'free', checkout: 'failed' } },
     });
     const flow = new PlusStore();
     const dispose = flow.setupAccessListener();
@@ -296,6 +296,34 @@ describe('Plus in the extension settings', () => {
     dispose();
   });
 
+  it('expires paid access in two open panels and honors an updated signed deadline', async () => {
+    vi.useFakeTimers();
+    const reply = (accessEndsAt: string | null) => ({ ok: true, action: 'LATERFEED_CHECKOUT_STATE', state: {
+      configured: true, busy: false, account: { email: 'alex@example.com' },
+      plus: { access: accessEndsAt ? 'purchased' : 'free', accessEndsAt, ended: !accessEndsAt, checkout: 'failed' },
+    } });
+    const now = Date.now();
+    sendMessage.mockResolvedValue(reply(new Date(now + 1000).toISOString()));
+    const panels = [new PlusStore(), new PlusStore()];
+    const disposers = panels.map(panel => panel.setupAccessListener());
+    try {
+      await Promise.all(panels.map(panel => panel.initialize()));
+      expect(panels.every(panel => panel.hasAccess)).toBe(true);
+      sendMessage.mockResolvedValue(reply(new Date(now + 2000).toISOString()));
+      for (const [changed] of vi.mocked(chrome.storage.onChanged.addListener).mock.calls) {
+        changed({ laterfeedAuthChanged: { newValue: 'extended' } }, 'session');
+      }
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(panels.every(panel => panel.hasAccess)).toBe(true);
+      sendMessage.mockResolvedValue(reply(null));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(panels.every(panel => !panel.hasAccess && panel.ended && panel.checkoutStatus === 'failed')).toBe(true);
+    } finally {
+      disposers.forEach(dispose => dispose());
+      vi.useRealTimers();
+    }
+  });
+
   it('reads a notification that arrives while its own account request is pending', async () => {
     let finish: ((result: unknown) => void) | undefined;
     sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -306,7 +334,7 @@ describe('Plus in the extension settings', () => {
     changed({ laterfeedAuthChanged: { newValue: 'purchase-result' } }, 'session');
     sendMessage.mockResolvedValueOnce({ ok: true, action: 'LATERFEED_CHECKOUT', state: {
       configured: true, busy: false, account: { email: 'alex@example.com' },
-      plus: { access: 'free', checkout: 'failed', error: null },
+      plus: { access: 'free', checkout: 'failed' },
     } });
     finish?.({ ok: true, state: { configured: true, busy: true, account: null } });
     await initializing;
@@ -324,7 +352,7 @@ describe('Plus in the extension settings', () => {
     await flow.initialize();
     sendMessage.mockResolvedValueOnce({ ok: true, state: {
       configured: true, busy: false, account: { email: 'alex@example.com' },
-      plus: { access: 'purchased', checkout: 'saved', error: null },
+      plus: { access: 'purchased', accessEndsAt: '2030-01-01T00:00:00Z', checkout: 'saved' },
     } });
     if (failure === 'transport') sendMessage.mockRejectedValueOnce(new Error('Disconnected'));
     else sendMessage.mockResolvedValueOnce({ ok: false, error: 'busy' });
@@ -338,8 +366,8 @@ describe('Plus in the extension settings', () => {
     sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: true, account: null } });
     const flow = new PlusStore();
     await flow.initialize();
-    sendMessage.mockResolvedValueOnce({ ok: true, action: 'LATERFEED_CHECKOUT', state: {
-      configured: true, busy: false, account: null, plus: { access: 'free', error: 'checkout-timeout' },
+    sendMessage.mockResolvedValueOnce({ plusError: 'checkout-timeout', ok: true, action: 'LATERFEED_CHECKOUT', state: {
+      configured: true, busy: false, account: null, plus: { access: 'free' },
     } });
     await flow.refreshAccess();
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['LATERFEED_AUTH_STATE', 'LATERFEED_ACCOUNT_UPDATE']);
@@ -348,13 +376,17 @@ describe('Plus in the extension settings', () => {
   });
 
   it('shows a cleanup error while reporting the signed-out account accurately', async () => {
-    sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: false, account: null,
-      plus: { access: 'free', error: 'settings-reset', checkout: 'none' } } });
+    sendMessage.mockResolvedValueOnce({ plusError: 'settings-reset', ok: true, state: { configured: true, busy: false, account: null,
+      plus: { access: 'free', checkout: 'none' } } });
     history.replaceState(null, '', '#plus');
     render(App, { settingsStore: settings });
     expect(await screen.findByRole('alert')).toHaveTextContent('You’re signed out');
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    sendMessage.mockResolvedValueOnce({ ok: true, state: { configured: true, busy: false, account: null,
+      plus: { access: 'free', ended: false, checkout: 'none' } } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LATERFEED_RETRY_SETTINGS_RESET' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
   it('offers Plus before enabling Scrollable Top Row and leaves the preference unchanged', async () => {
     render(App, { settingsStore: settings });

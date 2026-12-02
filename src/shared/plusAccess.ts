@@ -59,11 +59,14 @@ export function receiptMatchesSnapshot(claims: ReceiptClaims, snapshot: AccessSn
     && (claims.basis[0] !== 'trial' || (snapshot.trial.endsAt !== null && claims.exp === Date.parse(snapshot.trial.endsAt) / 1000));
 }
 
-/** Equal-version decisions may refresh time, never change their meaning. */
+/** A refund can become effective after the fallback trial ends, without a new access event. */
 export function canReplaceReceipt(previous: ReceiptClaims, next: ReceiptClaims): boolean {
-  if (previous.entitlementId !== next.entitlementId) return false;
+  if (previous.sub !== next.sub || previous.entitlementId !== next.entitlementId) return false;
   if (previous.epoch !== next.epoch) return next.epoch > previous.epoch;
   if (previous.revision !== next.revision) return next.revision > previous.revision;
-  return next.iat >= previous.iat && next.state === previous.state && next.basis.join() === previous.basis.join()
+  if (next.iat < previous.iat) return false;
+  if (previous.state === 'active' && previous.basis[0] === 'trial' && previous.exp !== undefined
+    && next.state === 'revoked' && next.iat >= previous.exp) return true;
+  return next.state === previous.state && next.basis.join() === previous.basis.join()
     && (previous.basis[0] !== 'trial' || next.exp === previous.exp);
 }

@@ -3,17 +3,11 @@ import type { PlusOfferState } from './offer';
 import type { LaterFeedPlusState } from '../../../shared/laterfeedPlus';
 import type { LaterFeedAccountProgress } from '../../../shared/laterfeedAuth';
 
-type PlusPhase = 'offer' | 'checkout' | 'complete' | 'unavailable' | 'ended';
-
 /** Shared UI contract; the studio owns simulated access and persistence separately. */
 export interface PlusFlow {
   readonly isPreview: boolean;
   readonly access: LaterFeedPlusState['access'];
   readonly hasAccess: boolean;
-  readonly canUseFullFeed: boolean;
-  readonly canUseHorizontalTopRow: boolean;
-  readonly canUsePlaylist: boolean;
-  readonly canUseLargeSync: boolean;
   readonly account: { email: string | null } | null;
   readonly busy: boolean;
   readonly initialized: boolean;
@@ -23,7 +17,9 @@ export interface PlusFlow {
   readonly configured: boolean;
   readonly trialEndsAt: string | null;
   readonly checkoutStatus: LaterFeedPlusState['checkout'];
-  readonly phase: PlusPhase;
+  readonly ended: boolean;
+  readonly retrySettingsReset?: () => Promise<void>;
+  readonly purchaseIntro?: { heading: string; description: string };
   readonly error: string;
   readonly offerState: PlusOfferState;
   loadOffer(): Promise<void>;

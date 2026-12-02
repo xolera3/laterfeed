@@ -9,8 +9,7 @@ import { cancelActiveSync, runSingleSync, startSync } from './syncRunner';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { runAccountOperation } from './accountOperations';
 import { hasPlusAccess } from './plusAccount';
-import { FREE_SYNC_LIMIT } from '../../shared/plusSettings';
-import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
+import { settingsRequirePlus } from '../../shared/plusSettings';
 
 export { SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './alarms';
 export const SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES = 0.5;
@@ -94,8 +93,7 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
 /** All preference writes go through the worker, including keyboard shortcuts. */
 export function saveAccountSettings(dataSyncId: string, settings: AppSettings, syncChangedPlaylist = false): Promise<void> {
   return runAccountOperation(async () => {
-    if ((settings.displayMode === 'full-feed' || settings.horizontalTopRow || settings.playlistId !== DEFAULT_PLAYLIST_ID || settings.maxVideos > FREE_SYNC_LIMIT)
-      && !await hasPlusAccess()) throw new Error('Plus access is required for this setting.');
+    if (settingsRequirePlus(settings) && !await hasPlusAccess()) throw new Error('Plus access is required for this setting.');
     const session = await loadSessionInfo();
     const active = session.dataSyncId === dataSyncId;
     const previous = active ? await loadSettings() : null;

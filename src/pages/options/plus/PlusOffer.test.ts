@@ -98,8 +98,8 @@ describe('Plus offer in the real component', () => {
     let finish: (value: Response) => void = () => { throw new Error('Offer read did not start'); };
     request.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
     const earlierOffer = flow.loadOffer();
-    sendMessage.mockResolvedValueOnce({ ok: true, state: {
-      configured: true, account: null, busy: false, plus: { ...EMPTY_PLUS_STATE, error: 'checkout-paused' },
+    sendMessage.mockResolvedValueOnce({ ok: true, plusError: 'checkout-paused', state: {
+      configured: true, account: null, busy: false, plus: EMPTY_PLUS_STATE,
     } });
     buy.focus();
     await fireEvent.click(buy);
