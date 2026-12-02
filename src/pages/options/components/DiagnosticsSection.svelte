@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { getSettingsContext } from '../stores/settings.svelte';
   import { exportDiagnostics, copyDiagnostics } from '../diagnostics';
   import { diagnosticsControls, type DiagnosticsControls } from '../diagnosticsControls';
@@ -15,6 +15,22 @@
   let error = $state('');
   let revision = 0;
   let disposed = false;
+  let toggleButton = $state<HTMLButtonElement>();
+
+  const isRecording = $derived(capture?.status === 'recording');
+  const isSaved = $derived(capture?.status === 'stopped');
+  const statusText = $derived.by(() => {
+    if (availability === 'loading') return 'Checking…';
+    if (availability === 'unavailable') return 'Unavailable';
+    if (isRecording) return 'Recording';
+    if (isSaved) return 'Saved';
+    return 'Off';
+  });
+  const recordingHint = $derived.by(() => {
+    if (isRecording) return 'Reproduce the issue on YouTube, then stop recording.';
+    if (isSaved) return 'Saved locally and included in your next JSON export.';
+    return 'Need deeper logs? Record while reproducing the bug, then export above.';
+  });
 
   async function refresh() {
     const current = ++revision;
@@ -30,7 +46,16 @@
     pending = true;
     error = '';
     ++revision;
-    try { capture = await controls.control(action); availability = 'ready'; }
+    try {
+      capture = await controls.control(action);
+      availability = 'ready';
+      if (action === 'clear') {
+        await tick();
+        if (document.activeElement === document.body) {
+          toggleButton?.focus({ preventScroll: true });
+        }
+      }
+    }
     catch { error = 'Recording could not be updated. Try again.'; }
     finally { pending = false; }
   }
@@ -46,36 +71,81 @@
     <h2>Diagnostics & Export</h2>
   </div>
 
-  <div class="setting-item vertical-mobile">
-    <div class="setting-info">
-      <span class="setting-title">Support Diagnostics</span>
-      <span class="description">Download a snapshot of settings, recent errors, and any saved support recording. Keep a YouTube tab open to export.</span>
-    </div>
-    <div class="setting-control setting-actions">
-      <button id="export-diagnostics-btn" class="btn btn-secondary" title="Download diagnostics as JSON" onclick={() => exportDiagnostics(store.showToast, controls.generate)}>
-        <DownloadIcon class="btn-icon" />
-        Download JSON
-      </button>
-      <button id="copy-diagnostics-btn" class="btn btn-secondary" title="Copy diagnostics JSON to clipboard" onclick={() => copyDiagnostics(store.showToast, controls.generate)}>
-        <CopyIcon class="btn-icon" />
-        Copy JSON
-      </button>
-    </div>
+  <p class="section-intro">
+    Download a JSON snapshot of settings, recent errors, and any saved recording. Keep a YouTube tab open to export.
+  </p>
+
+  <div class="export-actions">
+    <button
+      id="export-diagnostics-btn"
+      type="button"
+      class="btn btn-secondary"
+      title="Download diagnostics as JSON"
+      onclick={() => exportDiagnostics(store.showToast, controls.generate)}
+    >
+      <DownloadIcon class="btn-icon" />
+      Download JSON
+    </button>
+    <button
+      id="copy-diagnostics-btn"
+      type="button"
+      class="btn btn-secondary"
+      title="Copy diagnostics JSON to clipboard"
+      onclick={() => copyDiagnostics(store.showToast, controls.generate)}
+    >
+      <CopyIcon class="btn-icon" />
+      Copy JSON
+    </button>
   </div>
-  <div class="recording">
+
+  <div class="recording" class:is-active={isRecording}>
     <div class="recording-heading">
-      <span class="setting-title">Detailed support recording</span>
-      <span class:active={capture?.status === 'recording'} class="recording-status" role="status">
-        {availability === 'loading' ? 'Checking…' : availability === 'unavailable' ? 'Unavailable' : capture?.status === 'recording' ? 'Recording' : 'Stopped'}
+      <span class="recording-title">Detailed support recording</span>
+      <span
+        class="recording-status"
+        class:active={isRecording}
+        class:saved={isSaved}
+        role="status"
+      >
+        {#if isRecording}
+          <span class="recording-dot" aria-hidden="true"></span>
+        {/if}
+        {statusText}
       </span>
     </div>
-    <p class="description">Start, reproduce the issue, then stop and download JSON.</p>
+    <p class="recording-desc">{recordingHint}</p>
     <div class="recording-actions">
-      <button class="btn btn-secondary" disabled={availability === 'loading'} aria-disabled={pending} onclick={() => control(capture?.status === 'recording' ? 'stop' : 'start')}>
-        {pending ? 'Updating…' : capture?.status === 'recording' ? 'Stop recording' : 'Start recording'}
+      <button
+        bind:this={toggleButton}
+        type="button"
+        class="btn btn-secondary btn-compact"
+        disabled={availability === 'loading'}
+        aria-disabled={pending}
+        onclick={() => control(isRecording ? 'stop' : 'start')}
+      >
+        {pending ? 'Updating…' : isRecording ? 'Stop recording' : 'Start recording'}
       </button>
-      <button class="btn btn-secondary" disabled={availability === 'loading' || !capture} aria-disabled={pending} onclick={() => control('clear')}>Clear recording</button>
-      {#if error}<button class="btn btn-secondary" disabled={pending} onclick={() => refresh()}>Retry status</button>{/if}
+      {#if capture}
+        <button
+          type="button"
+          class="recording-text-btn"
+          disabled={availability === 'loading'}
+          aria-disabled={pending}
+          onclick={() => control('clear')}
+        >
+          Clear recording
+        </button>
+      {/if}
+      {#if error}
+        <button
+          type="button"
+          class="recording-text-btn"
+          disabled={pending}
+          onclick={() => refresh()}
+        >
+          Retry status
+        </button>
+      {/if}
     </div>
     <details class="plus-details">
       <summary>Recording details</summary>
@@ -89,20 +159,174 @@
 </section>
 
 <style>
-  .recording { padding-top: 14px; border-top: 1px solid var(--border-color); }
-  .recording-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .recording-heading .setting-title { font-size: var(--text-md); font-weight: 500; }
-  .description { font-size: var(--text-sm); line-height: 1.4; color: var(--text-muted); text-wrap: pretty; }
-  .recording-status { font-size: var(--text-xs); color: var(--text-muted); }
-  .recording-status.active { color: var(--accent-blue); font-weight: 600; }
-  .recording-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .recording-actions .btn { flex: 1 1 auto; }
-  .recording p { margin: 8px 0; }
-  .plus-details { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.6; }
-  .plus-details summary { width: fit-content; padding: 4px 0; cursor: pointer; }
-  .plus-details summary:hover { color: var(--text-main); }
-  .plus-details p { margin: 8px 0; }
-  .plus-details code { white-space: nowrap; }
-  .recording-error { color: var(--error-color); font-size: 12px; }
-  code { white-space: nowrap; }
+  .export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .export-actions .btn {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+
+  .recording {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+    transition: border-color var(--transition-fast);
+  }
+
+  .recording.is-active {
+    border-top-color: rgba(var(--accent-blue-rgb), 0.5);
+  }
+
+  .recording-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .recording-title {
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text-light);
+    line-height: 1.3;
+  }
+
+  .recording-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .recording-status.active {
+    color: var(--accent-blue-hover);
+    font-weight: 600;
+  }
+
+  .recording-status.saved {
+    color: var(--success-color);
+  }
+
+  .recording-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: currentColor;
+    animation: recording-pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes recording-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .recording-dot {
+      animation: none;
+    }
+  }
+
+  .recording-desc {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: 1.45;
+    color: var(--text-muted);
+    text-wrap: pretty;
+  }
+
+  .recording-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 2px;
+  }
+
+  .btn-compact {
+    padding: 6px 12px;
+    font-size: var(--text-xs);
+  }
+
+  .recording-text-btn {
+    background: transparent;
+    border: none;
+    padding: 6px 4px;
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+    transition: color var(--transition-fast);
+  }
+
+  .recording-text-btn:hover:not(:disabled) {
+    color: var(--text-main);
+  }
+
+  .recording-text-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .recording-text-btn:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
+
+  .plus-details {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    line-height: 1.55;
+  }
+
+  .plus-details summary {
+    width: fit-content;
+    padding: 2px 0;
+    cursor: pointer;
+  }
+
+  .plus-details summary:hover {
+    color: var(--text-main);
+  }
+
+  .plus-details summary:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  .plus-details p {
+    margin: 6px 0 0;
+  }
+
+  .plus-details code {
+    white-space: nowrap;
+  }
+
+  .recording-error {
+    margin: 0;
+    color: var(--error-color);
+    font-size: var(--text-xs);
+  }
+
+  :global(:where(html.is-compact)) .export-actions .btn {
+    padding: 8px 12px;
+    font-size: var(--text-xs);
+  }
+
+  :global(:where(html.is-compact)) .recording {
+    margin-top: 4px;
+    padding-top: 14px;
+  }
 </style>
