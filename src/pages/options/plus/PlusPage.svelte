@@ -385,6 +385,6 @@
 
 {#snippet signInButton()}
   <button class="btn btn-secondary plus-google-button plus-main-action" type="button" disabled={locked} onclick={() => perform('sign-in', () => flow.signIn())}>
-    <img src={googleLogo} alt="" width="20" height="20" />{signingIn || pendingAction === 'sign-in' && actionIndicator.visible ? 'Signing in…' : needsSignInAgain ? 'Sign in again with Google' : 'Continue with Google'}
+    <img src={googleLogo} alt="" width="20" height="20" />{signingIn || pendingAction === 'sign-in' && actionIndicator.visible ? 'Signing in…' : 'Continue with Google'}
   </button>
 {/snippet}

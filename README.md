@@ -6,9 +6,8 @@
 
 A Chrome and Firefox extension that brings your Watch Later playlist into the YouTube home feed using native YouTube cards.
 
-<!-- TODO: Replace placeholder store links and badge labels once published -->
-[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Coming_Soon-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/placeholder-id)
-[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Coming_Soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/placeholder-id/)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Coming_Soon-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh)
+[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Coming_Soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/)
 
 <br clear="left" />
 
@@ -37,9 +36,8 @@ The core extension is free and requires no account. An optional **LaterFeed Plus
 
 ## Install
 
-<!-- TODO: Replace placeholder links with Chrome Web Store and Firefox Add-ons URLs -->
-- **Chrome / Chromium:** [Chrome Web Store](https://chromewebstore.google.com/detail/placeholder-id) *(placeholder)*
-- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/placeholder-id/) *(placeholder)*
+- **Chrome / Chromium:** [Chrome Web Store](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh) *(publication pending)*
+- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/) *(publication pending)*
 
 **Requirements:** Chrome 124+ or Firefox 140+ (desktop).
 
@@ -47,7 +45,7 @@ The core extension is free and requires no account. An optional **LaterFeed Plus
 
 Your YouTube playlist cache, settings, and feed rendering stay local in your browser. LaterFeed includes no analytics, telemetry, or third-party ad SDKs. Signing in is optional and only used if you choose to activate LaterFeed Plus.
 
-See [Privacy Policy](./legal/PRIVACY_POLICY.md), [Terms of Service](./legal/TERMS_OF_SERVICE.md), and [Refund Policy](./legal/REFUND_POLICY.md) for details.
+See [Privacy Policy](https://later.pp.ua/privacy), [Terms of Service](https://later.pp.ua/terms), and [Refund Policy](https://later.pp.ua/refunds) for details.
 
 ## Development
 
