@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { formatValidationIssues } from '../../shared/logFormatter';
 import { logger } from '../../shared/logger';
 import { StorageAccessError } from '../../shared/storageAccess';
 import { LATERFEED_AUTH_CHANGED_KEY, type LaterFeedAuthAction, type LaterFeedAuthError, type LaterFeedAuthResult, type LaterFeedAuthState } from '../../shared/laterfeedAuth';
@@ -83,7 +84,10 @@ export class LaterFeedIdentity {
 
   private failure(error: unknown): { ok: false; error: LaterFeedAuthError } {
     if (error instanceof IdentityError) return { ok: false, error: error.code };
-    if (error instanceof v.ValiError) return { ok: false, error: 'invalid-response' };
+    if (error instanceof v.ValiError) {
+      logger.warn('LaterFeed identity validation failed', formatValidationIssues(error.issues));
+      return { ok: false, error: 'invalid-response' };
+    }
     if (error instanceof StorageAccessError) {
       logger.warn(`LaterFeed identity storage failed (${error.code})`);
       return { ok: false, error: 'storage' };

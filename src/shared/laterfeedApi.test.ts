@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LaterFeedApi, type CheckoutStatus } from './laterfeedApi';
 import type { AccessSnapshot } from './laterfeedPlus';
 import vectors from './fixtures/access-vectors.json';
+import { logger } from './logger';
 const origin = 'https://api.example.test';
 const token = 'private-bearer';
 const attemptId = '253a0f76-ae95-4c19-b903-02b2463e5a11';
@@ -20,6 +21,14 @@ const snapshot: AccessSnapshot = {
 beforeEach(() => request.mockReset());
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('LaterFeed HTTP and DTO boundary', () => {
+  it('reports the schema issues in an invalid session without logging its field values', async () => {
+    const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    request.mockResolvedValueOnce(Response.json({ ...session, expiresAt: token, renewAfter: session.account.email }));
+    expect(await api.exchangeCode({ code: 'code', codeVerifier: 'verifier' })).toEqual({ ok: false, error: { kind: 'invalid-response' } });
+    expect(warning).toHaveBeenCalledExactlyOnceWith('LaterFeed API response validation failed',
+      'expiresAt: iso_timestamp, renewAfter: number (expected number)');
+  });
+
   it('loads the anonymous offer without credentials and strips unknown response fields', async () => {
     request.mockResolvedValueOnce(Response.json({ ...offer, futureField: true }));
     expect(await api.getOffer()).toEqual({ ok: true, value: offer });

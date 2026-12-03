@@ -58,6 +58,7 @@ export class PlusStore implements PlusFlow {
   configured = $state(false);
   error = $state('');
   private lastError = $state<PlusErrorCode | null>(null);
+  private accessCheckFailed = $state(false);
   offerState = $state<PlusOfferState>({ status: 'loading' });
   private offerRequest: Promise<void> | undefined;
   private initialization: Promise<void> | undefined;
@@ -69,6 +70,7 @@ export class PlusStore implements PlusFlow {
   get checkoutStatus(): LaterFeedPlusState['checkout'] { return this.plus.checkout; }
   get ended(): boolean { return this.plus.access === 'free' && this.plus.ended; }
   get hasAccess(): boolean { return this.access !== 'free'; }
+  get accessUnverified(): boolean { return this.account !== null && !this.hasAccess && this.accessCheckFailed; }
   get retrySettingsReset(): (() => Promise<void>) | undefined {
     return this.lastError === 'settings-reset' ? () => this.run('LATERFEED_RETRY_SETTINGS_RESET') : undefined;
   }
@@ -205,11 +207,14 @@ export class PlusStore implements PlusFlow {
     this.progress = state.busy ? state.progress ?? null : null;
     this.configured = state.configured;
     this.plus = state.plus ?? EMPTY_PLUS_STATE;
+    this.accessCheckFailed = result.accessFailure === true;
     this.scheduleExpiry();
     if (error === 'checkout-paused') {
       this.offerState = { ...this.offerState, checkoutPaused: true };
       this.error = '';
     } else if (silent && this.hasAccess && isTransientUnavailable(error)) {
+      this.error = '';
+    } else if (this.accessUnverified && error === 'invalid-response') {
       this.error = '';
     } else {
       const hasSavedCheckout = this.checkoutStatus !== 'none' && action !== 'LATERFEED_SIGN_IN';

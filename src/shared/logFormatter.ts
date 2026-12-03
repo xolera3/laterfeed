@@ -1,5 +1,14 @@
+import { getDotPath, type BaseIssue } from 'valibot';
 import type { LogEntry } from './logContracts';
 import { LOG_CONTEXT_MAX_LENGTH, LOG_MESSAGE_MAX_LENGTH } from './logContracts';
+
+/** For schemas with declared field names, report the rules and paths without the rejected values. */
+export function formatValidationIssues(issues: readonly BaseIssue<unknown>[]): string {
+  return issues.map(issue => {
+    const field = getDotPath(issue) ?? '(root)';
+    return issue.expected === null ? `${field}: ${issue.type}` : `${field}: ${issue.type} (expected ${issue.expected})`;
+  }).join(', ');
+}
 
 function describeArgument(value: unknown): string {
   if (value instanceof Error) {

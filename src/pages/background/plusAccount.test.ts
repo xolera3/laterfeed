@@ -715,6 +715,19 @@ describe('LaterFeed account workflow', () => {
     expect(saved?.plus?.activationPending).toBe(true);
   });
 
+  it('accepts a signed trial when the local clock is behind its issue time and enforces expiry', async () => {
+    const receipt = await verifyReceipt(vectors.receipt, vectors.subjectId);
+    vi.setSystemTime((receipt.iat - 9 * 60 * 60) * 1000);
+    const service = account();
+    expect(await service.handle('LATERFEED_SIGN_IN')).toMatchObject({ ok: true, state: {
+      account: { email: 'alex@example.com' }, plus: { access: 'trial', accessEndsAt: endsAt },
+    } });
+    expect(saved?.plus?.activationPending).toBe(false);
+    expect(await service.hasPlusAccess()).toBe(true);
+    vi.setSystemTime(vectors.expiresAt * 1000);
+    expect(await service.hasPlusAccess()).toBe(false);
+  });
+
   it('preserves a cached revocation when an older active receipt arrives signed by the next key', async () => {
     const { privateKey, publicKey } = await generateKeyPair('ES256');
     const nextKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'rotation-test' });

@@ -48,6 +48,16 @@ afterEach(() => {
 });
 
 describe('Plus page scenarios', () => {
+  it.each(['popup', 'full'] as const)('shows a verification failure and keeps the account visible in %s', async surface => {
+    const failedCheck = { ...paymentState('none', 'invalid-response', 'free'), accessFailure: true };
+    sendMessage.mockResolvedValue(failedCheck);
+    render(PlusPage, { flow: new PlusStore(), surface, onBack: vi.fn() });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t verify your Plus access.');
+    expect(screen.getByText('alex@example.com')).toBeVisible();
+    expect(screen.queryByText('Plus isn’t active for this account')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Buy Plus|Continue with Google|Check again/ })).not.toBeInTheDocument();
+  });
+
   it('waits for server confirmation after return and stops when purchased access arrives', async () => {
     vi.useFakeTimers();
     history.replaceState(null, '', '/src/pages/options/index.html?payment-return=1#plus');

@@ -23,28 +23,28 @@ async function signer(kid: string) {
 
 describe('server-signed Plus receipts', () => {
   it.each(['receipt', 'paidReceipt', 'manualReceipt'] as const)('verifies the real .NET %s vector and enforces expiry', async name => {
-    const claims = await verifyDevelopment(vectors[name], subject, now);
+    const claims = await verifyDevelopment(vectors[name], subject);
     expect(receiptHasAccess(claims, now)).toBe(true);
     expect(receiptHasAccess(claims, (claims.exp ?? 0) * 1000)).toBe(false);
   });
   it('keeps a signed revocation authoritative over older active decisions', async () => {
-    const active = await verifyDevelopment(vectors.receipt, subject, now);
-    const revoked = await verifyDevelopment(vectors.revokedReceipt, subject, now);
+    const active = await verifyDevelopment(vectors.receipt, subject);
+    const revoked = await verifyDevelopment(vectors.revokedReceipt, subject);
     expect(receiptHasAccess(revoked, now)).toBe(false);
     expect(canReplaceReceipt(active, revoked)).toBe(true);
     expect(canReplaceReceipt(revoked, active)).toBe(false);
     expect(canReplaceReceipt(active, { ...active, exp: (active.exp ?? 0) + 1 })).toBe(false);
-    const paid = await verifyDevelopment(vectors.paidReceipt, subject, now);
+    const paid = await verifyDevelopment(vectors.paidReceipt, subject);
     expect(canReplaceReceipt(active, { ...paid, revision: active.revision + 1 })).toBe(true);
   });
   it('rejects tampering and a wrong subject', async () => {
-    await expect(verifyDevelopment(vectors.tamperedReceipt, subject, now)).rejects.toThrow();
-    await expect(verifyDevelopment(vectors.receipt, '253a0f76-ae95-4c19-b903-02b2463e5a11', now)).rejects.toThrow();
+    await expect(verifyDevelopment(vectors.tamperedReceipt, subject)).rejects.toMatchObject({ code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED' });
+    await expect(verifyDevelopment(vectors.receipt, '253a0f76-ae95-4c19-b903-02b2463e5a11')).rejects.toThrow('Receipt belongs to a different subject');
   });
 
   it('requires both claims to match the build even when the same key signed each receipt', async () => {
     const { jwk, sign } = await signer('claims-test');
-    const development = await verifyDevelopment(vectors.receipt, subject, now);
+    const development = await verifyDevelopment(vectors.receipt, subject);
     const production = { ...development, iss: 'urn:laterfeed:access:production', aud: 'laterfeed-extension:production' };
     const [devReceipt, prodReceipt, wrongIssuer, wrongAudience] = await Promise.all([
       sign(development), sign(production),
@@ -52,26 +52,26 @@ describe('server-signed Plus receipts', () => {
     ]);
     const developmentBuild = createPlusReceiptVerifier({ environment: 'development', keys: [jwk] });
     const productionBuild = createPlusReceiptVerifier({ environment: 'production', keys: [jwk] });
-    await expect(developmentBuild(devReceipt, subject, now)).resolves.toEqual(development);
-    await expect(productionBuild(prodReceipt, subject, now)).resolves.toEqual(production);
-    await expect(developmentBuild(prodReceipt, subject, now)).rejects.toThrow('Invalid receipt issuer or audience');
+    await expect(developmentBuild(devReceipt, subject)).resolves.toEqual(development);
+    await expect(productionBuild(prodReceipt, subject)).resolves.toEqual(production);
+    await expect(developmentBuild(prodReceipt, subject)).rejects.toThrow('Invalid receipt issuer or audience');
     for (const receipt of [devReceipt, wrongIssuer, wrongAudience]) {
-      await expect(productionBuild(receipt, subject, now)).rejects.toThrow('Invalid receipt issuer or audience');
+      await expect(productionBuild(receipt, subject)).rejects.toThrow('Invalid receipt issuer or audience');
     }
   });
 
   it('trusts both keys during rotation and only verifies with the key named in the protected header', async () => {
     const [previous, next, untrusted] = await Promise.all([signer('previous'), signer('next'), signer('untrusted')]);
     const claims = {
-      ...await verifyDevelopment(vectors.paidReceipt, subject, now),
+      ...await verifyDevelopment(vectors.paidReceipt, subject),
       iss: 'urn:laterfeed:access:production', aud: 'laterfeed-extension:production',
     };
     const production = createPlusReceiptVerifier({ environment: 'production', keys: [previous.jwk, next.jwk] });
-    await expect(production(await previous.sign(claims), subject, now)).resolves.toEqual(claims);
-    await expect(production(await next.sign(claims), subject, now)).resolves.toEqual(claims);
-    await expect(production(await next.sign(claims, { kid: 'previous' }), subject, now)).rejects.toThrow();
-    await expect(production(await untrusted.sign(claims, { jwk: untrusted.jwk }), subject, now)).rejects.toThrow();
+    await expect(production(await previous.sign(claims), subject)).resolves.toEqual(claims);
+    await expect(production(await next.sign(claims), subject)).resolves.toEqual(claims);
+    await expect(production(await next.sign(claims, { kid: 'previous' }), subject)).rejects.toThrow();
+    await expect(production(await untrusted.sign(claims, { jwk: untrusted.jwk }), subject)).rejects.toThrow();
     const singleKey = createPlusReceiptVerifier({ environment: 'production', keys: [next.jwk] });
-    await expect(singleKey(await next.sign(claims, { kid: undefined }), subject, now)).rejects.toThrow('Invalid receipt header');
+    await expect(singleKey(await next.sign(claims, { kid: undefined }), subject)).rejects.toThrow('Invalid receipt header');
   });
 });

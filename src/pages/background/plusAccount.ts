@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { errors as joseErrors } from 'jose';
 import { EMPTY_PLUS_STATE, type AccessSnapshot, type LaterFeedPlusState, type PlusError } from '../../shared/laterfeedPlus';
 import { LATERFEED_REQUEST_TIMEOUT_MS, LaterFeedApi, type ApiResult } from '../../shared/laterfeedApi';
 import type { LaterFeedAccountAction } from '../../shared/laterfeedMessages';
@@ -7,6 +8,7 @@ import { createPlusReceiptVerifier, receiptHasAccess, type ReceiptClaims } from 
 import { LaterFeedIdentity, type IdentityResult } from './identity';
 import { createIdentityStore, type IdentitySession, type IdentityStore } from './identityStore';
 import { LATERFEED_AUTH_CHANGED_KEY } from '../../shared/laterfeedAuth';
+import { formatValidationIssues } from '../../shared/logFormatter';
 import { logger } from '../../shared/logger';
 import { continueCheckout } from './plusCheckout';
 import { AccessError, projectPlusAccess, freshPlus, readSavedReceipt, verifyAccessSnapshot } from './plusEntitlement';
@@ -30,7 +32,15 @@ type ActionFeedback = {
 };
 type StateResult = Extract<LaterFeedAuthResult, { ok: true }>;
 type CheckoutState = LaterFeedPlusState['checkout'];
-type AccountResult = IdentityResult & { accessFailure?: boolean };
+
+function logAccessFailure(error: unknown): void {
+  if (error instanceof AccessError) return;
+  if (error instanceof v.ValiError) logger.warn('LaterFeed access validation failed', formatValidationIssues(error.issues));
+  // JOSE and JSON parser messages can quote parts of the rejected input.
+  else if (error instanceof joseErrors.JOSEError) logger.warn('LaterFeed access validation failed', error.code);
+  else if (error instanceof SyntaxError) logger.warn('LaterFeed access validation failed', error.name);
+  else logger.error('LaterFeed access operation failed', error instanceof Error ? error.message : typeof error);
+}
 
 /** Worker-owned account operations survive popup closure; activation and preparation reads are bounded. */
 export class LaterFeedAccount {
@@ -90,7 +100,7 @@ export class LaterFeedAccount {
     }
     this.changedDuringOperation = false;
     this.observedDuringOperation = false;
-    const operation = this.run(action, openFullView, source).then(async ({ renewal, accessFailure, ...result }) => {
+    const operation = this.run(action, openFullView, source).then(async ({ renewal, ...result }) => {
       await this.planSessionRenewal(action, result.ok, renewal);
       if (action !== 'LATERFEED_PLUS_REFRESH') {
         this.lastFeedback = null;
@@ -104,7 +114,7 @@ export class LaterFeedAccount {
             || action === 'LATERFEED_CHECKOUT_RESTART') && checkout !== 'none' && checkout !== 'saved' && checkout !== 'completed') {
             this.lastCheckout = { subject: session.subjectId, key, status: checkout };
           }
-          this.lastFeedback = { action, error: result.ok ? undefined : result.error, plusError: result.plusError, accessFailure,
+          this.lastFeedback = { action, error: result.ok ? undefined : result.error, plusError: result.plusError, accessFailure: result.accessFailure,
             completedCheckout: checkout === 'completed', subject: session?.subjectId ?? null, checkoutKey: key ?? null };
         } catch { logger.warn('Could not retain LaterFeed action feedback'); }
       }
@@ -133,7 +143,7 @@ export class LaterFeedAccount {
     const plus = result.state.plus ?? EMPTY_PLUS_STATE;
     const checkout = feedback.completedCheckout ? 'completed' : plus.checkout;
     const current = { state: { ...result.state, plus: { ...plus, checkout } }, action: feedback.action,
-      plusError: result.plusError ?? feedback.plusError };
+      plusError: result.plusError ?? feedback.plusError, accessFailure: result.plusError ? result.accessFailure : feedback.accessFailure };
     return feedback.error ? { ok: false, error: feedback.error, ...current } : { ok: true, ...current };
   }
 
@@ -176,8 +186,9 @@ export class LaterFeedAccount {
       const claims = session?.plus ? await readSavedReceipt(this.verifyReceipt, session) : null;
       if (reconcile && claims) await this.accessChanged(claims, !receiptHasAccess(claims));
       return { ok: true, state: this.projectState(session, claims) };
-    } catch {
-      return { ok: true, state: this.projectState(session, null), plusError: 'invalid-response' };
+    } catch (error) {
+      if (reconcile) logAccessFailure(error);
+      return { ok: true, state: this.projectState(session, null), plusError: 'invalid-response', accessFailure: true };
     }
   }
 
@@ -234,7 +245,7 @@ export class LaterFeedAccount {
     return { ok: true, state: await this.state(), plusError };
   }
 
-  private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE' | 'LATERFEED_AUTH_STATE'>, openFullView: boolean, source: OperationSource): Promise<AccountResult> {
+  private async run(action: Exclude<Action, 'LATERFEED_ACCOUNT_UPDATE' | 'LATERFEED_AUTH_STATE'>, openFullView: boolean, source: OperationSource): Promise<IdentityResult> {
     const existing = await this.store.load();
     if (action === 'LATERFEED_RETRY_SETTINGS_RESET') {
       if (existing) return this.localState(existing, false);
@@ -330,7 +341,7 @@ export class LaterFeedAccount {
       try {
         await this.reconcileAccessLoss(sessionToken, existing);
       } catch { logger.error('Could not reconcile expired LaterFeed access'); }
-      if (!(error instanceof AccessError) && !(error instanceof v.ValiError)) logger.error('LaterFeed access operation failed', error instanceof Error ? error.name : typeof error);
+      logAccessFailure(error);
       let state: LaterFeedAuthState;
       try { state = await this.state(); }
       catch { state = { ...auth.state, plus: EMPTY_PLUS_STATE }; }

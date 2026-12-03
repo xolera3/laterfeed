@@ -29,6 +29,6 @@ export type LaterFeedAuthError = 'unconfigured' | 'busy' | 'cancelled' | 'browse
 export type LaterFeedAuthResult = (
   | { ok: true; state: LaterFeedAuthState }
   | { ok: false; error: LaterFeedAuthError; state?: LaterFeedAuthState }
-) & { action?: LaterFeedAccountAction; plusError?: PlusError };
+) & { action?: LaterFeedAccountAction; plusError?: PlusError; accessFailure?: boolean };
 
 export const LATERFEED_AUTH_CHANGED_KEY = 'laterfeedAuthChanged';

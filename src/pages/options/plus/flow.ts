@@ -8,6 +8,7 @@ export interface PlusFlow {
   readonly isPreview: boolean;
   readonly access: LaterFeedPlusState['access'];
   readonly hasAccess: boolean;
+  readonly accessUnverified?: boolean;
   readonly account: { email: string | null } | null;
   readonly busy: boolean;
   readonly initialized: boolean;

@@ -77,7 +77,8 @@
       default: return 'Working on your Plus request…';
     }
   });
-  const feedbackError = $derived(flow.error || (flow.access !== 'purchased' && !hasCheckout ? offerError : ''));
+  const showOfferFeedback = $derived(flow.access !== 'purchased' && !hasCheckout && !flow.accessUnverified);
+  const feedbackError = $derived(flow.error || (showOfferFeedback ? offerError : ''));
 
   onMount(() => {
     let stopped = false;
@@ -206,6 +207,10 @@
                 <p class="plus-description plus-purchased-thanks">Thanks for supporting LaterFeed — it means a lot.</p>
               {/if}
             </div>
+          {:else if flow.accessUnverified}
+            <div class="plus-access-summary">
+              <div role="alert"><h3 tabindex="-1">Couldn’t verify your Plus access.</h3></div>
+            </div>
           {:else if flow.ended}
             <div class="plus-access-summary">
               <span class="plus-eyebrow">Free plan</span>
@@ -232,7 +237,7 @@
             </div>
           {/if}
 
-          {#if flow.access !== 'purchased'}
+          {#if flow.access !== 'purchased' && !flow.accessUnverified}
             <div class="plus-purchase" class:plus-purchase-separated={flow.hasAccess || flow.ended || (!hasCheckout && !flow.purchaseIntro)}>
               {#if flow.purchaseIntro && !hasCheckout && !checkoutPaused}
                 <h3>{flow.purchaseIntro.heading}</h3>
@@ -336,7 +341,7 @@
               {/if}
             </p>
           {:else}
-            <p role="status">{progressMessage || (offerIndicator.visible && flow.access !== 'purchased' && !hasCheckout ? 'Loading current price and trial terms…' : '')}
+            <p role="status">{progressMessage || (offerIndicator.visible && showOfferFeedback ? 'Loading current price and trial terms…' : '')}
               {#if progressMessage && flow.serviceBusy && !flow.busy}<button class="plus-text-button" type="button" onclick={() => flow.refreshAccess()}>Check status</button>{/if}
             </p>
           {/if}

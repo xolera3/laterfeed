@@ -2,6 +2,8 @@ import * as v from 'valibot';
 import { readLocalStorage, writeLocalStorage, removeLocalStorage, StorageAccessError } from '../../shared/storageAccess';
 import { PlusSessionSchema, type PlusSession } from '../../shared/laterfeedPlus';
 import { LaterFeedSessionSchema } from '../../shared/laterfeedAuth';
+import { formatValidationIssues } from '../../shared/logFormatter';
+import { logger } from '../../shared/logger';
 
 export const IDENTITY_STORAGE_KEY = 'laterfeedSession';
 export type IdentitySession = v.InferOutput<typeof LaterFeedSessionSchema> & { plus?: PlusSession };
@@ -31,7 +33,10 @@ export function createIdentityStore(origin: string): IdentityStore {
     const raw = (await readLocalStorage([IDENTITY_STORAGE_KEY]))[IDENTITY_STORAGE_KEY];
     if (raw === undefined) return null;
     const result = v.safeParse(StoredSessionSchema, raw);
-    if (!result.success) throw new StorageAccessError('invalid-storage', 'The saved LaterFeed session is invalid.');
+    if (!result.success) {
+      logger.warn('Saved LaterFeed session validation failed', formatValidationIssues(result.issues));
+      throw new StorageAccessError('invalid-storage', 'The saved LaterFeed session is invalid.');
+    }
     // A different configured API must never receive this server's bearer.
     return result.output.origin === origin ? result.output.session : null;
   }

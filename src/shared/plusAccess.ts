@@ -29,7 +29,7 @@ export function createPlusReceiptVerifier({ environment, keys }: ReceiptTrust) {
   const issuer = `urn:laterfeed:access:${environment}`;
   const audience = `laterfeed-extension:${environment}`;
   const resolveKey = createLocalJWKSet({ keys });
-  return async (receipt: string, subject: string, now = Date.now()): Promise<ReceiptClaims> => {
+  return async (receipt: string, subject: string): Promise<ReceiptClaims> => {
     const verified = await compactVerify(receipt, header => {
       if (header.typ !== 'laterfeed-access+jwt' || typeof header.kid !== 'string' || !header.kid) {
         throw new Error('Invalid receipt header');
@@ -39,7 +39,7 @@ export function createPlusReceiptVerifier({ environment, keys }: ReceiptTrust) {
     const raw: unknown = JSON.parse(new TextDecoder().decode(verified.payload));
     const claims = v.parse(claimsSchema, raw);
     if (claims.iss !== issuer || claims.aud !== audience) throw new Error('Invalid receipt issuer or audience');
-    if (claims.sub !== subject || claims.iat > Math.floor(now / 1000)) throw new Error('Invalid receipt subject or time');
+    if (claims.sub !== subject) throw new Error('Receipt belongs to a different subject');
     if (claims.state === 'active') {
       if (claims.plan !== 'plus' || claims.basis.length !== 1 || claims.exp === undefined || claims.exp <= claims.iat) throw new Error('Invalid active receipt');
     } else if (claims.plan !== 'free' || claims.basis.length !== 0 || claims.exp !== undefined) throw new Error('Invalid revocation receipt');

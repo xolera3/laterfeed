@@ -2,6 +2,8 @@ import * as v from 'valibot';
 import { LaterFeedSessionSchema } from './laterfeedAuth';
 import { AccessSnapshotSchema } from './laterfeedPlus';
 import { AnnouncementResponseSchema } from './announcement';
+import { formatValidationIssues } from './logFormatter';
+import { logger } from './logger';
 
 const AuthAttemptSchema = v.object({ authorizationUrl: v.string(), expiresAt: v.pipe(v.string(), v.isoTimestamp()) });
 const SessionRenewalSchema = v.pick(LaterFeedSessionSchema, ['expiresAt', 'renewAfter']);
@@ -88,10 +90,13 @@ export class LaterFeedApi {
     let raw: unknown;
     try { raw = await result.value.json(); }
     catch (error) {
+      if (!deadline.aborted && error instanceof SyntaxError) logger.warn('Invalid JSON in LaterFeed API response');
       return { ok: false, error: { kind: deadline.aborted ? 'timeout' : error instanceof SyntaxError ? 'invalid-response' : isBrowserOffline() ? 'offline' : 'network' } };
     }
     const parsed = v.safeParse(schema, raw);
-    return parsed.success ? { ok: true, value: parsed.output } : { ok: false, error: { kind: 'invalid-response' } };
+    if (parsed.success) return { ok: true, value: parsed.output };
+    logger.warn('LaterFeed API response validation failed', formatValidationIssues(parsed.issues));
+    return { ok: false, error: { kind: 'invalid-response' } };
   }
 
   createAuthAttempt(input: { returnUri: string; codeChallenge: string; clientState: string }) {
