@@ -237,19 +237,21 @@ export class SettingsStore {
     this.syncStatusPrimary = type === 'FULL_SYNC' ? 'Starting Full Sync…' : 'Syncing YouTube playlist…';
     this.syncStatusSecondary = type === 'FULL_SYNC' ? 'Full sync' : 'Quick sync';
 
-    const finishSync = (result: SyncResult | undefined, transportError?: chrome.runtime.LastError): void => {
+    const finishSync = (result: SyncResult | undefined, transportError?: chrome.runtime.LastError | null): void => {
       if (this.selectedAccountId !== dataSyncId || this.destroyed || this.requestedSync?.id !== runId) return;
       this.requestedSync = null;
       if (this.syncProgress?.runId === runId) this.syncProgress = null;
-      const failed = transportError !== undefined || result?.ok !== true;
+      const failed = Boolean(transportError) || result?.ok !== true;
 
       if (!transportError && result?.ok === false && result.cancelled) {
         this.showSyncCancelled();
         return;
       } else if (failed) {
+        const errorMessage = (result?.ok === false && result.error) || transportError?.message;
+        if (errorMessage) logger.error(errorMessage);
         this.syncStatus = 'error';
         this.syncStatusPrimary = 'Sync failed';
-        this.syncStatusSecondary = (result?.ok === false && result.error) || transportError?.message || 'Sync failed';
+        this.syncStatusSecondary = errorMessage ?? '';
       } else if (result?.ok && result.syncType === 'quick') {
         this.syncStatus = 'success';
         this.syncStatusPrimary = 'Quick sync complete';

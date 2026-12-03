@@ -4,6 +4,7 @@ import {
   SettingsStore, createSettingsStore, getSettingsContext, setSettingsContext,
 } from './settings.svelte';
 import * as storage from '../../../shared/storage';
+import { logger } from '../../../shared/logger';
 import { AccountSettingsSchema, DEFAULT_SETTINGS, type AccountSettings } from '../../../shared/schemas';
 import { requestStorageReady, StorageAccessError } from '../../../shared/storageAccess';
 import type { SyncResult } from '../../../shared/types';
@@ -54,9 +55,9 @@ function tabApi(url: string, reply: unknown = { sessionIndex: 1, dataSyncId: ACC
   };
 }
 
-function stubChrome(tabs?: ReturnType<typeof tabApi>) {
+function stubChrome(tabs?: ReturnType<typeof tabApi>, lastError?: chrome.runtime.LastError | null) {
   vi.stubGlobal('chrome', {
-    runtime: { sendMessage, onMessage: { addListener: vi.fn(), removeListener: vi.fn() } }, tabs,
+    runtime: { sendMessage, lastError, onMessage: { addListener: vi.fn(), removeListener: vi.fn() } }, tabs,
     storage: {
       session: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
       local: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
@@ -655,6 +656,8 @@ describe('SettingsStore account ownership', () => {
 });
 
 describe('SettingsStore scoped sync results', () => {
+  const logError = vi.fn();
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(storage.loadAccountSettings).mockResolvedValue({ version: 1, profiles: {
@@ -665,10 +668,12 @@ describe('SettingsStore scoped sync results', () => {
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
     vi.mocked(storage.loadSyncProgress).mockResolvedValue(null);
     sendMessage = vi.fn();
-    stubChrome();
+    stubChrome(undefined, null); // Firefox uses null when there is no transport error.
+    logError.mockClear();
+    vi.spyOn(logger, 'error').mockImplementation(logError);
   });
 
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it.each<[SyncResult, string, number]>([
     [{ ok: true, syncType: 'quick', freshCount: 20, totalCached: 42 }, 'Quick sync complete', 3500],
@@ -682,12 +687,19 @@ describe('SettingsStore scoped sync results', () => {
     store.triggerSync(result.syncType === 'full' ? 'FULL_SYNC' : 'MANUAL_SYNC');
     expect(sendMessage.mock.calls[0][0].dataSyncId).toBe(ACCOUNT_A);
     expect(store.syncStatusPrimary).toBe(label);
+    if (!result.ok && !result.cancelled) {
+      expect(store.syncStatusSecondary).toBe(result.error);
+      expect(logError).toHaveBeenCalledExactlyOnceWith(result.error);
+    } else {
+      expect(logError).not.toHaveBeenCalled();
+    }
     vi.advanceTimersByTime(delay);
     expect(store.syncStatus).toBe('idle');
     store.destroy();
   });
 
   it('can retry a sync after sending the request throws synchronously', async () => {
+    stubChrome();
     sendMessage
       .mockImplementationOnce(() => { throw new Error('Could not send sync request'); })
       .mockImplementationOnce((_message: unknown, callback: (response: SyncResult) => void) => {
@@ -700,10 +712,28 @@ describe('SettingsStore scoped sync results', () => {
     expect(store.isSyncing).toBe(false);
     expect(store.syncStatusPrimary).toBe('Sync failed');
     expect(store.syncStatusSecondary).toBe('Could not send sync request');
+    expect(logError).toHaveBeenCalledExactlyOnceWith('Could not send sync request');
 
     store.triggerSync('MANUAL_SYNC');
     expect(sendMessage).toHaveBeenCalledTimes(2);
     expect(store.syncStatusPrimary).toBe('Quick sync complete');
+    store.destroy();
+  });
+
+  it.each([
+    ['a browser error', { message: 'Could not establish connection. Receiving end does not exist.' }],
+    ['an empty response', null],
+  ])('shows a single failure heading for %s and uses any existing error message', async (_label, error) => {
+    stubChrome(undefined, error);
+    sendMessage.mockImplementation((_message: unknown, callback: () => void) => callback());
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    store.triggerSync('FULL_SYNC');
+
+    expect(store.syncStatusPrimary).toBe('Sync failed');
+    expect(store.syncStatusSecondary).toBe(error?.message ?? '');
+    expect(logError.mock.calls).toEqual(error ? [[error.message]] : []);
     store.destroy();
   });
 
