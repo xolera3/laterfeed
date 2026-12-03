@@ -6,7 +6,7 @@ import { ReceiptKeySchema, canReplaceReceipt, createPlusReceiptVerifier, receipt
 
 // Public-only vectors produced by the sibling .NET service's AccessReceiptTests.
 const key = v.parse(ReceiptKeySchema, vectors.publicJwk);
-const verifyDevelopment = createPlusReceiptVerifier({ environment: 'development', keys: [key] });
+const verifyDevelopment = createPlusReceiptVerifier({ allowDevelopmentReceipts: true, keys: [key] });
 const subject = vectors.subjectId;
 const now = vectors.verifyAt * 1000;
 
@@ -42,7 +42,7 @@ describe('server-signed Plus receipts', () => {
     await expect(verifyDevelopment(vectors.receipt, '253a0f76-ae95-4c19-b903-02b2463e5a11')).rejects.toThrow('Receipt belongs to a different subject');
   });
 
-  it('requires both claims to match the build even when the same key signed each receipt', async () => {
+  it('accepts production claims in every live build and development claims only where enabled', async () => {
     const { jwk, sign } = await signer('claims-test');
     const development = await verifyDevelopment(vectors.receipt, subject);
     const production = { ...development, iss: 'urn:laterfeed:access:production', aud: 'laterfeed-extension:production' };
@@ -50,13 +50,15 @@ describe('server-signed Plus receipts', () => {
       sign(development), sign(production),
       sign({ ...production, iss: development.iss }), sign({ ...production, aud: development.aud }),
     ]);
-    const developmentBuild = createPlusReceiptVerifier({ environment: 'development', keys: [jwk] });
-    const productionBuild = createPlusReceiptVerifier({ environment: 'production', keys: [jwk] });
+    const developmentBuild = createPlusReceiptVerifier({ allowDevelopmentReceipts: true, keys: [jwk] });
+    const productionBuild = createPlusReceiptVerifier({ allowDevelopmentReceipts: false, keys: [jwk] });
     await expect(developmentBuild(devReceipt, subject)).resolves.toEqual(development);
+    await expect(developmentBuild(prodReceipt, subject)).resolves.toEqual(production);
     await expect(productionBuild(prodReceipt, subject)).resolves.toEqual(production);
-    await expect(developmentBuild(prodReceipt, subject)).rejects.toThrow('Invalid receipt issuer or audience');
-    for (const receipt of [devReceipt, wrongIssuer, wrongAudience]) {
-      await expect(productionBuild(receipt, subject)).rejects.toThrow('Invalid receipt issuer or audience');
+    await expect(productionBuild(devReceipt, subject)).rejects.toThrow('Invalid receipt issuer or audience');
+    for (const verify of [developmentBuild, productionBuild]) {
+      await expect(verify(wrongIssuer, subject)).rejects.toThrow('Invalid receipt issuer or audience');
+      await expect(verify(wrongAudience, subject)).rejects.toThrow('Invalid receipt issuer or audience');
     }
   });
 
@@ -66,12 +68,12 @@ describe('server-signed Plus receipts', () => {
       ...await verifyDevelopment(vectors.paidReceipt, subject),
       iss: 'urn:laterfeed:access:production', aud: 'laterfeed-extension:production',
     };
-    const production = createPlusReceiptVerifier({ environment: 'production', keys: [previous.jwk, next.jwk] });
+    const production = createPlusReceiptVerifier({ allowDevelopmentReceipts: false, keys: [previous.jwk, next.jwk] });
     await expect(production(await previous.sign(claims), subject)).resolves.toEqual(claims);
     await expect(production(await next.sign(claims), subject)).resolves.toEqual(claims);
     await expect(production(await next.sign(claims, { kid: 'previous' }), subject)).rejects.toThrow();
     await expect(production(await untrusted.sign(claims, { jwk: untrusted.jwk }), subject)).rejects.toThrow();
-    const singleKey = createPlusReceiptVerifier({ environment: 'production', keys: [next.jwk] });
+    const singleKey = createPlusReceiptVerifier({ allowDevelopmentReceipts: false, keys: [next.jwk] });
     await expect(singleKey(await next.sign(claims, { kid: undefined }), subject)).rejects.toThrow('Invalid receipt header');
   });
 });

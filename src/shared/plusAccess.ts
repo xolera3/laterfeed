@@ -10,7 +10,7 @@ export const ReceiptKeySchema = v.strictObject({
   alg: v.optional(v.literal('ES256')), use: v.optional(v.literal('sig')),
 });
 export interface ReceiptTrust {
-  environment: 'development' | 'production';
+  allowDevelopmentReceipts: boolean;
   keys: v.InferOutput<typeof ReceiptKeySchema>[];
 }
 const integer = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
@@ -25,9 +25,7 @@ const claimsSchema = v.object({
 export type ReceiptClaims = v.InferOutput<typeof claimsSchema>;
 
 /** Verify even expired receipts: their signed version must still prevent rollback. */
-export function createPlusReceiptVerifier({ environment, keys }: ReceiptTrust) {
-  const issuer = `urn:laterfeed:access:${environment}`;
-  const audience = `laterfeed-extension:${environment}`;
+export function createPlusReceiptVerifier({ allowDevelopmentReceipts, keys }: ReceiptTrust) {
   const resolveKey = createLocalJWKSet({ keys });
   return async (receipt: string, subject: string): Promise<ReceiptClaims> => {
     const verified = await compactVerify(receipt, header => {
@@ -38,7 +36,9 @@ export function createPlusReceiptVerifier({ environment, keys }: ReceiptTrust) {
     }, { algorithms: ['ES256'] });
     const raw: unknown = JSON.parse(new TextDecoder().decode(verified.payload));
     const claims = v.parse(claimsSchema, raw);
-    if (claims.iss !== issuer || claims.aud !== audience) throw new Error('Invalid receipt issuer or audience');
+    const isProduction = claims.iss === 'urn:laterfeed:access:production' && claims.aud === 'laterfeed-extension:production';
+    const isDevelopment = claims.iss === 'urn:laterfeed:access:development' && claims.aud === 'laterfeed-extension:development';
+    if (!isProduction && !(allowDevelopmentReceipts && isDevelopment)) throw new Error('Invalid receipt issuer or audience');
     if (claims.sub !== subject) throw new Error('Receipt belongs to a different subject');
     if (claims.state === 'active') {
       if (claims.plan !== 'plus' || claims.basis.length !== 1 || claims.exp === undefined || claims.exp <= claims.iat) throw new Error('Invalid active receipt');

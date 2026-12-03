@@ -70,7 +70,7 @@ export function createExtensionConfig(mode: string, browser: 'chrome' | 'firefox
           if (devPlus && !isDev) throw new Error('LATERFEED_DEV_PLUS is only available in development builds');
           if (!devPlus) validateApiOrigin(origin);
           const trust: ReceiptTrust | null = devPlus ? null : {
-            environment: isProduction ? 'production' : 'development',
+            allowDevelopmentReceipts: !isProduction,
             keys: readReceiptKeys(env.LATERFEED_RECEIPT_PUBLIC_JWK),
           };
           return {

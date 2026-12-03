@@ -4,13 +4,13 @@ This document covers the extension's client-side integration only. The extension
 
 ## Build modes
 
-| Vite mode | Commands | Receipt claims | Output |
+| Vite mode | Commands | Accepted receipt claims | Output |
 | --- | --- | --- | --- |
 | `production` (default) | `yarn build:chrome`, `yarn build:firefox`, or `yarn build:all` | Production | `dist_chrome/`, `dist_firefox/` |
-| `testing` | `yarn build:chrome --mode testing` or `yarn build:firefox --mode testing` | Development | `dist_testing/chrome/`, `dist_testing/firefox/` |
-| `development` | `yarn dev:chrome` or `yarn dev:firefox` | Development, or local Plus | `dist_chrome/`, `dist_firefox/` |
+| `testing` | `yarn build:chrome --mode testing` or `yarn build:firefox --mode testing` | Production and Development | `dist_testing/chrome/`, `dist_testing/firefox/` |
+| `development` | `yarn dev:chrome` or `yarn dev:firefox` | Production and Development, or local Plus | `dist_chrome/`, `dist_firefox/` |
 
-Testing uses minified bundles without source maps for QA against a Development/Testing API. Stop the development watchers while building testing or production bundles. All modes share the generated `public/mainWorld.js`, and development and production also share the default output directories.
+Testing uses minified bundles without source maps for QA. Stop the development watchers while building testing or production bundles. All modes share the generated `public/mainWorld.js`, and development and production also share the default output directories.
 
 Every live build uses the same two settings, loaded for the selected Vite mode. Put production values in the gitignored `.env.production.local`, development values in `.env.development.local`, and QA values in `.env.testing.local`. Set `LATERFEED_API_ORIGIN` to the environment's HTTPS origin and `LATERFEED_RECEIPT_PUBLIC_JWK` to its public P-256 JWK file. For production key rotation, list both public JWK file paths separated by `;` on Windows or `:` on macOS/Linux. Store private signing keys in the backend's deployment secrets. Shell variables can supply the same values in CI.
 
@@ -21,7 +21,7 @@ LATERFEED_API_ORIGIN=https://<api-origin>
 LATERFEED_RECEIPT_PUBLIC_JWK=../yt-watchlater-server/.local/access-signing/public.jwk.json
 ```
 
-The example uses the sibling server's local public key. Each live build embeds its configured origin and public keys, and adds the origin's host permission plus the browser `identity` permission. Reload the extension after rebuilding to apply changes.
+The example uses the sibling server's local public key. To use the production API from development or testing, set both values to the production API origin and its public signing key path in that mode's env file. Each live build embeds its configured origin and public keys, and adds the origin's host permission plus the browser `identity` permission. Reload the extension after rebuilding to apply changes.
 
 For each browser installation, obtain the callback with `chrome.identity.getRedirectURL()` from extension background DevTools and register that exact URI with the API deployment. A changed extension ID can change the callback.
 
@@ -35,7 +35,7 @@ LATERFEED_DEV_PLUS=true
 
 Run `yarn dev:chrome` or `yarn dev:firefox`, then reload the installed extension. The worker grants local `development` access to all Plus settings and shortcuts; the Plus page labels this mode explicitly. API origin/key configuration is ignored in this mode. No account, receipt or development grant is written to storage, and saved sessions, checkouts and settings are left intact by account operations. Startup removes any previous Plus expiry and session renewal alarms. Ordinary settings changes still persist normally.
 
-Set the flag to `false` and rebuild/reload to exercise account, access and payment with the development API configuration. Paid settings writes then require a verified receipt, and the normal account downgrade lifecycle applies. The watchers follow local environment files. Testing and production reject an enabled flag.
+Set the flag to `false` and rebuild/reload to exercise account, access and payment with the configured API. Paid settings writes then require a verified receipt, and the normal account downgrade lifecycle applies. The watchers follow local environment files. Testing and production reject an enabled flag.
 
 The server supplies `renewAfter`, the recommended renewal window in whole minutes before `expiresAt`. Set `Authentication__Google__SessionRenewAfterMinutes` on the server and restart it to change the window. The extension uses the next successful session response to update its saved value. The server defaults to `20160` minutes (14 days) and controls the session lifetime separately.
 

@@ -10,7 +10,7 @@ import { LaterFeedIdentity } from './identity';
 import { hasPlusAccess, handleLaterFeedAccount, initializeLaterFeedAccess, LaterFeedAccount, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
 import type { LaterFeedAccountProgress, LaterFeedAuthResult } from '../../shared/laterfeedAuth';
 const key = v.parse(ReceiptKeySchema, vectors.publicJwk);
-const verifyReceipt = createPlusReceiptVerifier({ environment: 'development', keys: [key] });
+const verifyReceipt = createPlusReceiptVerifier({ allowDevelopmentReceipts: true, keys: [key] });
 const checkedAt = new Date(vectors.verifyAt * 1000).toISOString();
 const endsAt = new Date(vectors.expiresAt * 1000).toISOString();
 let saved: IdentitySession | null;
@@ -731,7 +731,7 @@ describe('LaterFeed account workflow', () => {
   it('preserves a cached revocation when an older active receipt arrives signed by the next key', async () => {
     const { privateKey, publicKey } = await generateKeyPair('ES256');
     const nextKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'rotation-test' });
-    const verifyRotatedReceipt = createPlusReceiptVerifier({ environment: 'development', keys: [key, nextKey] });
+    const verifyRotatedReceipt = createPlusReceiptVerifier({ allowDevelopmentReceipts: true, keys: [key, nextKey] });
     const active = await verifyReceipt(vectors.receipt, vectors.subjectId);
     const revoked = await verifyReceipt(vectors.revokedReceipt, vectors.subjectId);
     const sign = (claims: ReceiptClaims) => new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
@@ -760,7 +760,7 @@ describe('LaterFeed account workflow', () => {
   it('accepts a same-version refund as the fallback trial ends and permits another purchase', async () => {
     const { privateKey, publicKey } = await generateKeyPair('ES256');
     const receiptKey = v.parse(ReceiptKeySchema, { ...await exportJWK(publicKey), kid: 'refund-test' });
-    const verify = createPlusReceiptVerifier({ environment: 'development', keys: [key, receiptKey] });
+    const verify = createPlusReceiptVerifier({ allowDevelopmentReceipts: true, keys: [key, receiptKey] });
     const revoked = await verifyReceipt(vectors.revokedReceipt, vectors.subjectId);
     const sign = (iat: number) => new CompactSign(new TextEncoder().encode(JSON.stringify({ ...revoked, revision: 1, iat })))
       .setProtectedHeader({ alg: 'ES256', typ: 'laterfeed-access+jwt', kid: receiptKey.kid }).sign(privateKey);
@@ -868,7 +868,7 @@ describe('LaterFeed account workflow', () => {
     saved = { ...session(), plus: { activationPending: false, snapshot: trial, checkout: continuation } };
     api.getAccess.mockResolvedValueOnce({ ok: true, value: trial }).mockResolvedValueOnce({ ok: true, value: paid });
     vi.setSystemTime(vectors.expiresAt * 1000 - 1000);
-    const verifyTestReceipt = createPlusReceiptVerifier({ environment: 'development', keys: [receiptKey] });
+    const verifyTestReceipt = createPlusReceiptVerifier({ allowDevelopmentReceipts: true, keys: [receiptKey] });
     const service = new LaterFeedAccount(api, verifyTestReceipt, store, identity, open, changed, notify, openPage);
     await service.handle('LATERFEED_PLUS_REFRESH');
     changed.mockClear();

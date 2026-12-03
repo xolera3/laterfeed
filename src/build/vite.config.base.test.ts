@@ -107,7 +107,7 @@ describe('live Plus build configuration', () => {
     });
   });
 
-  it('requires the development public key for QA', async () => {
+  it('requires a public key for QA', async () => {
     expect(await config({ mode: 'testing', keyPath: '' })).toEqual({
       error: 'LATERFEED_RECEIPT_PUBLIC_JWK is required for builds with live Plus',
     });
@@ -133,33 +133,31 @@ describe('live Plus build configuration', () => {
     });
     expect(result).toMatchObject({
       define: { __LATERFEED_API_ORIGIN__: JSON.stringify(productionOrigin) },
-      trust: { environment: 'production', keys: [vectors.publicJwk, rotatedKey] },
+      trust: { allowDevelopmentReceipts: false, keys: [vectors.publicJwk, rotatedKey] },
     });
   });
 
   it.each([
-    { browser: 'chrome', mode: '', environment: 'production', outDir: 'dist_chrome' },
-    { browser: 'firefox', mode: '', environment: 'production', outDir: 'dist_firefox' },
-    { browser: 'chrome', mode: 'testing', environment: 'development', outDir: 'dist_testing/chrome' },
-    { browser: 'firefox', mode: 'testing', environment: 'development', outDir: 'dist_testing/firefox' },
-    { browser: 'chrome', mode: 'development', environment: 'development', outDir: 'dist_chrome' },
-    { browser: 'firefox', mode: 'development', environment: 'development', outDir: 'dist_firefox' },
-  ] as const)('embeds the configured trust for $browser (mode: "$mode")', async ({ browser, mode, environment, outDir }) => {
+    { browser: 'chrome', mode: '', outDir: 'dist_chrome' },
+    { browser: 'firefox', mode: '', outDir: 'dist_firefox' },
+    { browser: 'chrome', mode: 'testing', outDir: 'dist_testing/chrome' },
+    { browser: 'firefox', mode: 'testing', outDir: 'dist_testing/firefox' },
+    { browser: 'chrome', mode: 'development', outDir: 'dist_chrome' },
+    { browser: 'firefox', mode: 'development', outDir: 'dist_firefox' },
+  ] as const)('configures $browser for the production API (mode: "$mode")', async ({ browser, mode, outDir }) => {
     const isDev = mode === 'development';
-    const origin = environment === 'production' ? productionOrigin : devOrigin;
-    const keys = [vectors.publicJwk];
     expect(await config({
-      browser, mode, apiOrigin: origin, keyPath: relative(tempDir, validJwk),
+      browser, mode, apiOrigin: productionOrigin, keyPath: relative(tempDir, validJwk),
     })).toMatchObject({
       define: {
-        __DEV__: String(isDev), __LATERFEED_DEV_PLUS__: 'false', __LATERFEED_API_ORIGIN__: JSON.stringify(origin),
+        __DEV__: String(isDev), __LATERFEED_DEV_PLUS__: 'false', __LATERFEED_API_ORIGIN__: JSON.stringify(productionOrigin),
       },
-      trust: { environment, keys },
+      trust: { allowDevelopmentReceipts: mode !== '', keys: [vectors.publicJwk] },
       manifest: {
         permissions: expect.arrayContaining(['identity']),
-        host_permissions: expect.arrayContaining([`${origin}/*`]),
+        host_permissions: expect.arrayContaining([`${productionOrigin}/*`]),
         web_accessible_resources: [
-          { resources: ['src/pages/options/index.html'], matches: [`${origin}/*`, 'https://www.creem.io/*'] },
+          { resources: ['src/pages/options/index.html'], matches: [`${productionOrigin}/*`, 'https://www.creem.io/*'] },
         ],
       },
       minify: !isDev, sourcemap: isDev, outDir: relative(tempDir, resolve(tempDir, outDir)),

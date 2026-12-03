@@ -81,11 +81,11 @@ The HTTP-client extraction relocates the unchanged session field schema to `shar
 
 ## Signed access and expiry
 
-`shared/plusAccess.ts` verifies ES256 signatures against the build's public P-256 keys. The protected `kid` selects a key from that local set. Verification requires `typ=laterfeed-access+jwt`, schema `1`, and the exact issuer and audience for the [build mode](extension-identity.md#build-modes).
+`shared/plusAccess.ts` verifies ES256 signatures against the build's public P-256 keys. The protected `kid` selects a key from that local set. Verification requires `typ=laterfeed-access+jwt`, schema `1`, and a complete issuer/audience pair allowed by the [build mode](extension-identity.md#build-modes).
 
-| Receipt environment | `iss` | `aud` |
+| Accepted by live builds | `iss` | `aud` |
 | --- | --- | --- |
-| Production | `urn:laterfeed:access:production` | `laterfeed-extension:production` |
+| All modes | `urn:laterfeed:access:production` | `laterfeed-extension:production` |
 | Development and testing | `urn:laterfeed:access:development` | `laterfeed-extension:development` |
 
 Start with one production public key. To prepare a planned rotation, supply both public JWK paths in `LATERFEED_RECEIPT_PUBLIC_JWK` and roll out that build before the server switches to the next signing key. The same signed JWS storage format and `(epoch, revision)` ordering apply during the overlap. Removing the previous key needs a recovery plan for clients that miss the overlap. A cached receipt signed by a removed key currently stops refresh before the new response is verified, and cached revocations have no expiry.
