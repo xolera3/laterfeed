@@ -186,7 +186,7 @@ export class HorizontalRowView {
     this.probe?.disconnect();
     clearTimeout(this.probeTimer);
     this.root.style.visibility = 'visible';
-    log.event('row-ready-for-display', { cardCount: this.cards.size, videoCount: this.videos.length });
+    log.event('row-ready-for-display', { cardCount: this.cards.size, videoCount: this.videos.length }, 'info');
     this.schedule();
   }
 

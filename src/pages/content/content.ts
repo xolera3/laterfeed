@@ -13,7 +13,7 @@ import {
   on,
 } from '../../shared/bridge';
 import type { BridgePayload, CacheStatus, SessionInfo, SessionReportResult, SyncMeta } from '../../shared/types';
-import { logger } from '../../shared/logger';
+import { logger, setConsoleDebugEnabled } from '../../shared/logger';
 import { StorageAccessError, withStorageVersion } from '../../shared/storageAccess';
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
@@ -23,6 +23,7 @@ import { parseLogEventDetail, requestPageDiagnostics } from './tabDiagnostics';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { createToastNotifier } from './toast';
 
+setConsoleDebugEnabled(import.meta.env.MODE !== 'production');
 const log = logger.withContext('Bridge');
 const support = initSupportLogging('isolated', undefined, captureId => {
   emit(CONFIGURE_LOGGING_EVENT, { captureId });

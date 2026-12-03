@@ -110,7 +110,9 @@ export function modifyResponseData(data: unknown, label: string, context: Modify
     }
 
     const modified = modifyFeedItems(feedItems, data, label, context, isContinuation, isNewFeed);
-    log.event('feed-processed', { modified, newFeed: isNewFeed, continuation: isContinuation, mode: context.bridgeData.settings.displayMode });
+    log.event('feed-processed', {
+      modified, newFeed: isNewFeed, continuation: isContinuation, mode: context.bridgeData.settings.displayMode,
+    }, modified && !isContinuation ? 'info' : 'debug');
 
     if (modified) {
       context.feedSession.patchedResponses.add(feedItems);

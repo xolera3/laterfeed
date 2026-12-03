@@ -1,6 +1,6 @@
 import { LOG_EVENT, emit } from '../../shared/bridge';
 import { createLogEntry } from '../../shared/logFormatter';
-import { isDebugLoggingEnabled, logger } from '../../shared/logger';
+import { isDetailedLoggingEnabled, logger } from '../../shared/logger';
 import type { ModifyContext } from './feedModifier';
 
 const log = logger.withContext('Feed');
@@ -35,9 +35,8 @@ export type HorizontalRowFailureReason =
 // Recovery/retry is controlled by the feed lifecycle, never by logging.
 const reported = new Set<FeedIssue>();
 
-/** Routine traces become available in release only during explicit support recording. */
 export function traceFeed(...args: unknown[]): void {
-  if (isDebugLoggingEnabled()) log.debug(...args);
+  log.debug(...args);
 }
 
 /** First occurrence per issue/document, using only extension-selected metadata. */
@@ -71,6 +70,6 @@ export function reportFeedIssue(
   const safeReason = code === 'horizontal-row-unavailable' ? reason : undefined;
   const message = `[${code}] ${description}${safeReason ? ` reason=${safeReason}` : ''}${state}${errorType ? ` error=${errorType}` : ''}`;
   log[level](message);
-  traceFeed(code, error);
+  if (isDetailedLoggingEnabled()) log.debug(code, error);
   emit(LOG_EVENT, createLogEntry('Feed', level, message));
 }

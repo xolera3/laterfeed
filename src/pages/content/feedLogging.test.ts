@@ -55,11 +55,8 @@ describe('production feed logging', () => {
     }
   });
 
-  it('keeps routine traces silent in production and enables them in DEV', async () => {
+  it('prints routine traces in production without recording', async () => {
     const { traceFeed } = await import('./feedLogging');
-    traceFeed('Injected a page.');
-    expect(sink.debug).not.toHaveBeenCalled();
-    vi.stubGlobal('__DEV__', true);
     traceFeed('Injected a page.');
     expect(sink.debug).toHaveBeenCalledWith('Injected a page.');
   });

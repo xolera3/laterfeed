@@ -4,10 +4,10 @@ import type { LogEntry } from './logContracts';
 import type { DiagnosticDetails, SupportEntry } from './supportDiagnostics';
 import { SUPPORT_DETAIL_LIMITS, SUPPORT_ERROR_STACK_LIMIT, SUPPORT_EVENT_LIMIT } from './supportDiagnostics';
 
-type LogMethod = (...args: unknown[]) => void;
 type LogSink = (entry: SupportEntry) => void;
 let sink: LogSink | undefined;
-const noop: LogMethod = () => {};
+let consoleDebugEnabled = true;
+const noop = () => {};
 
 function reportCaptureFailure(error: unknown): void {
   try { console.warn('[WL:Diagnostics] Could not capture a log entry', error); }
@@ -23,7 +23,9 @@ function boundDetails(details: DiagnosticDetails): DiagnosticDetails {
 
 /** Entry points supply the recorder; the logger never owns IPC or storage. */
 export function configureLogging(recorder?: LogSink): void { sink = recorder; }
-export function isDebugLoggingEnabled(): boolean {
+export function setConsoleDebugEnabled(enabled: boolean): void { consoleDebugEnabled = enabled; }
+/** Detailed exception output remains opt-in outside development. */
+export function isDetailedLoggingEnabled(): boolean {
   return !!sink || (typeof __DEV__ !== 'undefined' && __DEV__);
 }
 
@@ -33,7 +35,7 @@ export interface Logger {
   debug: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
   error: (...args: unknown[]) => void;
-  event: (event: string, details?: DiagnosticDetails) => void;
+  event: (event: string, details?: DiagnosticDetails, level?: 'debug' | 'info') => void;
   withContext: (context: string) => Logger;
 }
 
@@ -61,21 +63,26 @@ export function createLogger(context?: string): Logger {
   const wrapped = {
     log: (...args: unknown[]) => { bound.log(...args); record('info', args); },
     info: (...args: unknown[]) => { bound.info(...args); record('info', args); },
-    debug: (...args: unknown[]) => { bound.debug(...args); record('debug', args); },
+    debug: (...args: unknown[]) => {
+      if (consoleDebugEnabled) bound.debug(...args);
+      record('debug', args);
+    },
     warn: (...args: unknown[]) => { bound.warn(...args); record('warn', args); },
     error: (...args: unknown[]) => { bound.error(...args); record('error', args); },
   };
   return {
     get log() { return sink ? wrapped.log : bound.log; },
     get info() { return sink ? wrapped.info : bound.info; },
-    get debug() { return isDebugLoggingEnabled() ? (sink ? wrapped.debug : bound.debug) : noop; },
+    get debug() {
+      if (sink) return wrapped.debug;
+      return consoleDebugEnabled ? bound.debug : noop;
+    },
     get warn() { return sink ? wrapped.warn : bound.warn; },
     get error() { return sink ? wrapped.error : bound.error; },
-    event(event, details) {
-      if (!isDebugLoggingEnabled()) return;
+    event(event, details, level = 'debug') {
       try {
-        bound.debug(event, details ?? {});
-        record('debug', [event], event, details);
+        if (level !== 'debug' || consoleDebugEnabled) bound[level](event, details ?? {});
+        record(level, [event], event, details);
       } catch (error) { reportCaptureFailure(error); }
     },
     withContext: (subContext: string) =>

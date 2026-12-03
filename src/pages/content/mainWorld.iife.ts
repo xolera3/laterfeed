@@ -20,8 +20,8 @@ import { CustomHorizontalRow } from './CustomHorizontalRow';
 import { acceptPageBridgeData } from './pageBridgeData';
 import { installFeedInterception } from './feedInterception';
 import { initFeedLifecycleDiagnostics, recordFeedDiagnostic } from './feedLifecycleDiagnostics';
-import { reportFeedIssue, traceFeed } from './feedLogging';
-import { configureLogging, logger } from '../../shared/logger';
+import { reportFeedIssue } from './feedLogging';
+import { configureLogging, logger, setConsoleDebugEnabled } from '../../shared/logger';
 import { CONFIGURE_LOGGING_EVENT, LOG_EVENT } from '../../shared/bridge';
 import { ConfigurePageLoggingSchema } from '../../shared/supportDiagnostics';
 import * as v from 'valibot';
@@ -31,6 +31,7 @@ import { TabExperimentFlagsSchema, type TabExperimentFlags } from '../../shared/
 // Module State
 // ---------------------------------------------------------------------------
 
+setConsoleDebugEnabled(import.meta.env.MODE !== 'production');
 const win = window as unknown as YtWindow;
 
 let initialDataConsumed = false;
@@ -274,5 +275,5 @@ listenForDataViaPostMessage((parsed) => {
 
 // Signal to content.ts that we are ready to receive data via postMessage
 document.documentElement.dataset.ytwlMainReady = "true";
-traceFeed('[Bridge] MAIN world ready.');
+log.event('[Bridge] MAIN world ready.', undefined, 'info');
 document.dispatchEvent(new CustomEvent(MAIN_WORLD_READY_EVENT));

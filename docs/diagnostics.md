@@ -2,9 +2,18 @@
 
 ## Everyday use
 
-Production keeps useful `info`, warnings and errors. Routine transitions use `debug` and are silent unless a support recording is active. Development builds enable ordinary debug messages, but do not automatically start research collectors.
+Testing and development emit all log levels to the browser console. In production, the YouTube tab emits `info`, warnings and errors, and the extension background console also emits `debug`. Support recording captures `debug` from the production YouTube tab without printing it there. Enable **Verbose** in Chrome DevTools or **Debug** in Firefox to see console debug output. Research debuggers are available only in development and start on request.
 
-Filter the browser console by `[WL` for all LaterFeed output, or `[WL:Bridge]`, `[WL:Feed]`, `[WL:Row]`, `[WL:Sync]` for a subsystem. The shared logger supplies prefixes and verbosity. Outside recording it returns bound console methods to preserve their call sites. During recording wrappers also create bounded export entries; the console still receives the original arguments.
+| Level | Events | Console |
+| --- | --- | --- |
+| `info` | `MAIN world ready.` when LaterFeed installs its page integration, `feed-processed` when it modifies a Home response outside pagination, and `row-ready-for-display` when the saved row is revealed. | YouTube tab |
+| `info` | Quick and Full Sync completion with a video count, reasons for skipped or interrupted syncs where reported, and YouTube account/cache transitions. | Extension service worker |
+| `warn` / `error` | Failures or degraded behavior such as an unavailable row, a failed sync, storage errors, or sign-in validation and browser authorization failures. | The context that handles the failure |
+| `debug` | Bridge handshake and payload counts, feed replays and pass-through decisions, pagination, row waiting and visibility, and sync start and completion traces. | YouTube tab in testing/development, or support export when recording. Extension background console in every build. |
+
+Keep credentials, cookies, OAuth callback query values and raw private payloads out of LaterFeed logs. Record outcomes, counts and safe failure details. Third-party warnings in the console may include extra data, so review anything before sharing it.
+
+Filter the browser console by `[WL` for all LaterFeed output, or `[WL:Bridge]`, `[WL:Feed]`, `[WL:Row]`, `[WL:Sync]` for a subsystem. The shared logger supplies prefixes and console levels. Outside recording it returns bound console methods to preserve their call sites. During recording wrappers also create bounded export entries; the console still receives the original arguments.
 
 The background's existing `syncLogs` journal keeps 50 warning/error entries with its existing deduplication. It is independent of support history.
 
@@ -22,7 +31,7 @@ The next investigation depends on the failure: console/logpoints, a selected net
 
 ## Implementation boundaries
 
-- `shared/logger.ts`: console output, prefixes, verbosity and an optional synchronous sink. No storage or browser-message ownership. `event(name, details)` emits a debug entry with simple structured fields for human/AI analysis; no domain-wide event union is required. Ordinary object arguments stay inspectable in the console and are represented as `[object]` in text exports, rather than recursively serialized.
+- `shared/logger.ts`: console output, prefixes, verbosity and an optional synchronous sink. No storage or browser-message ownership. `event(name, details, level)` emits an entry with simple structured fields, at `debug` by default. Ordinary object arguments stay inspectable in the console and are represented as `[object]` in text exports, rather than recursively serialized.
 - `shared/logContracts.ts`, `supportDiagnostics.ts`: shared envelope validation and inferred types. Details contain at most 20 scalar fields; messages retain the existing 2,000-character limit and error stacks are capped at 4,000 characters. These are size bounds, not a privacy sanitizer.
 - `shared/supportLogging.ts`: entry-point policy subscription and transport ownership. It does not delay domain startup or trigger bridge-data dispatch, sync, refresh or retry. An initial read cannot override a later control change.
 - `background/supportRecorder.ts`: sole support writer. `supportCapture` and `supportLogs` are optional local keys, separate from `syncLogs`. Start/Stop/Clear and support appends share one queue. Appends check the capture ID before admission and again in the queued write, so stale messages cannot resurrect stopped/cleared history. There are at most 50 pending appends and 60 admitted records per tab/10 seconds (64 tracked buckets). Records retain repetition/order; old entries are evicted by count. Controls are options-only; a tab cannot claim worker/options provenance.

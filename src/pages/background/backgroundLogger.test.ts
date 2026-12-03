@@ -5,7 +5,7 @@ import * as storage from '../../shared/storage';
 describe('backgroundLogger', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.stubGlobal('__DEV__', true);
+    vi.stubGlobal('__DEV__', false);
   });
 
   afterEach(() => {

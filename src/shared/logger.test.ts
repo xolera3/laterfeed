@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { logger, createLogger, configureLogging } from './logger';
+import { logger, createLogger, configureLogging, setConsoleDebugEnabled } from './logger';
 import * as v from 'valibot';
 import { AppendSupportLogSchema } from './supportDiagnostics';
 
@@ -13,6 +13,7 @@ describe('logger', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     configureLogging();
+    setConsoleDebugEnabled(true);
     vi.unstubAllGlobals();
   });
 
@@ -33,7 +34,7 @@ describe('logger', () => {
     expect(infoSpy).toHaveBeenCalledWith('[WL:App]', 'test info');
 
     instance.debug('test debug');
-    expect(debugSpy).not.toHaveBeenCalled();
+    expect(debugSpy).toHaveBeenCalledWith('[WL:App]', 'test debug');
 
     instance.warn('test warn');
     expect(warnSpy).toHaveBeenCalledWith('[WL:App]', 'test warn');
@@ -66,11 +67,12 @@ describe('logger', () => {
     expect(errorSpy).toHaveBeenCalledWith('an error occurred');
   });
 
-  it('enables existing scoped loggers only while recording, with structured events', () => {
-    vi.spyOn(console, 'debug').mockImplementation(() => {});
+  it('prints debug events continuously and captures them only while recording', () => {
+    const output = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const records = vi.fn();
     const log = createLogger('Bridge');
     log.event('bridge-queued', { offeredCount: 0 });
+    expect(output).toHaveBeenCalledWith('[WL:Bridge]', 'bridge-queued', { offeredCount: 0 });
     expect(records).not.toHaveBeenCalled();
     configureLogging(records);
     log.event('bridge-posted', { offeredCount: 20, dispatch: 12 });
@@ -79,7 +81,46 @@ describe('logger', () => {
     }));
     configureLogging();
     log.debug('stopped');
+    expect(output).toHaveBeenLastCalledWith('[WL:Bridge]', 'stopped');
     expect(records).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs info events in release without recording and keeps their details when recording', () => {
+    const output = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const debugOutput = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const log = createLogger('Feed');
+    const details = { modified: true };
+    log.event('feed-processed', details, 'info');
+    log.event('feed-replayed');
+    expect(output).toHaveBeenCalledWith('[WL:Feed]', 'feed-processed', details);
+    expect(debugOutput).toHaveBeenCalledWith('[WL:Feed]', 'feed-replayed', {});
+
+    const record = vi.fn();
+    configureLogging(record);
+    log.event('feed-processed', details, 'info');
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ level: 'info', event: 'feed-processed', details }));
+  });
+
+  it('captures debug without printing it when console debug is disabled', () => {
+    const output = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const log = createLogger('Feed');
+    setConsoleDebugEnabled(false);
+    log.debug('trace');
+    log.event('feed-replayed');
+    log.event('feed-processed', { modified: true }, 'info');
+    expect(info).toHaveBeenCalledWith('[WL:Feed]', 'feed-processed', { modified: true });
+    expect(output).not.toHaveBeenCalled();
+
+    const capture = vi.fn();
+    configureLogging(capture);
+    log.debug('trace');
+    log.event('feed-replayed');
+    expect(output).not.toHaveBeenCalled();
+    expect(capture.mock.calls).toEqual([
+      [expect.objectContaining({ level: 'debug', message: 'trace' })],
+      [expect.objectContaining({ level: 'debug', event: 'feed-replayed' })],
+    ]);
   });
 
   it('includes a bounded exception stack only in the explicit support sink', () => {
@@ -112,13 +153,10 @@ describe('logger', () => {
     expect(() => createLogger('Row').event('row-ready-for-display')).not.toThrow();
   });
 
-  it('allows DEV debug without recording and contains recorder failures', () => {
-    const output = vi.spyOn(console, 'debug').mockImplementation(() => {});
+  it('contains recorder failures', () => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('__DEV__', true);
     const log = createLogger('Feed');
-    log.debug('development');
-    expect(output).toHaveBeenCalledWith('[WL:Feed]', 'development');
     configureLogging(() => { throw new Error('Disk unavailable'); });
     expect(() => log.event('feed-processed', { modified: true })).not.toThrow();
   });

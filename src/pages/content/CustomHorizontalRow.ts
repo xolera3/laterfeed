@@ -216,7 +216,7 @@ export class CustomHorizontalRow {
     this.clear(reason);
     log.event('row-omitted', { reason });
     reportFeedIssue('horizontal-row-unavailable', this.context(), error, reason);
-    traceFeed('Saved row omitted:', reason, error);
+    traceFeed('Saved row omitted:', reason);
   }
 
   private clear(reason: string): void {

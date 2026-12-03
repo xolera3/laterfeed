@@ -10,6 +10,8 @@ import { extractRichGrid } from '../../adapters/youtube/feedExtractor';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import type { BridgePayload, CachedVideo, DisplayMode, VideoOrder, YtFeedItem } from '../../shared/types';
 import * as feedLogging from './feedLogging';
+import { configureLogging } from '../../shared/logger';
+import type { SupportEntry } from '../../shared/supportDiagnostics';
 
 import { getColumnCount } from '../../utils/grid';
 
@@ -140,6 +142,28 @@ beforeEach(() => {
   }
   sessionManager = new FeedSessionManager();
   sessionManager.resetFullFeed([]);
+});
+
+it('logs a modified Home response at info and keeps replay and pagination at debug', () => {
+  const context = { bridgeData: makeBridgeData('mixed', 4), currentPage: 'home' as const, feedSession: sessionManager };
+  const home = makeInitialData(makeNativeItems(8));
+  const continuation = makeContinuationData(makeNativeItems(8));
+  const record = vi.fn<(entry: SupportEntry) => void>();
+  configureLogging(record);
+  try {
+    expect(modifyResponseData(home, 'Home', context).modified).toBe(true);
+    expect(modifyResponseData(home, 'Replay', context).modified).toBe(false);
+    expect(modifyResponseData(continuation, 'Next page', context, true).modified).toBe(true);
+
+    const events = record.mock.calls.map(([entry]) => entry).filter(entry => entry.event !== 'log');
+    expect(events.map(entry => [entry.event, entry.level])).toEqual([
+      ['feed-processed', 'info'],
+      ['feed-replayed', 'debug'],
+      ['feed-processed', 'debug'],
+    ]);
+  } finally {
+    configureLogging();
+  }
 });
 
 describe('custom first row leaves native rendering intact', () => {
