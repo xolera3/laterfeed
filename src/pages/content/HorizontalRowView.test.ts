@@ -142,6 +142,47 @@ describe('custom viewport observable behavior', () => {
     expect(failure).not.toHaveBeenCalled();
   });
 
+  it('waits for native geometry on resume and recovers without dropping the cached row', async () => {
+    await tick();
+    viewport.scrollLeft = 4 * 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    const card = row.root.querySelector('.ytwl-horizontal-card');
+    row.setActive(false);
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect());
+    row.setActive(true);
+    await tick();
+    expect(failure).not.toHaveBeenCalled();
+    expect(row.isAttached).toBe(true);
+    expect(row.root.querySelector('.ytwl-horizontal-card')).toBe(card);
+
+    await vi.advanceTimersByTimeAsync(200);
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 380.5, 300));
+    document.getElementById('contents')?.append(document.createElement('div'));
+    await tick();
+    expect(failure).not.toHaveBeenCalled();
+    expect(row.root.querySelectorAll<HTMLElement>('.ytwl-horizontal-card')[0]?.style.width).toBe('380.5px');
+    expect(viewport.scrollLeft).toBe(4 * 396.5);
+  });
+
+  it('pauses the resumed geometry wait while hidden and fails only after the active deadline', async () => {
+    await tick();
+    row.setActive(false);
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect());
+    row.setActive(true);
+    await tick();
+    await vi.advanceTimersByTimeAsync(5000);
+    row.setActive(false);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(failure).not.toHaveBeenCalled();
+
+    row.setActive(true);
+    await vi.advanceTimersByTimeAsync(14_900);
+    expect(failure).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(failure).toHaveBeenCalledWith('native-geometry-unavailable', expect.any(Error));
+  });
+
   it('pauses an incomplete render probe while cached and bounds its resumed attempt', async () => {
     const card = row.root.querySelector('.ytwl-horizontal-card');
     const contents = document.getElementById('contents');

@@ -8,6 +8,7 @@ import type { HorizontalRowFailureReason } from './feedLogging';
 import { logger } from '../../shared/logger';
 
 const log = logger.withContext('Row');
+const GEOMETRY_WAIT_TIMEOUT_MS = 15_000;
 
 const STYLE = `
 .ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
@@ -35,6 +36,8 @@ export class HorizontalRowView {
   private readonly resize: ResizeObserver;
   private probe: MutationObserver | null = null;
   private probeTimer: ReturnType<typeof setTimeout> | undefined;
+  private geometryObserver: MutationObserver | null = null;
+  private geometryTimer: ReturnType<typeof setTimeout> | undefined;
   private frame = 0;
   private width = 0;
   private gap = 0;
@@ -140,7 +143,11 @@ export class HorizontalRowView {
 
   /** Keep the cached DOM and its geometry, but do no work on a hidden page. */
   setActive(active: boolean): void {
-    if (this.disposed || this.active === active) return;
+    if (this.disposed) return;
+    if (this.active === active) {
+      if (active && this.needsMeasure) this.schedule();
+      return;
+    }
     this.active = active;
     log.event(active ? 'row-resumed' : 'row-paused');
     this.scrolling = false;
@@ -151,6 +158,7 @@ export class HorizontalRowView {
       this.resize.disconnect();
       this.probe?.disconnect();
       clearTimeout(this.probeTimer);
+      this.stopGeometryWait();
       return;
     }
     this.resize.observe(this.contents);
@@ -244,6 +252,28 @@ export class HorizontalRowView {
     return card;
   }
 
+  private waitForGeometry(): void {
+    if (this.disposed || !this.active || this.geometryObserver) return;
+    this.geometryObserver = new MutationObserver(() => this.schedule());
+    this.geometryObserver.observe(this.contents.parentElement ?? this.contents, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
+    this.geometryTimer = setTimeout(() => {
+      if (this.disposed || !this.active || !this.needsMeasure) return;
+      this.stopGeometryWait();
+      this.onFailure('native-geometry-unavailable', new Error('Native grid geometry no longer available'));
+    }, GEOMETRY_WAIT_TIMEOUT_MS);
+  }
+
+  private stopGeometryWait(): void {
+    this.geometryObserver?.disconnect();
+    this.geometryObserver = null;
+    clearTimeout(this.geometryTimer);
+    this.geometryTimer = undefined;
+  }
+
   private schedule(): void {
     if (this.frame || this.disposed || !this.active) return;
     this.frame = requestAnimationFrame(() => {
@@ -251,8 +281,12 @@ export class HorizontalRowView {
       try {
         if (!this.root.isConnected) throw new Error('YouTube removed the custom row');
         if (this.needsMeasure) {
+          if (!this.measure()) {
+            this.waitForGeometry();
+            return;
+          }
           this.needsMeasure = false;
-          if (!this.measure()) throw new Error('Native grid geometry no longer available');
+          this.stopGeometryWait();
         }
         if (this.ready) this.renderWindow();
       } catch (error) {
@@ -329,6 +363,7 @@ export class HorizontalRowView {
     this.resize.disconnect();
     this.probe?.disconnect();
     clearTimeout(this.probeTimer);
+    this.stopGeometryWait();
     cancelAnimationFrame(this.frame);
     this.root.remove();
     this.cards.clear();
