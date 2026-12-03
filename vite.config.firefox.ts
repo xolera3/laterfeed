@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
         browser: 'firefox',
         contentScripts: {
           injectCss: true,
+          standaloneFiles: ['src/pages/content/content.ts'],
         }
       })
     ],

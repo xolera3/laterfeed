@@ -72,7 +72,7 @@ Handles authenticated background fetching, playlist pagination, cache reconcilia
 
 Passive sensor and bridge between `chrome.storage` and the MAIN world context:
 
-The Chrome build packages this entry as a standalone IIFE through CRXJS. Chrome injects it directly at `document_start`, with its imports bundled into the same file instead of loading them through a dynamic-import content-script loader. The Firefox build retains its separate configuration.
+Both the Chrome and Firefox builds package this entry as a standalone IIFE through CRXJS, injecting it directly at `document_start` with its imports bundled into the same file instead of loading them through a dynamic-import content-script loader.
 
 - **Bridge Dispatch**: Waits for `YTWL_MAIN_READY`, reads one `loadAccountSnapshot(pageDataSyncId)` containing profile settings, session/cache owner, videos and metadata, computes derived `CacheStatus` (`awaiting-session` | `pending-sync` | `synced-empty` | `ready`), and dispatches `BridgePayload` via `window.postMessage` (`YTWL_BRIDGE_DATA`). `settingsAccountId` identifies the local document's preferences independently of `cacheOwnerDataSyncId`. `cachePlaylistId` identifies the source of the offered cache and determines its card actions, including when returning to Watch Later with a previous playlist's cache. MAIN requires matching stable identity and routing context before feed changes. Unidentified documents remain native.
 - **Multi-Tab Sync**: Listens to `chrome.storage.onChanged` to push updated bridge data to all open tabs on sync completion or settings edit. MAIN world retains each document's initial feed settings and its cache when the playlist source changes. Reloading YouTube adopts the new settings and source.

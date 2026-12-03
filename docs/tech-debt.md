@@ -2,6 +2,13 @@
 
 Only unresolved work with a current code location belongs here. Move completed items into the relevant contract or remove them. Recheck each item against the current implementation before starting work.
 
+## DEBT-0009: Cross-world session startup race (`ISOLATED` vs `MAIN`)
+
+- **Location:** `src/pages/content/content.ts`, `src/pages/content/dispatchSessionInfo.ts`, and `src/shared/bridge.ts`.
+- **Status:** Deferred by the owner on 2026-12-03; mitigated by bundling `content.ts` as a standalone IIFE in `vite.config.firefox.ts` as well as `vite.config.chrome.ts`.
+
+`dispatchSessionInfo()` caches `lastSession` and suppresses non-forced re-emissions (`if (!force && key === lastSession) return;`), and `SESSION_INFO_EVENT` (`YTWL_SESSION_READY`) has no replay/request handshake from `content.ts` (unlike `MAIN_WORLD_READY_EVENT`, which has the `dataset.ytwlMainReady` fallback). Although both browsers now inject `content.ts` and `mainWorld.js` as standalone IIFEs at `document_start`, MV3 does not guarantee strict execution order between separate `ISOLATED` and `MAIN` content scripts under all browser scheduling conditions. If `mainWorld.js` ever dispatches `YTWL_SESSION_READY` before `content.ts` attaches `listenForSessionInfo()`, `content.ts` misses the session (`pageSession` stays `null`), skips `REPORT_SESSION`, and replies `null` to `GET_ACCOUNT_SESSION` (showing `YouTube Tab Required` until manual reload or tab reactivation via `visibilitychange`). When prioritizing, add an explicit `ISOLATED -> MAIN` session replay request so session delivery is order-independent.
+
 ## DEBT-0008: Surface failures inside the YouTube.js playlist parser
 
 - **Location:** `src/pages/background/playlistFetcher.ts` (`getPlaylist` and `getContinuation`).
