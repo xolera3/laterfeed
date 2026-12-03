@@ -84,7 +84,7 @@ export function createExtensionConfig(mode: string, browser: 'chrome' | 'firefox
         },
       },
       svelte(),
-      compileMainWorldPlugin({ isDev }),
+      compileMainWorldPlugin(mode),
       fixSourcemapNewlinesPlugin(),
     ],
     build: {

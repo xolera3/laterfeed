@@ -4,7 +4,8 @@ import type { PluginOption, HmrContext } from 'vite';
 import { buildSync } from 'esbuild';
 
 // plugin to compile mainWorld.iife.ts to public/mainWorld.js
-export function compileMainWorldPlugin(options: { isDev: boolean }): PluginOption {
+export function compileMainWorldPlugin(mode: string): PluginOption {
+  const isDev = mode === 'development';
   const srcPath = resolve(import.meta.dirname, 'src/pages/content/mainWorld.iife.ts');
   const outPath = resolve(import.meta.dirname, 'public/mainWorld.js');
 
@@ -17,12 +18,13 @@ export function compileMainWorldPlugin(options: { isDev: boolean }): PluginOptio
         outfile: tempPath,
         format: 'iife',
         bundle: true,
-        minify: !options.isDev,
-        sourcemap: options.isDev ? 'inline' : false,
+        minify: !isDev,
+        sourcemap: isDev ? 'inline' : false,
         target: 'chrome100',
         tsconfig: resolve(import.meta.dirname, 'tsconfig.json'),
         define: {
-          __DEV__: JSON.stringify(options.isDev),
+          __DEV__: JSON.stringify(isDev),
+          'import.meta.env.MODE': JSON.stringify(mode),
         },
         treeShaking: true,
       });
