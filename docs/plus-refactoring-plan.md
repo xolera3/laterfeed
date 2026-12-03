@@ -1,5 +1,7 @@
 # Plus access and checkout refactoring plan
 
+For the next implementation work, use the [Plus maintainability plan](plus-maintainability-plan.md).
+
 This plan records the 2026-12-02 review and the acceptance criteria for its implementation. The fixes and client refactoring are implemented. The [Plus integration guide](plus-integration.md) describes the current behavior, and [ADR 0008](decisions.md#0008-plus-downgrade-reuses-playlist-source-separation) defines the settings downgrade policy.
 
 ## What owns each decision

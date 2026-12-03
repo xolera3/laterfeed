@@ -21,6 +21,8 @@ Read this index first. Current contracts describe the implementation to maintain
 
 ## Review and design notes
 
+[`plus-maintainability-plan.md`](./plus-maintainability-plan.md) is the implementation queue for simplifying Plus workflows, state ownership and the options UI. Start with the first open slice.
+
 [`plus-refactoring-plan.md`](./plus-refactoring-plan.md) records the implemented checkout, receipt and panel fixes and the acceptance criteria for the client refactoring.
 
 [`cache-home-diagnostics-proposal.md`](./cache-home-diagnostics-proposal.md) is the original research proposal. The owner approved a smaller logging/support-recording design; the implemented contract is [diagnostics.md](./diagnostics.md). The research did not establish the incident's root cause.
