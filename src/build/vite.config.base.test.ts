@@ -185,12 +185,14 @@ describe('live Plus build configuration', () => {
     };
 
     expect(chrome.manifest).toMatchObject(chromeManifest);
+    expect(chrome.manifest.incognito).toBe('not_allowed');
     expect(chrome.manifest.permissions).not.toContain('declarativeNetRequestWithHostAccess');
     expect(chrome.manifest).not.toHaveProperty('browser_specific_settings');
     expect(chrome.manifest).not.toHaveProperty('declarative_net_request');
 
     expect(firefox.manifest).toMatchObject({
       ...firefoxManifest,
+      incognito: 'not_allowed',
       permissions: expect.arrayContaining([
         'storage', 'unlimitedStorage', 'alarms', 'cookies', 'identity', ...firefoxManifest.permissions,
       ]),
