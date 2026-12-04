@@ -10,7 +10,7 @@ This document covers the extension's client-side integration only. The extension
 | `testing` | `yarn build:chrome --mode testing` or `yarn build:firefox --mode testing` | Production and Development | `dist_testing/chrome/`, `dist_testing/firefox/` |
 | `development` | `yarn dev:chrome` or `yarn dev:firefox` | Production and Development, or local Plus | `dist_chrome/`, `dist_firefox/` |
 
-Testing uses minified bundles without source maps for QA. Stop the development watchers while building testing or production bundles. All modes share the generated `public/mainWorld.js`, and development and production also share the default output directories.
+Testing uses minified bundles without source maps for QA and has separate output directories. Stop the corresponding development watcher before building for production because both modes write to the same browser-specific output directory.
 
 Every live build uses the same two settings, loaded for the selected Vite mode. Put production values in the gitignored `.env.production.local`, development values in `.env.development.local`, and QA values in `.env.testing.local`. Set `LATERFEED_API_ORIGIN` to the environment's HTTPS origin and `LATERFEED_RECEIPT_PUBLIC_JWK` to its public P-256 JWK file. Multiple public JWK file paths can be supplied for a key rotation, separated by `;` on Windows or `:` on macOS/Linux. Shell variables can supply the same values in CI.
 

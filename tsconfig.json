@@ -32,7 +32,6 @@
     "vite.config.firefox.ts",
     "vite.config.preview.ts",
     "vitest.config.ts",
-    "custom-vite-plugins.ts",
     "svelte.config.js"
   ],
 }

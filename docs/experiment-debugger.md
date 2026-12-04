@@ -209,7 +209,7 @@ location.reload();
 ## 6. Technical Implementation Details
 
 1. **Execution Timing:**
-   `public/mainWorld.js` runs at `document_start` before inline `<script>` tags on `https://www.youtube.com` execute.
+   The standalone bundle of `src/pages/content/mainWorld.iife.ts` runs at `document_start` before inline `<script>` tags on `https://www.youtube.com` execute.
 2. **`ytcfg.set` Interception & Backend Propagation (`TBS()` / `HR8()`):**
    Supports both single-object (`ytcfg.set({...})`) and key-value (`ytcfg.set(key, val)`) invocations. Inbound configuration arguments are pre-mutated in place *before* invoking YouTube's original `set()`, ensuring that `EXPERIMENT_FLAGS` (for Kevlar client JS) and `EXPERIMENTS_FORCED_FLAGS` are written atomically into the configuration registry.
    When YouTube makes Innertube API backend network requests (`/youtubei/v1/browse`, `next`, `player`), Kevlar's internal `TBS()` (or `HR8()`) helper packages all entries from `EXPERIMENTS_FORCED_FLAGS` into `context.request.internalExperimentFlags = [{ key, value }]`. This forces YouTube's backend to deliver responses matching the target experiment branch (e.g. view models instead of renderers). System configuration properties (`CLIENT_CANARY_STATE`) are strictly isolated and applied only to root config.

@@ -7,7 +7,6 @@
     ".env.development.local",
     "vite.config.base.ts",
     "vite.config.firefox.ts",
-    "custom-vite-plugins.ts",
     "svelte.config.js",
     "manifest.json",
     "manifest.firefox.json"

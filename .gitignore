@@ -395,6 +395,8 @@ $RECYCLE.BIN/
 
 #generated manifest
 public/manifest.json
+
+# Legacy MAIN-world build output
 public/mainWorld.js
 
 

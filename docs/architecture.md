@@ -14,7 +14,7 @@ Required platform boundaries:
 | `AbortSignal.any()` | 116 | 124 |
 | `AbortSignal.timeout()` with `TimeoutError` semantics | 124 | 100 |
 
-Sources: [MAIN-world compatibility](https://github.com/mdn/browser-compat-data/blob/main/webextensions/manifest/content_scripts.json), [abort signal compatibility](https://github.com/mdn/browser-compat-data/blob/main/api/AbortSignal.json). Chrome 103–123 implements timeout with `AbortError`; using 124 preserves the sync retry classifier's distinction between deadlines and user cancellation without compatibility code. Optional CSS wrapping improvements and guarded CSS `zoom`/`scrollend` do not raise these requirements. Installed Vite's default JS targets (Chrome 111 / Firefox 114 among others) and the MAIN script's Chrome 100 syntax target are below the declared minimum; build transforms do not supply missing runtime APIs. These requirements follow code and platform contracts; installation, session capture, homepage navigation and browser-specific rendering still require acceptance testing on the declared versions.
+Sources: [MAIN-world compatibility](https://github.com/mdn/browser-compat-data/blob/main/webextensions/manifest/content_scripts.json), [abort signal compatibility](https://github.com/mdn/browser-compat-data/blob/main/api/AbortSignal.json). Chrome 103–123 implements timeout with `AbortError`; using 124 preserves the sync retry classifier's distinction between deadlines and user cancellation without compatibility code. Optional CSS wrapping improvements and guarded CSS `zoom`/`scrollend` do not raise these requirements. Vite's default JS targets (Chrome 111 / Firefox 114 among others) are below the declared minimum. Build transforms do not supply missing runtime APIs. These requirements follow code and platform contracts. Installation, session capture, homepage navigation and browser-specific rendering still require acceptance testing on the declared versions.
 
 ---
 
@@ -92,7 +92,7 @@ Both the Chrome and Firefox builds package this entry as a standalone IIFE throu
 
 ### 2.3 MAIN World Content Script (`src/pages/content/mainWorld.iife.ts`)
 
-Runs in the page realm at `document_start`. Mutates YouTube's Kevlar JSON payloads in-place before rendering:
+The shared manifest points to the TypeScript entry. CRXJS bundles its imports into a standalone IIFE per build for direct `document_start` execution in the page realm. The script mutates YouTube's Kevlar JSON payloads in place before rendering.
 
 - **Page Routing (`pageRouter.ts`)**: Activates only on homepage (`/`). Non-home routes bypass modification entirely.
 - **Named Kevlar capture (`feedInterception.ts`)**: Window capture listeners for `yt-page-data-fetched` and `yt-action` run before native consumers, without app-method overrides, cancellation or replay. Valibot validates envelopes; opaque payload leaves retain original references. The MAIN script resolves route context for each event.

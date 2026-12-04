@@ -39,7 +39,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
-        "public/mainWorld.js"
+        "src/pages/content/mainWorld.iife.ts"
       ],
       "run_at": "document_start",
       "world": "MAIN"

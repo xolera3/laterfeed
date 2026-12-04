@@ -5,10 +5,12 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { Script } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import chromeManifest from '../../manifest.chrome.json';
 import firefoxManifest from '../../manifest.firefox.json';
 import vectors from '../shared/fixtures/access-vectors.json';
+import { MAIN_WORLD_READY_EVENT, SESSION_INFO_EVENT } from '../shared/bridge';
 
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, '../..');
@@ -47,7 +49,7 @@ let invalidJwk: string;
 beforeAll(() => {
   tempDir = mkdtempSync(resolve(tmpdir(), 'laterfeed-build-'));
   for (const file of [
-    'vite.config.base.ts', 'vite.config.chrome.ts', 'vite.config.firefox.ts', 'custom-vite-plugins.ts',
+    'vite.config.base.ts', 'vite.config.chrome.ts', 'vite.config.firefox.ts',
     'manifest.json', 'manifest.chrome.json', 'manifest.firefox.json', 'package.json', 'tsconfig.json', 'src/shared/plusAccess.ts',
   ]) {
     const target = resolve(tempDir, file);
@@ -217,3 +219,43 @@ describe('live Plus build configuration', () => {
     ]);
   });
 });
+
+it.concurrent.each(['chrome', 'firefox'])('starts the MAIN script declared by the %s testing build', async browser => {
+  const outDir = resolve(tempDir, `testing-${browser}`);
+  await run(process.execPath, [
+    'node_modules/vite/bin/vite.js', 'build', '--config', `vite.config.${browser}.ts`,
+    '--mode', 'testing', '--outDir', outDir, '--logLevel', 'error',
+  ], {
+    cwd: root,
+    env: { ...process.env, LATERFEED_DEV_PLUS: 'false',
+      LATERFEED_API_ORIGIN: devOrigin, LATERFEED_RECEIPT_PUBLIC_JWK: validJwk },
+  });
+
+  const manifest: { content_scripts: { world?: string; run_at: string; js: string[] }[] } =
+    JSON.parse(readFileSync(resolve(outDir, 'manifest.json'), 'utf8'));
+  const main = manifest.content_scripts.find(entry => entry.world === 'MAIN');
+  expect(main?.run_at).toBe('document_start');
+  expect(main?.js).toHaveLength(1);
+  const entry = main?.js[0];
+  if (!entry) throw new Error('Missing MAIN content script');
+
+  const document = Object.assign(new EventTarget(), { readyState: 'loading', documentElement: { dataset: {} } });
+  const config = new Map<string, unknown>();
+  const window = Object.assign(new EventTarget(), { ytcfg: config });
+  const events: string[] = [];
+  const sessions: unknown[] = [];
+  document.addEventListener(MAIN_WORLD_READY_EVENT, event => events.push(event.type));
+  document.addEventListener(SESSION_INFO_EVENT, event => {
+    if (event instanceof CustomEvent) sessions.push(JSON.parse(event.detail));
+  });
+
+  const filename = resolve(outDir, entry);
+  new Script(readFileSync(filename, 'utf8'), { filename }).runInNewContext({ window, document, AbortController, CustomEvent });
+  expect(events).toEqual([MAIN_WORLD_READY_EVENT]);
+  expect(document.documentElement.dataset).toEqual({ ytwlMainReady: 'true' });
+
+  config.set('SESSION_INDEX', '0');
+  config.set('DATASYNC_ID', '123456789||');
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  expect(sessions).toEqual([{ sessionIndex: 0, dataSyncId: '123456789||', routingReady: true }]);
+}, 20_000);

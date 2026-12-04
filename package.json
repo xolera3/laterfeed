@@ -61,7 +61,6 @@
     "@testing-library/svelte": "^5.4.2",
     "@types/chrome": "^0.1.11",
     "@types/node": "^24.9.1",
-    "esbuild": "^0.28.1",
     "eslint": "^9.32.0",
     "eslint-plugin-svelte": "^3.23.0",
     "globals": "^17.8.0",

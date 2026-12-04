@@ -1,6 +1,5 @@
 import { delimiter as pathDelimiter, resolve } from 'node:path';
 import { loadEnv, type UserConfig } from 'vite';
-import { compileMainWorldPlugin, fixSourcemapNewlinesPlugin } from './custom-vite-plugins.ts';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import manifest from './manifest.json' with { type: 'json' };
 import pkg from './package.json' with { type: 'json' };
@@ -84,8 +83,6 @@ export function createExtensionConfig(mode: string, browser: 'chrome' | 'firefox
         },
       },
       svelte(),
-      compileMainWorldPlugin(mode),
-      fixSourcemapNewlinesPlugin(),
     ],
     build: {
       outDir: resolve(import.meta.dirname, mode === 'testing' ? `dist_testing/${browser}` : `dist_${browser}`),
