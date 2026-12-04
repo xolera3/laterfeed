@@ -2,7 +2,7 @@ import { setContext, getContext } from 'svelte';
 import * as v from 'valibot';
 
 import { AppSettingsSchema, DEFAULT_SETTINGS, SessionInfoSchema } from '../../../shared/schemas';
-import { isSessionAnonymous, isSessionUninitialized } from '../../../shared/session';
+import { isSessionAnonymous } from '../../../shared/session';
 import type { AppSettings, SessionInfo } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult, SyncType } from '../../../shared/types';
 import {
@@ -77,8 +77,7 @@ export class SettingsStore {
   syncStatus = $state<'idle' | 'syncing' | 'success' | 'error' | 'cancelled'>('idle');
   syncStatusPrimary = $state('');
   syncStatusSecondary = $state('');
-  isLoggedOut = $state(false);
-  needsYouTubeVisit = $state(false);
+  accountNotice = $state<'visit-needed' | 'unavailable' | 'signed-out' | null>(null);
   toastMessage = $state<string | null>(null);
   toastIsError = $state(false);
   private requestedSync = $state<{ id: string; type: SyncType } | null>(null);
@@ -125,13 +124,16 @@ export class SettingsStore {
 
       this.activeAccountId = session.dataSyncId ?? null;
       if (initialSession) {
-        const selectedSession = initialSession.state === 'resolved' ? initialSession.session : {};
-        this.selectedAccountId = selectedSession.dataSyncId ?? null;
-        this.boundAccount = this.selectedAccountId !== null;
-        if (initialSession.state === 'resolved') this.displayedAccountId = this.selectedAccountId;
-        this.needsYouTubeVisit = initialSession.state !== 'loading' && (isSessionUninitialized(selectedSession)
-          || (!selectedSession.dataSyncId && !isSessionAnonymous(selectedSession)));
-        this.isLoggedOut = isSessionAnonymous(selectedSession);
+        if (initialSession.state === 'resolved') {
+          this.selectedAccountId = initialSession.session.dataSyncId ?? null;
+          this.boundAccount = this.selectedAccountId !== null;
+          this.displayedAccountId = this.selectedAccountId;
+          this.accountNotice = isSessionAnonymous(initialSession.session)
+            ? 'signed-out'
+            : this.boundAccount ? null : 'visit-needed';
+        } else {
+          this.accountNotice = initialSession.state === 'unavailable' ? 'unavailable' : null;
+        }
       }
 
       const profile = this.displayedAccountId

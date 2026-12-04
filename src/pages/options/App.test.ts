@@ -22,7 +22,7 @@ describe('popup announcements', () => {
   beforeEach(() => {
     vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
       this.loaded = true;
-      this.needsYouTubeVisit = true;
+      this.accountNotice = 'visit-needed';
     });
     vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
   });
@@ -162,15 +162,23 @@ describe('settings before account discovery', () => {
     expect(await screen.findByText('Diagnostics & Export')).toBeVisible();
   });
 
-  it.each(['uninitialized', 'anonymous'])('keeps settings visible but disabled for an %s session', async state => {
+  it.each([
+    ['visit-needed', 'YouTube Tab Required'],
+    ['unavailable', 'Couldn’t read your YouTube account'],
+    ['signed-out', 'YouTube Account Required'],
+  ] as const)('keeps settings visible but disabled when the account notice is %s', async (notice, title) => {
     vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
       this.loaded = true;
-      this.needsYouTubeVisit = state === 'uninitialized';
-      this.isLoggedOut = state === 'anonymous';
+      this.accountNotice = notice;
     });
     vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
     render(App);
     await tick();
+    expect(screen.getByText(title)).toBeVisible();
+    if (notice === 'unavailable') {
+      expect(screen.queryByText('YouTube Tab Required')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
+    }
     expect(screen.getByRole('heading', { name: 'Homepage Display Mode' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Content Filters' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Synchronization' })).toBeVisible();

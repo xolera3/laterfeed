@@ -4,6 +4,7 @@ import { DataSyncIdSchema, DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
 import { PageSessionInfoSchema, type PageSessionInfo } from '../../shared/pageSession';
 import {
   SESSION_INFO_EVENT,
+  SESSION_INFO_REQUEST_EVENT,
   LOG_EVENT,
   CONFIGURE_LOGGING_EVENT,
   MAIN_WORLD_READY_EVENT,
@@ -308,4 +309,6 @@ listenForLogs();
 listenForVideoRemovals();
 initStorageBridgeSync();
 listenForTabMessages();
-void dispatchBridgeData();
+// MAIN may have published before the isolated script could subscribe.
+document.dispatchEvent(new CustomEvent(SESSION_INFO_REQUEST_EVENT));
+if (!pageSession) void dispatchBridgeData();

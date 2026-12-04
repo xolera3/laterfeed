@@ -6,6 +6,7 @@ import { logger } from './logger';
 const BRIDGE_DATA_EVENT = 'YTWL_BRIDGE_DATA';
 export const MAIN_WORLD_READY_EVENT = 'YTWL_MAIN_READY';
 export const SESSION_INFO_EVENT = 'YTWL_SESSION_READY';
+export const SESSION_INFO_REQUEST_EVENT = 'YTWL_SESSION_REQUEST';
 export const LOG_EVENT = 'YTWL_LOG_EVENT';
 export const CONFIGURE_LOGGING_EVENT = 'YTWL_CONFIGURE_LOGGING';
 /** On-demand relay channel for tab diagnostics: isolated -> MAIN -> isolated. */

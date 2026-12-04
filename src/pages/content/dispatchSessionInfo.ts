@@ -1,4 +1,4 @@
-import { SESSION_INFO_EVENT, emit } from '../../shared/bridge';
+import { SESSION_INFO_EVENT, SESSION_INFO_REQUEST_EVENT, emit } from '../../shared/bridge';
 import type { SessionInfo, YtWindow } from '../../shared/types';
 import { logger } from '../../shared/logger';
 import * as v from 'valibot';
@@ -103,6 +103,7 @@ export function dispatchSessionInfo(initialData?: unknown, force = false): void 
 }
 
 export function initSessionTracking(): void {
+  document.addEventListener(SESSION_INFO_REQUEST_EVENT, () => dispatchSessionInfo(undefined, true), { once: true });
   dispatchSessionInfo();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => dispatchSessionInfo(), { once: true });

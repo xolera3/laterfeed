@@ -208,17 +208,23 @@
         </section>
       {/if}
 
-      <!-- Session Onboarding / Logged Out Warnings -->
-      {#if store.needsYouTubeVisit}
+      {#if store.accountNotice === 'visit-needed'}
         <StatusBanner
           id="needs-visit-warning"
           variant="warning"
           title="YouTube Tab Required"
-          description="Open or refresh YouTube to get started."
+          description="Open YouTube to connect your account."
           actionText="Open"
           actionHref="https://www.youtube.com"
         />
-      {:else if store.isLoggedOut}
+      {:else if store.accountNotice === 'unavailable'}
+        <StatusBanner
+          id="account-unavailable-warning"
+          variant="warning"
+          title="Couldn’t read your YouTube account"
+          description="Open or reload YouTube."
+        />
+      {:else if store.accountNotice === 'signed-out'}
         <StatusBanner
           id="logged-out-warning"
           variant="error"

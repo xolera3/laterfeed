@@ -28,7 +28,7 @@ const announcements: AnnouncementControls | undefined = announcementScenario ===
     async dismiss() { /* The fixture starts fresh on each preview load. */ },
   }
   : undefined;
-if (announcementScenario === 'onboarding') preview.needsYouTubeVisit = true;
+if (announcementScenario === 'onboarding') preview.accountNotice = 'visit-needed';
 void initializeOptionsLayout(surface)
   .then(() => mount(App, { target, props: { settingsStore: preview, plusFlow: preview, diagnostics, announcements, surface } }))
   .catch(error => logger.error('Failed to initialize UI preview', error));

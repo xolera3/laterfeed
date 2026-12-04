@@ -97,7 +97,7 @@ describe('SettingsStore account ownership', () => {
     await store.loadAll();
     expect(tabs.sendMessage).not.toHaveBeenCalled();
     expect(store.selectedAccountId).toBeNull();
-    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.accountNotice).toBe('unavailable');
     store.destroy();
   });
 
@@ -109,7 +109,7 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     await store.loadAll();
     expect(store.selectedAccountId).toBeNull();
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     store.destroy();
   });
 
@@ -264,7 +264,7 @@ describe('SettingsStore account ownership', () => {
     await store.loadAll();
     expect(store.selectedAccountId).toBeNull();
     expect(store.canEdit).toBe(false);
-    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.accountNotice).toBe('unavailable');
   });
 
   it.each(['no-receiver', 'no-session', 'unidentified', 'timeout'])(
@@ -281,8 +281,7 @@ describe('SettingsStore account ownership', () => {
       await vi.advanceTimersByTimeAsync(500);
       await loading;
       expect(store.loaded).toBe(true);
-      expect(store.needsYouTubeVisit).toBe(false);
-      expect(store.isLoggedOut).toBe(false);
+      expect(store.accountNotice).toBeNull();
       expect(store.selectedAccountId).toBeNull();
       expect(store.canEdit).toBe(false);
       store.destroy();
@@ -296,10 +295,10 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     store.setupListeners();
     await store.loadAll();
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/', status: 'complete' }]);
     tabs.onUpdated.addListener.mock.calls[0][0](12, { status: 'complete' }, { id: 12, active: true });
-    await vi.waitFor(() => expect(store.needsYouTubeVisit).toBe(true));
+    await vi.waitFor(() => expect(store.accountNotice).toBe('unavailable'));
     expect(store.canEdit).toBe(false);
     store.destroy();
   });
@@ -312,7 +311,7 @@ describe('SettingsStore account ownership', () => {
     await store.loadAll();
     expect(store.selectedAccountId).toBe(ACCOUNT_B);
     expect(store.canEdit).toBe(true);
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     store.destroy();
   });
 
@@ -324,7 +323,7 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     await store.loadAll();
     expect(store.selectedAccountId).toBeNull();
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     expect(tabs.sendMessage).not.toHaveBeenCalled();
     store.destroy();
   });
@@ -339,6 +338,7 @@ describe('SettingsStore account ownership', () => {
     await loading;
     expect(store.selectedAccountId).toBeNull();
     expect(store.canEdit).toBe(false);
+    expect(store.accountNotice).toBe('unavailable');
   });
 
   it('recovers after a timed-out lookup when the same account reports readiness without a storage change', async () => {
@@ -350,7 +350,7 @@ describe('SettingsStore account ownership', () => {
     const loading = store.loadAll();
     await vi.advanceTimersByTimeAsync(500);
     await loading;
-    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.accountNotice).toBe('unavailable');
     expect(store.canEdit).toBe(false);
 
     tabs.sendMessage.mockResolvedValue({ sessionIndex: 0, dataSyncId: ACCOUNT_A });
@@ -361,7 +361,7 @@ describe('SettingsStore account ownership', () => {
     await vi.waitFor(() => expect(store.canEdit).toBe(true));
     expect(store.selectedAccountId).toBe(ACCOUNT_A);
     expect(store.settings.maxVideos).toBe(200);
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     expect(reply).not.toHaveBeenCalled();
     store.destroy();
   });
@@ -389,12 +389,12 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     store.setupListeners();
     await store.loadAll();
-    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.accountNotice).toBe('visit-needed');
     tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/' }]);
     const onActivated = tabs.onActivated.addListener.mock.calls[0][0];
     onActivated({ tabId: 12, windowId: 1 });
     await vi.waitFor(() => expect(store.selectedAccountId).toBe(ACCOUNT_B));
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     store.destroy();
   });
 
@@ -405,11 +405,11 @@ describe('SettingsStore account ownership', () => {
     const store = new SettingsStore();
     store.setupListeners();
     await store.loadAll();
-    expect(store.needsYouTubeVisit).toBe(true);
+    expect(store.accountNotice).toBe('unavailable');
     const onUpdated = tabs.onUpdated.addListener.mock.calls[0][0];
     onUpdated(12, { status: 'complete' }, { id: 12, active: true });
     await vi.waitFor(() => expect(store.selectedAccountId).toBe(ACCOUNT_A));
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     store.destroy();
   });
 
@@ -427,7 +427,7 @@ describe('SettingsStore account ownership', () => {
     oldSession.resolve({});
     await loading;
     expect(store.selectedAccountId).toBe(ACCOUNT_B);
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     store.destroy();
   });
 
@@ -449,7 +449,7 @@ describe('SettingsStore account ownership', () => {
     expect(store.selectedAccountId).toBe(ACCOUNT_A);
     expect(store.settings.filterAds).toBe(true);
     expect(store.canEdit).toBe(true);
-    expect(store.needsYouTubeVisit).toBe(false);
+    expect(store.accountNotice).toBeNull();
     store.destroy();
   });
 
@@ -544,15 +544,14 @@ describe('SettingsStore account ownership', () => {
   });
 
   it.each([
-    [{ sessionIndex: null }, false, true],
-    [{}, true, false],
-    [{ sessionIndex: 0 }, true, false],
-  ])('keeps unresolved session state visible without allowing edits', async (session, needsVisit, loggedOut) => {
+    [{ sessionIndex: null }, 'signed-out'],
+    [{}, 'visit-needed'],
+    [{ sessionIndex: 0 }, 'visit-needed'],
+  ] as const)('keeps unresolved session state visible without allowing edits', async (session, notice) => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue(session);
     const store = new SettingsStore();
     await store.loadAll();
-    expect(store.needsYouTubeVisit).toBe(needsVisit);
-    expect(store.isLoggedOut).toBe(loggedOut);
+    expect(store.accountNotice).toBe(notice);
     expect(store.canEdit).toBe(false);
   });
 
