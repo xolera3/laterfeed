@@ -1,6 +1,6 @@
 # Plus integration
 
-Status (2026-11-11): the extension connects Google sign-in, automatic trial, signed access and checkout APIs, including Failed/Expired retry and a persistent full-page purchase flow. Browser acceptance against the configured service remains pending. The server contract currently uses Development/Testing trust and Creem Test Mode; this is not production deployment acceptance.
+This document describes the extension's client-side Plus integration and the API contract it consumes.
 
 ## User flow
 
@@ -18,15 +18,15 @@ Status (2026-11-11): the extension connects Google sign-in, automatic trial, sig
 
 ## Payment return
 
-A build with live Plus exposes `src/pages/options/index.html` to the API origin and `https://www.creem.io/*` through `web_accessible_resources`. The Creem origin comes from the observed return initiator. The rule exposes the whole options HTML. Development-only local Plus keeps the entrypoint private.
+A build with live Plus exposes `src/pages/options/index.html` to the configured API origin and `https://www.creem.io/*` through `web_accessible_resources`. Development-only local Plus keeps the entrypoint private.
 
-Checkout creation sends `returnOrigin: chrome.runtime.getURL('')` with the existing idempotency key. The server stores this navigation-only origin on the attempt, constructs an HTTPS success URL and redirects to the fixed options path `?payment-return=1#plus`. Firefox's runtime UUID is installation/profile-specific and is not its manifest add-on ID. Replay preserves the originally accepted origin. The redirect never proves payment or grants access.
+Checkout creation sends `returnOrigin: chrome.runtime.getURL('')` with the existing idempotency key. The API returns a payment URL that redirects to the fixed options path `?payment-return=1#plus`. Firefox's runtime UUID is installation/profile-specific and is not its manifest add-on ID. A redirect never proves payment or grants access.
 
-The current Creem tab becomes Plus after the 302. Existing Plus tabs remain open; tab reuse/focus/deduplication is deferred in [DEBT-0007](tech-debt.md#debt-0007-reuse-an-open-plus-tab-after-payment). There is no dependency on which tab the browser activates after closing another one.
+The current payment tab becomes Plus after the redirect. Existing Plus tabs remain open.
 
 A live Plus page with `payment-return=1` first reads the saved account and checkout, then reads the same checkout sequentially about every two seconds within a 30-second window from mount. No new read starts after the deadline; a running request retains its existing HTTP timeout. Confirmed completion refreshes signed access through the worker. Purchased access, terminal checkout, sign-out, missing checkout, any read error, a hidden page or unmount stops automatic checking. A hidden page does not restart polling on focus. On timeout the UI keeps manual Check payment available. The URL marker cannot start login, trial or a new purchase; an uncertain earlier POST can be recovered with its existing key. UI Studio does not poll.
 
-The earlier Firefox browser observation used a manually configured target; it does not establish browser acceptance for this new per-attempt origin and automatic checking. Installed Chrome/Firefox retests remain required. Server details are in `docs/checkout-attempts.md` in the server repository. Production server enablement is outside this change.
+Automated tests do not establish browser callback, payment return or worker-termination behavior. Verify those behaviors in installed Chrome and Firefox builds.
 
 ## Client-consumed API
 
@@ -69,11 +69,11 @@ When an access check fails and a signed-in account has no usable receipt, the Pl
 
 The checkout key is persisted before POST. After response loss/restart, the same key is replayed; after an attempt ID is obtained, its GET is used. A page visit/check never opens a payment tab. Recovering a lost POST response can replay that saved key, but never generates a fresh one. Without a status read, the public UI state is `saved`, not an invented Pending result. A ready URL must be HTTPS and comes from the authenticated API.
 
-The server honors an accepted key even while sales are paused. An explicit `503 checkout_unavailable` on POST confirms that the key has no accepted attempt, so the worker removes it and the panel shows the same pause as the public offer. An in-flight offer read cannot undo a pause reported after that read started. The next successful offer revalidation can restore buying. Dependency errors such as `503 checkout_dependency_unavailable` preserve the key for recovery.
+An explicit `503 checkout_unavailable` on POST confirms that the key has no accepted attempt, so the worker removes it and the panel shows the same pause as the public offer. An in-flight offer read cannot undo a pause reported after that read started. The next successful offer revalidation can restore buying. Other server errors preserve the key for recovery.
 
 Checkout reports link preparation (`Pending`, `Unknown`, `Ready`, `Failed`) separately from payment outcome (`Unconfirmed`, `Completed`, `Expired`). `Completed` prompts a read of signed account access. The worker saves the verified decision and clears the continuation together. If verification fails temporarily, the existing key and attempt ID survive a worker restart and support another check. A verified Free decision after a refund also finishes that attempt. Existing paid/manual access suppresses new purchases. Only a temporary initial trial activation failure allows a purchase to proceed before access verification succeeds.
 
-Failed/Expired keep the old key/attempt until the explicit Try payment again/Create new payment link action. The worker re-reads it first: if it is still terminal, a new key is saved before POST; if completion arrived meanwhile, it refreshes access instead. Repeated Buy/Continue actions do not replace a failed, expired or uncertain attempt. New attempts use the server's current offer and do not cancel old provider sessions. Unknown offers a recheck and email support at `contact.xolera@gmail.com`; it does not authorize another purchase. Closing a payment tab does not mean cancellation. Service-side expiry is observed by reconciliation and can be delayed; the client does not infer validity from elapsed time or the short preparation budget.
+Failed/Expired keep the old key/attempt until the explicit Try payment again/Create new payment link action. The worker re-reads it first: if it is still terminal, a new key is saved before POST; if completion arrived meanwhile, it refreshes access instead. Repeated Buy/Continue actions do not replace a failed, expired or uncertain attempt. New attempts use the current offer. Unknown offers a recheck and support contact; it does not authorize another purchase. Closing a payment tab does not mean cancellation. The client does not infer payment validity from elapsed time or the short preparation budget.
 
 Persisted data is unchanged: key/attempt ID remain the only checkout continuation fields. UI statuses are derived from authenticated responses, not stored in a second lifecycle document. No conversion, invalidation, global schema bump or migration is needed; existing session/profile/cache records are preserved.
 
@@ -88,7 +88,7 @@ The HTTP-client extraction relocates the unchanged session field schema to `shar
 | All modes | `urn:laterfeed:access:production` | `laterfeed-extension:production` |
 | Development and testing | `urn:laterfeed:access:development` | `laterfeed-extension:development` |
 
-Start with one production public key. To prepare a planned rotation, supply both public JWK paths in `LATERFEED_RECEIPT_PUBLIC_JWK` and roll out that build before the server switches to the next signing key. The same signed JWS storage format and `(epoch, revision)` ordering apply during the overlap. Removing the previous key needs a recovery plan for clients that miss the overlap. A cached receipt signed by a removed key currently stops refresh before the new response is verified, and cached revocations have no expiry.
+The build can include multiple public keys during key rotation. The same signed JWS storage format and `(epoch, revision)` ordering apply while those keys are accepted. A cached receipt signed by a removed key stops refresh before a new response is verified; cached revocations have no expiry.
 
 Both the panel and settings/shortcut authorization use the worker’s local receipt decision. A settings write checks access at execution time. In a development build with `LATERFEED_DEV_PLUS=true`, the worker supplies `development` access locally and skips the account and payment lifecycle. See [local development setup](extension-identity.md#development-configuration).
 
@@ -96,7 +96,7 @@ The worker verifies the signature, subject, entitlement, version and basis befor
 
 The worker uses the signed issue time (`iat`) to order receipts. Effective access ends when the local clock reaches the signed expiry (`exp`).
 
-A valid receipt remains usable through a technical service outage until its signed expiry, including when the stored session needs renewed authentication. No technical error creates access or extends that expiry. The independent `laterfeed-plus-expiry` alarm performs a bounded online recheck. `laterfeed-session-renewal` schedules the same Plus check before session expiry, even without an active receipt: at the start of the server-provided [renewal window](extension-identity.md#development-configuration) for normal lifetimes and around halfway through the remaining time for short test lifetimes. Pending trial activation still waits for a panel visit.
+A valid receipt remains usable through a technical service outage until its signed expiry, including when the stored session needs renewed authentication. No technical error creates access or extends that expiry. The independent `laterfeed-plus-expiry` alarm performs a bounded online recheck. `laterfeed-session-renewal` schedules the same Plus check before session expiry, even without an active receipt, using the [renewal window](extension-identity.md#client-consumed-api-contract) from the session response. Pending trial activation still waits for a panel visit.
 
 After a transient renewal failure (network, timeout, `5xx` or `429`), the worker schedules another one-shot alarm. Its delay is one quarter of the remaining session lifetime, bounded to 30 seconds–1 hour, subject to `Retry-After` and enough time to finish the request before expiry. Success schedules the next check from the returned `expiresAt`. A worker that starts with a saved session and no renewal alarm rebuilds its schedule. Sync disable/logout clears only sync alarms. Each open panel receives the verified receipt deadline for both trial and paid/manual access. It switches to Free locally when that deadline expires and requests current worker state.
 
@@ -104,14 +104,6 @@ The one-shot expiry alarm waits for an in-flight account operation before checki
 
 Without renewed access at expiry, on signed revocation or on sign-out, the background applies the shared all-profile downgrade: Full Feed → Top Row, Scrollable Top Row → off, custom playlist → Watch Later, limits above 500 → 500. Cache, synced source metadata and unrelated preferences are preserved. Paid preferences are not automatically restored later. Background settings writes verify current signed access before accepting paid values, preventing a stale UI save from undoing downgrade. See [ADR 0008](decisions.md#0008-plus-downgrade-reuses-playlist-source-separation).
 
-## Dev testing and server follow-up
+## Verification boundary
 
-Use the installed development or testing extension for the real browser identity flow. Configure the API origin, public key paths and exact browser callback as described in [account setup](extension-identity.md). Enable identity, access, offer/checkout and payment processing on the test service.
-
-Existing server APIs support this account/trial/access flow; no registration or Restore endpoint is needed. Outstanding server work:
-
-1. The current contract covers Failed creation and Completed/Expired payment outcomes. The service bounds Pending/Unknown creation; only server-confirmed Failed/Expired permits explicit replacement. GET status/access read server-known facts, not a fresh provider check. The client's eight-second preparation budget does not infer server failure or provider expiry. External failure/retry acceptance against the current service remains pending.
-2. Production key provisioning, signing-key rollout and deployment acceptance remain server release work.
-3. Configure the server’s price catalog for the anonymous offer. To verify paused purchases with the test payment workflow still active, set `Billing__Checkout__AcceptNewPurchases=false` and restart the backend. The client requires an offer response with `checkoutAvailable`.
-
-Local checks cover real .NET public-only receipt vectors, trial recovery, cancellation, stale-account replies, revocation ordering, expiry/outage, checkout-key replay, paid/manual accounts, all-profile downgrade and UI states. They do not establish external Google authorization, real Creem payment/webhook delivery, browser callback registration or worker termination behavior. Run Chrome/Firefox acceptance separately; the user completes Google authentication and test payment.
+Automated tests cover request/response contracts, receipt verification, trial recovery, cancellation, stale-account replies, revocation ordering, expiry, checkout-key replay, downgrade and UI states. They do not establish external Google authorization, payment-provider delivery, browser callback registration or worker termination behavior. Verify these in the target browsers using the configured API.

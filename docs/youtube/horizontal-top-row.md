@@ -1,6 +1,6 @@
 # Horizontal top row
 
-The optional `horizontalTopRow` mode uses an extension-owned scroll viewport with native YouTube cards. It defaults to false and applies only to `first-row` and `first-row-and-mixed`. See [ADR 0004](../decisions.md) for the architectural decision; the [archived research summary](archive/custom-scroll-prototype.md) records bounded findings.
+The optional `horizontalTopRow` mode uses an extension-owned scroll viewport with native YouTube cards. It defaults to false and applies only to `first-row` and `first-row-and-mixed`. See [ADR 0004](../decisions.md) for the architectural decision.
 
 When the eligible cache fits within one row, use ordinary Top Row payload injection instead: saved cards come first and native recommendations immediately fill the remaining cells. The custom viewport is selected only when the eligible count exceeds the columns resolved by the existing Top Row column strategy (ADR 0002, including its pre-render estimate). Placement and the default-feed source are stored per rich-grid owner in a `WeakMap` so bootstrap/page-event replays, cache updates and history restoration cannot add a second row or inject the same cards twice. A fresh payload can select a different placement. The controller mounts only after that payload decision; it does not independently guess another placement from DOM state.
 
@@ -46,7 +46,7 @@ Browser standards own horizontal scrolling, wheel/keyboard input, `ResizeObserve
 - Ignore repeated smooth page commands until the browser's own `scrollend`. Home/End, wheel and layout changes may interrupt. Reduced motion or unavailable `scrollend` uses immediate movement; do not add animation-duration timers or queued turns.
 - With **Scroll Top Row with Mouse Wheel** enabled (the default), convert dominant vertical wheel input only while the viewport can move. When disabled, leave wheel input to the browser so the page scrolls normally. Preserve horizontal gestures, browser-handled Shift-wheel, zoom and page scrolling at the row's edges in both modes. Keep card input native and viewport keyboard handling local.
 - A row capture error leaves the independent native and mixed feed processing active. A render failure or removal of just the owned row ends that attempt and releases its resources. Do not suppress native rendering, reload the page or retry on storage noise. A new feed/navigation lifecycle permits another bounded attempt. Ordinary chip deselection can restore a healthy row without a page response.
-- Production code contains no URL-driven benchmark, alternate shelf renderer, diagnostic settings override or permanent document-wide repair observer. Historical experiments remain in Git.
+- Production code contains no URL-driven benchmark, alternate shelf renderer, diagnostic settings override or permanent document-wide repair observer.
 
 ## Acceptance checks
 
@@ -71,4 +71,4 @@ Run relevant behavior tests during iteration and `yarn verify` before integratio
 
 Chrome is the browser used for the compatibility experiment and user testing. Firefox and other YouTube renderer implementations have not been browser-verified. Native cards may fetch thumbnails when newly mounted; the extension does not preload the whole playlist. RTL omits the custom row.
 
-The inline-ad preview can retain stale coordinates after row insertion and overlap a saved thumbnail. The cause and correction have not been established in a browser. This limitation is tracked as [DEBT-0004](../tech-debt.md#debt-0004-inline-preview-overlap). Do not introduce player repositioning or preview-dismissal dependencies without browser evidence.
+The inline-ad preview can retain stale coordinates after row insertion and overlap a saved thumbnail. The cause and correction have not been established in a browser. Do not introduce player repositioning or preview-dismissal dependencies without browser evidence.

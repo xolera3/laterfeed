@@ -290,7 +290,7 @@ describe('extractMenuLabels', () => {
                 title: { content: 'Native Title' },
                 menuButton: {
                   buttonViewModel: {
-                    accessibilityText: 'Дії над відео',
+                    accessibilityText: 'Video actions',
                     onTap: {
                       innertubeCommand: {
                         showSheetCommand: {
@@ -302,19 +302,19 @@ describe('extractMenuLabels', () => {
                                     listItems: [
                                       {
                                         listItemViewModel: {
-                                          title: { content: 'Додати в чергу' },
+                                          title: { content: 'Add to queue' },
                                           leadingImage: { sources: [{ clientResource: { imageName: 'ADD_TO_QUEUE_TAIL' } }] },
                                         },
                                       },
                                       {
                                         listItemViewModel: {
-                                          title: { content: 'Зберегти у список' },
+                                          title: { content: 'Save to playlist' },
                                           leadingImage: { sources: [{ clientResource: { imageName: 'BOOKMARK_BORDER' } }] },
                                         },
                                       },
                                       {
                                         listItemViewModel: {
-                                          title: { content: 'Поділитись' },
+                                          title: { content: 'Share' },
                                           leadingImage: { sources: [{ clientResource: { imageName: 'SHARE' } }] },
                                         },
                                       },
@@ -338,10 +338,10 @@ describe('extractMenuLabels', () => {
 
     const labels = extractMenuLabels([nativeItemWithMenu]);
     expect(labels).toBeDefined();
-    expect(labels?.moreActions).toBe('Дії над відео');
-    expect(labels?.addToQueue).toBe('Додати в чергу');
-    expect(labels?.saveToPlaylist).toBe('Зберегти у список');
-    expect(labels?.share).toBe('Поділитись');
+    expect(labels?.moreActions).toBe('Video actions');
+    expect(labels?.addToQueue).toBe('Add to queue');
+    expect(labels?.saveToPlaylist).toBe('Save to playlist');
+    expect(labels?.share).toBe('Share');
   });
 
   it('aggregates labels across multiple items when individual items have partial menus', () => {

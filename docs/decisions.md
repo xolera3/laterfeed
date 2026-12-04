@@ -113,7 +113,7 @@ Keep ytInitialData as advisory bootstrap only. Missing bridge data at synchronou
 
 The accepted boundary is the named Kevlar contract. Native consumers/renderers remain owned by YouTube, with the explicit independent horizontal-card mounting exception in ADR 0004. The inspected capture did not establish an equivalent Wiz page/continuation ingress. Alternatives exposed only through minified entrypoints are outside the integration contract.
 
-Cold-load injection is best-effort if the bridge is late. Synthetic command reference preservation and native event ordering require browser validation; mocked tests do not establish native compatibility. See the [archived research summary](youtube/archive/home-feed-lifecycle-2026-10-23.md).
+Cold-load injection is best-effort if the bridge is late. Synthetic command reference preservation and native event ordering require browser validation; mocked tests do not establish native compatibility.
 
 ---
 
@@ -122,7 +122,7 @@ Cold-load injection is best-effort if the bridge is late. Synthetic command refe
 **Date:** 2026-10-26
 **Status:** Implemented; live YouTube account/delegation browser validation outstanding
 
-Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. Captured YouTube behavior used the full datasync value to partition local profile data; this observation is not a public stability guarantee. See the [archived identity research](youtube/archive/account-identity-2026-10-26.md).
+Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. Captured YouTube behavior used the full datasync value to partition local profile data; this observation is not a public stability guarantee.
 
 Store each profile's preferences independently by full identity; new profiles use standard enabled defaults. Keep one video cache and one active scheduling projection in this iteration. Switching profiles clears that cache, while reindexing the same authenticated profile preserves it. This gives independent enablement/configuration without adding multi-cache retention or background sync for inactive profiles.
 
@@ -167,7 +167,7 @@ Tests cover initialization, readiness and the generic journal engine with test-o
 
 ### Decision
 
-When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, Scrollable Top Row to off, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. The extension is unpublished, so there is no legacy/grandfathered grant or migration. Do not archive the former paid settings or restore them automatically when access returns. Scrollable Top Row joined the paid feature set by owner decision on 2026-11-08; its existing boolean storage shape is unchanged.
+When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, Scrollable Top Row to off, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. The extension is unpublished, so there is no legacy/grandfathered grant or migration. Do not archive the former paid settings or restore them automatically when access returns. Scrollable Top Row is included among paid features; its existing boolean storage shape is unchanged.
 
 Change the selected playlist immediately and preserve the cache's real `syncedPlaylistId` until Full Sync commits new data. Use the serialized background account operation and active-sync cancellation. The common Quick Sync guard rejects a source mismatch for every trigger, and Full Sync replaces the previous playlist's cache. Access loss keeps the existing Full Sync schedule and feed-settings-on-reload behavior. A manual playlist save starts Full Sync immediately for the active, enabled profile. A service error does not itself create access or imply a refund.
 

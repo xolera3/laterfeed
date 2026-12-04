@@ -30,13 +30,13 @@ const lockupOverlays = Helpers.observe([
 ] as any);
 
 const lockupViewSample = fakeNode('LockupView', {
-  content_id: 'MGmrCV6AbAI',
+  content_id: 'testVideo01',
   content_type: 'VIDEO',
   content_image: {
     type: 'ThumbnailView',
     image: [
       {
-        url: 'https://i.ytimg.com/vi/MGmrCV6AbAI/hq720.jpg',
+        url: 'https://i.ytimg.com/vi/testVideo01/hq720.jpg',
         width: 686,
         height: 386,
       },
@@ -46,7 +46,7 @@ const lockupViewSample = fakeNode('LockupView', {
   metadata: {
     type: 'LockupMetadataView',
     title: {
-      text: 'AI: From Basics to Transformers. Lecture 1.',
+      text: 'Test Lecture: Introduction to Transformers',
     },
     metadata: {
       type: 'ContentMetadataView',
@@ -55,7 +55,7 @@ const lockupViewSample = fakeNode('LockupView', {
           metadata_parts: [
             {
               text: {
-                text: 'Evgeny Razinkov',
+                text: 'Test Channel',
               },
             },
           ],
@@ -90,11 +90,11 @@ const lockupViewSample = fakeNode('LockupView', {
         command_context: {
           on_tap: {
             payload: {
-              browseId: 'UCcY6LFZNgZHR2skk4K_-PKw',
-              canonicalBaseUrl: '/@razinkov',
+              browseId: 'UC_TEST_CHANNEL_1',
+              canonicalBaseUrl: '/@testchannel',
             },
             metadata: {
-              url: '/@razinkov',
+              url: '/@testchannel',
             },
           },
         },
@@ -109,15 +109,15 @@ describe('videoMapper', () => {
   it('maps LockupView correctly', () => {
     const cached = mapLockupView(lockupViewSample as any);
     expect(cached).toEqual({
-      id: 'MGmrCV6AbAI',
-      title: 'AI: From Basics to Transformers. Lecture 1.',
-      thumbnailUrl: 'https://i.ytimg.com/vi/MGmrCV6AbAI/hq720.jpg',
+      id: 'testVideo01',
+      title: 'Test Lecture: Introduction to Transformers',
+      thumbnailUrl: 'https://i.ytimg.com/vi/testVideo01/hq720.jpg',
       thumbnailWidth: 686,
       thumbnailHeight: 386,
       durationText: '1:05:36',
-      authorName: 'Evgeny Razinkov',
-      authorUrl: '/@razinkov',
-      authorId: 'UCcY6LFZNgZHR2skk4K_-PKw',
+      authorName: 'Test Channel',
+      authorUrl: '/@testchannel',
+      authorId: 'UC_TEST_CHANNEL_1',
       viewCountText: '28K views',
       publishedTimeText: 'Streamed 2 years ago',
       percentDurationWatched: 10,
@@ -209,8 +209,8 @@ describe('videoMapper', () => {
 
   it('maps live stream PlaylistVideo with LIVE badge and concurrent viewer count without published date', () => {
     const liveStreamVideo = {
-      id: '36YnV9STBqc',
-      title: { text: '24/7 lofi hip hop radio - beats to relax/study to' },
+      id: 'liveVideo01',
+      title: { text: 'Test live stream' },
       is_live: true,
       video_info: {
         runs: [
@@ -219,15 +219,15 @@ describe('videoMapper', () => {
         ],
         text: '2.4K watching',
       },
-      thumbnails: [{ url: 'https://i.ytimg.com/vi/36YnV9STBqc/default.jpg', width: 120, height: 90 }],
+      thumbnails: [{ url: 'https://i.ytimg.com/vi/liveVideo01/default.jpg', width: 120, height: 90 }],
       duration: { text: 'N/A', seconds: 0 },
       author: {
-        name: 'Lofi Girl',
-        id: 'UCSJ4gkVC6NrvII8umztf0Ow',
+        name: 'Test Live Channel',
+        id: 'UC_TEST_LIVE_1',
         endpoint: {
           payload: {
-            browseId: 'UCSJ4gkVC6NrvII8umztf0Ow',
-            canonicalBaseUrl: '/@LofiGirl',
+            browseId: 'UC_TEST_LIVE_1',
+            canonicalBaseUrl: '/@testlivechannel',
           },
         },
       },
@@ -246,16 +246,16 @@ describe('videoMapper', () => {
 
     const cached = mapPlaylistVideo(liveStreamVideo);
     expect(cached).toEqual({
-      id: '36YnV9STBqc',
-      title: '24/7 lofi hip hop radio - beats to relax/study to',
-      thumbnailUrl: 'https://i.ytimg.com/vi/36YnV9STBqc/default.jpg',
+      id: 'liveVideo01',
+      title: 'Test live stream',
+      thumbnailUrl: 'https://i.ytimg.com/vi/liveVideo01/default.jpg',
       thumbnailWidth: 120,
       thumbnailHeight: 90,
       durationText: 'LIVE',
       badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE',
-      authorName: 'Lofi Girl',
-      authorUrl: '/@LofiGirl',
-      authorId: 'UCSJ4gkVC6NrvII8umztf0Ow',
+      authorName: 'Test Live Channel',
+      authorUrl: '/@testlivechannel',
+      authorId: 'UC_TEST_LIVE_1',
       viewCountText: '2.4K watching',
     });
     expect(cached?.publishedTimeText).toBeUndefined();
@@ -447,7 +447,7 @@ describe('videoMapper', () => {
     );
 
     const { videos, hadVideoCandidates } = mapPageVideos(playlist);
-    expect(videos.map(video => video.id)).toEqual(['legacy-video', 'MGmrCV6AbAI']);
+    expect(videos.map(video => video.id)).toEqual(['legacy-video', 'testVideo01']);
     expect(hadVideoCandidates).toBe(true);
     expect(bgLogger.warn).not.toHaveBeenCalled();
     expect(bgLogger.error).not.toHaveBeenCalled();
@@ -486,7 +486,7 @@ describe('videoMapper', () => {
     Object.defineProperty(malformedNode, 'content_id', { get() { throw failure; } });
     const { videos } = mapPageVideos(playlistWith(malformedNode, lockupViewSample));
 
-    expect(videos.map(video => video.id)).toEqual(['MGmrCV6AbAI']);
+    expect(videos.map(video => video.id)).toEqual(['testVideo01']);
     expect(bgLogger.error).toHaveBeenCalledExactlyOnceWith('Playlist', 'Unexpected error mapping playlist item.', failure);
   });
 

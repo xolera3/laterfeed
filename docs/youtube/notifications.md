@@ -10,7 +10,7 @@ The isolated content script renders LaterFeed notifications in an extension-owne
 
 ## Position
 
-The card uses a fixed 16 px left inset and a 72 px bottom inset. The captured desktop `yt-notification-action-renderer` stylesheet in `dev-data/yt-webclient-source/agent_work/horizontal-scroll/prepared/` shows a 16 px margin and a 48 px minimum toast height. The LaterFeed inset reserves that standard space plus an 8 px gap. These are fixed presentation choices: no lookup or tracking of native toasts, so unusually tall native notices can overlap. The card is capped at 344 px and wraps in narrow windows.
+The card uses a fixed 16 px left inset and a 72 px bottom inset. A captured desktop `yt-notification-action-renderer` stylesheet shows a 16 px margin and a 48 px minimum toast height. The LaterFeed inset reserves that space plus an 8 px gap. These are fixed presentation choices: no lookup or tracking of native toasts, so unusually tall native notices can overlap. The card is capped at 344 px and wraps in narrow windows.
 
 The same stylesheet puts `tp-yt-app-drawer.ytd-app` at `z-index` 2021 when persistent and 2030 otherwise. The toast uses 2040 to cover the guide labels where they intersect. It stays in the regular page stacking order; it does not use the browser top layer or observe the guide.
 

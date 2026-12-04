@@ -271,20 +271,20 @@ describe('cardCreator', () => {
 
     it('applies custom menuLabels to menuButton when provided', () => {
       const customLabels = {
-        moreActions: 'Дії',
-        addToQueue: 'У чергу',
-        saveToPlaylist: 'Зберегти',
-        share: 'Поділитись',
+        moreActions: 'Actions',
+        addToQueue: 'Add to queue',
+        saveToPlaylist: 'Save',
+        share: 'Share',
       };
       const result = createWatchLaterItem(testVideo, { menuLabels: customLabels }) as any;
       const menuBtn = result.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel.menuButton.buttonViewModel;
 
-      expect(menuBtn.accessibilityText).toBe('Дії');
+      expect(menuBtn.accessibilityText).toBe('Actions');
       const items = menuBtn.onTap.innertubeCommand.showSheetCommand
         .panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel.listItems;
-      expect(items[0].listItemViewModel.title.content).toBe('У чергу');
-      expect(items[1].listItemViewModel.title.content).toBe('Зберегти');
-      expect(items[3].listItemViewModel.title.content).toBe('Поділитись');
+      expect(items[0].listItemViewModel.title.content).toBe('Add to queue');
+      expect(items[1].listItemViewModel.title.content).toBe('Save');
+      expect(items[3].listItemViewModel.title.content).toBe('Share');
     });
   });
 });

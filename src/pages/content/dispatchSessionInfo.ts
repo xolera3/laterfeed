@@ -7,8 +7,7 @@ import type { PageSessionInfo } from '../../shared/pageSession';
 
 const win = window as unknown as YtWindow;
 
-// Captured paths: snapshots/2026-10-22/prepared/inline-script-028.js:54-57,131-136
-// and dev-data/raw-captures/ytInitialData.scheme.json (responseContext).
+// Verified against the project's 2026-10-22 YouTube capture.
 const InitialSessionSchema = v.object({
   responseContext: v.object({
     mainAppWebResponseContext: v.object({

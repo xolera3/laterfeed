@@ -81,7 +81,7 @@ describe('fetchPlaylistPages', () => {
           header: {
             item: () =>
               fakeNode('PageHeader', {
-                page_title: 'Задачи IT-собеседований',
+                page_title: 'IT Interview Tasks',
               }),
           },
         },
@@ -98,7 +98,7 @@ describe('fetchPlaylistPages', () => {
       }
 
       expect(pages).toHaveLength(1);
-      expect(pages[0].playlistTitle).toBe('Задачи IT-собеседований');
+      expect(pages[0].playlistTitle).toBe('IT Interview Tasks');
     });
 
     it('yields playlistTitle extracted from legacy PlaylistHeader.title', async () => {
@@ -111,7 +111,7 @@ describe('fetchPlaylistPages', () => {
           header: {
             item: () =>
               fakeNode('PlaylistHeader', {
-                title: { text: 'Переглянути пізніше' },
+                title: { text: 'Watch Later' },
               }),
           },
         },
@@ -128,7 +128,7 @@ describe('fetchPlaylistPages', () => {
       }
 
       expect(pages).toHaveLength(1);
-      expect(pages[0].playlistTitle).toBe('Переглянути пізніше');
+      expect(pages[0].playlistTitle).toBe('Watch Later');
     });
 
     it('yields undefined playlistTitle when header has no recognized title', async () => {

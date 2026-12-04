@@ -112,15 +112,15 @@ describe('menuCreator', () => {
 
     it('applies custom extracted menu labels when provided', () => {
       const customLabels: ExtractedMenuLabels = {
-        moreActions: 'Інші дії',
-        addToQueue: 'Додати в чергу',
-        saveToPlaylist: 'Зберегти в списку відтворення',
-        share: 'Поділитися',
+        moreActions: 'More actions',
+        addToQueue: 'Add to queue',
+        saveToPlaylist: 'Save to playlist',
+        share: 'Share',
       };
 
       const menu = buildMenuButton(mockVideo, customLabels);
       const btn = menu.buttonViewModel;
-      expect(btn.accessibilityText).toBe('Інші дії');
+      expect(btn.accessibilityText).toBe('More actions');
 
       const listItems = (
         btn.onTap.innertubeCommand.showSheetCommand.panelLoadingStrategy
@@ -133,17 +133,17 @@ describe('menuCreator', () => {
 
       expect('listItemViewModel' in it0).toBe(true);
       if ('listItemViewModel' in it0) {
-        expect(it0.listItemViewModel.title.content).toBe('Додати в чергу');
+        expect(it0.listItemViewModel.title.content).toBe('Add to queue');
       }
 
       expect('listItemViewModel' in it1).toBe(true);
       if ('listItemViewModel' in it1) {
-        expect(it1.listItemViewModel.title.content).toBe('Зберегти в списку відтворення');
+        expect(it1.listItemViewModel.title.content).toBe('Save to playlist');
       }
 
       expect('listItemViewModel' in it3).toBe(true);
       if ('listItemViewModel' in it3) {
-        expect(it3.listItemViewModel.title.content).toBe('Поділитися');
+        expect(it3.listItemViewModel.title.content).toBe('Share');
       }
     });
 

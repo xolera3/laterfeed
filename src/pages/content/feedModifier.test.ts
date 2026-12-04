@@ -370,7 +370,7 @@ describe('populateSyntheticFullFeedContinuation', () => {
 
   it('preserves fullFeedMenuLabels when resetting fullFeedVideos on first synthetic continuation', () => {
     sessionManager.reset();
-    sessionManager.fullFeedMenuLabels = { share: 'Поділитися' };
+    sessionManager.fullFeedMenuLabels = { share: 'Share' };
     const context = { bridgeData: makeBridgeData('full-feed', 5), currentPage: 'home' as const, feedSession: sessionManager };
     const action = {
       appendContinuationItemsAction: {
@@ -383,7 +383,7 @@ describe('populateSyntheticFullFeedContinuation', () => {
 
     const handled = populateSyntheticFullFeedContinuation(action, context);
     expect(handled).toBe(true);
-    expect(sessionManager.fullFeedMenuLabels).toEqual({ share: 'Поділитися' });
+    expect(sessionManager.fullFeedMenuLabels).toEqual({ share: 'Share' });
   });
 });
 

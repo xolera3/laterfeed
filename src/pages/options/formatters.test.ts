@@ -193,10 +193,10 @@ describe('formatters', () => {
     });
 
     it('always preserves canonical names for system playlists (WL, LL, LM) even if customTitle is provided', () => {
-      expect(getPlaylistDisplayName('WL', 'Переглянути пізніше')).toBe('Watch Later');
-      expect(getPlaylistDisplayName('wl', 'Смотреть позже')).toBe('Watch Later');
-      expect(getPlaylistDisplayName('LL', 'Вподобані відео')).toBe('Liked Videos');
-      expect(getPlaylistDisplayName('LM', 'Вподобані треки')).toBe('Liked Music');
+      expect(getPlaylistDisplayName('WL', 'Saved Videos')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('wl', 'Later List')).toBe('Watch Later');
+      expect(getPlaylistDisplayName('LL', 'Favorite Videos')).toBe('Liked Videos');
+      expect(getPlaylistDisplayName('LM', 'Music I Like')).toBe('Liked Music');
     });
 
     it('ignores whitespace-only or empty customTitle and uses standard fallback', () => {
