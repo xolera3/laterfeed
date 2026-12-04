@@ -96,7 +96,6 @@ export interface RemoteConfig {
 
 export interface RemoteConfigState {
   config: RemoteConfig;
-  etag?: string;
 }
 
 export interface StorageSchema {

@@ -489,7 +489,7 @@ describe('syncWatchLaterFull', () => {
     expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
   });
 
-  it('skips remote config pre-fetch when in a retry loop (fullSyncFailureCount > 0)', async () => {
+  it('pre-fetches remote config before full sync even during a retry loop (fullSyncFailureCount > 0)', async () => {
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({
       cachedVideoCount: 10,
       syncedPlaylistId: 'WL',
@@ -503,7 +503,7 @@ describe('syncWatchLaterFull', () => {
     const abortController = new AbortController();
     await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
 
-    expect(remoteConfig.fetchRemoteConfig).not.toHaveBeenCalled();
+    expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
   });
 
   it.each(['WL', 'PL_NEW'])('replaces the old cache after successfully loading %s', async playlistId => {

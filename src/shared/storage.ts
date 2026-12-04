@@ -16,7 +16,7 @@ import * as v from 'valibot';
 import { AccountSettingsSchema, AppSettingsSchema, DataSyncIdSchema, LogEntrySchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS } from './schemas';
 import { logger } from './logger';
 import { AnnouncementIdSchema } from './announcement';
-import { StorageAccessError, ensureStorageAccess, readLocalStorage, writeLocalStorage, requireBackgroundStorageAccess, runStorageIO } from './storageAccess';
+import { StorageAccessError, ensureStorageAccess, readLocalStorage, writeLocalStorage, removeLocalStorage, requireBackgroundStorageAccess, runStorageIO } from './storageAccess';
 
 type StorageResult = Partial<StorageSchema>;
 
@@ -399,6 +399,10 @@ export async function loadRemoteConfigState(): Promise<RemoteConfigState | null>
 
 export async function saveRemoteConfigState(state: RemoteConfigState): Promise<void> {
   await set({ remoteConfig: state });
+}
+
+export async function clearRemoteConfigState(): Promise<void> {
+  await removeLocalStorage('remoteConfig');
 }
 
 export async function loadLastDismissedAnnouncementId(): Promise<string | null> {

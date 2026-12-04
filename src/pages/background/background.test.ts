@@ -47,6 +47,7 @@ vi.mock('./remoteConfig', () => ({
 
 vi.mock('../../shared/storage', () => ({
   appendSyncLog: vi.fn(() => Promise.resolve()),
+  clearRemoteConfigState: vi.fn(() => Promise.resolve()),
   loadSessionInfo: vi.fn(() => Promise.resolve({ sessionIndex: 0, dataSyncId: 'account-a||' })),
   removeCachedVideo: vi.fn(() => Promise.resolve(true)),
   loadLastOpportunisticAttemptTime: vi.fn(() => Promise.resolve(null)),
@@ -942,25 +943,27 @@ describe('background service worker', () => {
       await vi.waitFor(() => expect(storage.resetFullSyncFailureCount).toHaveBeenCalled());
     });
 
-    it('clears InnerTube cache, resets failures, sets up alarms, and refreshes remote config on update', async () => {
+    it('clears InnerTube cache and cached remote config, resets failures, sets up alarms, and refreshes remote config on update', async () => {
       installedListener({ reason: 'update' });
 
       await vi.waitFor(() => {
         expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalledTimes(1);
+        expect(storage.clearRemoteConfigState).toHaveBeenCalledTimes(1);
         expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
         expect(alarms.setupAlarms).toHaveBeenCalledTimes(1);
-        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
+        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledExactlyOnceWith({ revalidate: true });
       });
     });
 
-    it('does not clear InnerTube cache on install reason', async () => {
+    it('does not clear InnerTube cache or cached remote config on install reason', async () => {
       installedListener({ reason: 'install' });
 
       await vi.waitFor(() => {
         expect(innertubeCache.clearInnertubeContextCache).not.toHaveBeenCalled();
+        expect(storage.clearRemoteConfigState).not.toHaveBeenCalled();
         expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
         expect(alarms.setupAlarms).toHaveBeenCalledTimes(1);
-        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
+        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledExactlyOnceWith({ revalidate: true });
       });
     });
 
@@ -1016,12 +1019,28 @@ describe('background service worker', () => {
       await vi.waitFor(() => expect(retryResponse).toHaveBeenCalledWith({ status: 'ready', version: 1 }));
     });
 
-    it('resets full sync failure count and configures alarms with immediate quick sync', async () => {
+    it('resets full sync failure count, configures alarms with immediate quick sync, and refreshes remote config', async () => {
       await startupListener();
 
       await vi.waitFor(() => {
         expect(storage.resetFullSyncFailureCount).toHaveBeenCalledTimes(1);
         expect(alarms.setupAlarms).toHaveBeenCalledWith({ immediateQuick: true });
+        expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('catches and logs remoteConfig refresh failure on startup without throwing', async () => {
+      const err = new Error('Startup remote config error');
+      vi.mocked(remoteConfig.fetchRemoteConfig).mockRejectedValueOnce(err);
+
+      await startupListener();
+
+      await vi.waitFor(() => {
+        expect(bgLogger.error).toHaveBeenCalledWith(
+          'Startup',
+          'Remote config refresh on startup failed',
+          err
+        );
       });
     });
 

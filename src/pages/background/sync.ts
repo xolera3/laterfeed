@@ -224,12 +224,10 @@ export async function syncWatchLaterFull(
       loadSyncMeta(),
     ]);
 
-    // Check remote config before full sync only if not in a transient retry loop
-    if (!meta.fullSyncFailureCount) {
-      await fetchRemoteConfig().catch((err) => {
-        logger.warn('[syncWatchLaterFull] Remote config pre-fetch failed, continuing:', err);
-      });
-    }
+    // Browser HTTP cache absorbs repeated checks within max-age; always refresh before full sync so retries can pick up fixes.
+    await fetchRemoteConfig().catch((err) => {
+      logger.warn('[syncWatchLaterFull] Remote config pre-fetch failed, continuing:', err);
+    });
 
     const client = await createWatchLaterClient(
       sapisidCookie,

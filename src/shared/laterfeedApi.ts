@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { LaterFeedSessionSchema } from './laterfeedAuth';
 import { AccessSnapshotSchema } from './laterfeedPlus';
 import { AnnouncementResponseSchema } from './announcement';
+import { RemoteConfigSchema } from './schemas';
 import { formatValidationIssues } from './logFormatter';
 import { logger } from './logger';
 
@@ -38,7 +39,7 @@ export type ApiError =
   | { kind: 'checkout-paused'; status: 503 }
   | { kind: 'rate-limited'; status: number; retryAt?: number };
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError };
-interface RequestOptions { token?: string; timeoutMs?: number }
+interface RequestOptions { token?: string; timeoutMs?: number; cache?: RequestCache }
 
 const isBrowserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -60,7 +61,7 @@ export class LaterFeedApi {
         ...init,
         headers: { ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}) },
-        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: deadline,
+        credentials: 'omit', cache: options.cache ?? 'no-store', redirect: 'error', signal: deadline,
       });
       if (response.ok) return { ok: true, value: response };
       const status = response.status;
@@ -117,6 +118,9 @@ export class LaterFeedApi {
   getOffer() { return this.json('checkouts/offer', PlusOfferSchema, { method: 'GET' }); }
   getAnnouncement() {
     return this.json('extension/announcement', AnnouncementResponseSchema, { method: 'GET' }, { timeoutMs: 3_000 });
+  }
+  getRemoteConfig(options?: { cache?: RequestCache }) {
+    return this.json('extension/config', RemoteConfigSchema, { method: 'GET' }, { timeoutMs: 3_000, cache: options?.cache ?? 'default' });
   }
   getAccess(token: string) { return this.json('access', AccessSnapshotSchema, {}, { token }); }
   activateTrial(token: string) { return this.json('trial', AccessSnapshotSchema, { method: 'POST', body: '{}' }, { token }); }

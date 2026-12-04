@@ -57,6 +57,35 @@ describe('LaterFeed HTTP and DTO boundary', () => {
     expect(await api.getAnnouncement()).toEqual({ ok: false, error: { kind: 'invalid-response' } });
   });
 
+  it('loads anonymous remote config with browser HTTP caching and accepts null override', async () => {
+    const deadline = vi.spyOn(AbortSignal, 'timeout');
+    request.mockResolvedValueOnce(Response.json({ innertube: { clientVersion: ' 2.20260901.00.00 ', extra: true }, future: 1 }));
+    expect(await api.getRemoteConfig()).toEqual({ ok: true, value: { innertube: { clientVersion: '2.20260901.00.00' } } });
+    expect(request).toHaveBeenCalledExactlyOnceWith(`${origin}/v1/extension/config`, {
+      method: 'GET', headers: {}, credentials: 'omit', redirect: 'error', cache: 'default', signal: expect.any(AbortSignal),
+    });
+    expect(deadline).toHaveBeenCalledWith(3_000);
+    request.mockResolvedValueOnce(Response.json({ innertube: { clientVersion: null } }));
+    expect(await api.getRemoteConfig({ cache: 'no-cache' })).toEqual({ ok: true, value: { innertube: { clientVersion: null } } });
+    expect(request).toHaveBeenLastCalledWith(`${origin}/v1/extension/config`, {
+      method: 'GET', headers: {}, credentials: 'omit', redirect: 'error', cache: 'no-cache', signal: expect.any(AbortSignal),
+    });
+  });
+
+  it.each([
+    {},
+    { innertube: null },
+    { innertube: {} },
+    { innertube: { clientVersion: '' } },
+    { innertube: { clientVersion: '   ' } },
+    { innertube: { clientVersion: 'a'.repeat(65) } },
+    { innertube: { clientVersion: '2.20260901\n00' } },
+    { innertube: { clientVersion: 123 } },
+  ])('rejects invalid remote config payloads: %j', async payload => {
+    request.mockResolvedValueOnce(Response.json(payload));
+    expect(await api.getRemoteConfig()).toEqual({ ok: false, error: { kind: 'invalid-response' } });
+  });
+
   it('calls global fetch without binding it to the client', async () => {
     vi.stubGlobal('fetch', request);
     request.mockResolvedValueOnce(Response.json(offer));

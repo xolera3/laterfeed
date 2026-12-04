@@ -198,13 +198,12 @@ describe('diagnostics report', () => {
 
   it('retains only actual Innertube cache summary fields and reports trimmed remote versions', async () => {
     vi.mocked(storage.loadRemoteConfigState).mockResolvedValue({
-      config: { innertube: { clientVersion: '  2.20261001.01.00  ' } }, etag: 'private-etag',
+      config: { innertube: { clientVersion: '  2.20261001.01.00  ' } },
     });
     const payload = payloadOf(await generateDiagnosticsPayload());
     expect(payload.client).toEqual({ version: '2.20261001.01.00', source: 'remote' });
     expect(payload.cacheHealth.innertubeContext).toEqual({ entryCount: 2, oldestAgeMs: 5_000, newestAgeMs: 1_000 });
     expect(JSON.stringify(payload.cacheHealth.innertubeContext)).not.toContain(PRIVATE_CONTEXT_KEY);
-    expect(JSON.stringify(payload.client)).not.toContain('private-etag');
   });
 
   it('reports empty and failed remote overrides as default and unavailable respectively', async () => {
@@ -258,6 +257,28 @@ describe('diagnostics report', () => {
     setTabResponse({ ...pageReply, page: { ...pageReply.page, experiments: null } });
     const payload = payloadOf(await generateDiagnosticsPayload());
     expect(payload.youtubeTab.page).toMatchObject({ status: 'ok', bridge: true, mode: 'first-row', experiments: null });
+  });
+
+  it('handles Firefox runtime shapes where lastError is null and tab.frozen is absent', async () => {
+    const firefoxChrome = {
+      ...fakeChrome,
+      runtime: {
+        getManifest: () => ({ version: '1.0.0' }),
+        lastError: null,
+      },
+      tabs: {
+        query: vi.fn((_query: unknown, callback: (result: Array<{ id?: number; active?: boolean; discarded?: boolean }>) => void) => {
+          callback([{ id: 4, active: true, discarded: false }]);
+        }),
+        sendMessage: vi.fn((_id: number, _message: unknown, callback: (response: unknown) => void) => callback(pageReply)),
+      },
+    };
+    vi.stubGlobal('chrome', firefoxChrome);
+    const payload = payloadOf(await generateDiagnosticsPayload());
+    expect(payload.youtubeTab).toMatchObject({
+      status: 'ok',
+      selection: { strategy: 'active-youtube', scope: 'all-windows', tabId: 4, unavailableActiveTabs: [] },
+    });
   });
 
   it('marks missing optional APIs unavailable rather than reporting false values', async () => {

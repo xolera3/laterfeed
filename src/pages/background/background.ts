@@ -11,6 +11,7 @@ import { cancelActiveSync, cancelRequestedSync, runSingleSync } from './syncRunn
 import { fetchRemoteConfig } from './remoteConfig';
 import {
   appendSyncLog,
+  clearRemoteConfigState,
   loadLastOpportunisticAttemptTime,
   loadSettings,
   loadSessionInfo,
@@ -105,9 +106,10 @@ function isAppendLogRateLimited(tabId: number): boolean {
 async function handleInstalled(details: chrome.runtime.InstalledDetails): Promise<void> {
   if (details.reason === 'update') {
     await clearInnertubeContextCache();
+    await clearRemoteConfigState();
   }
   await resetFullSyncFailureCount();
-  fetchRemoteConfig().catch((err) => {
+  fetchRemoteConfig({ revalidate: true }).catch((err) => {
     bgLogger.error('Install', 'Remote config refresh on install failed', err);
   });
 }
@@ -428,6 +430,9 @@ chrome.runtime.onStartup.addListener(() => {
   ensureStorageAccess().then(async () => {
     await resetFullSyncFailureCount();
     await reconcileAlarms({ immediateQuick: true });
+    fetchRemoteConfig().catch((err) => {
+      bgLogger.error('Startup', 'Remote config refresh on startup failed', err);
+    });
   }).catch((error) => {
     if (isStorageReady()) bgLogger.error('Alarms', 'Startup alarm setup failed', error);
     else logger.error('Startup work blocked by storage initialization:', error);

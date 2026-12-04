@@ -15,9 +15,23 @@ export {
 } from './storageSchemas/v1';
 export type { AppSettings, DisplayMode, VideoOrder, AccountSettings, SessionInfo } from './storageSchemas/v1';
 
-export const RemoteConfigSchema = v.looseObject({
-  innertube: v.looseObject({
-    clientVersion: v.pipe(v.string(), v.trim(), v.minLength(1)),
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
+}
+
+export const RemoteConfigSchema = v.object({
+  innertube: v.object({
+    clientVersion: v.nullable(v.pipe(
+      v.string(),
+      v.trim(),
+      v.minLength(1),
+      v.maxLength(64),
+      v.check(value => !hasControlChar(value), 'Control characters are not allowed'),
+    )),
   }),
 });
 
