@@ -52,13 +52,13 @@ On a `v*` tag push, the workflow:
 
 ## Local store packaging
 
-Set the approved production origin and public JWK in `.env.production.local` or provide them to the release environment. From the release checkout, run `yarn build:all` and `yarn firefox:lint`, then package the archives.
+Set the approved production origin and public JWK in `.env.production.local` or provide them to the release environment. From the release checkout, run `yarn build:all` and `yarn firefox:lint`, then package the archives:
 
 ```bash
 yarn package:release --tag v<version>
 ```
 
-`scripts/package-release.mjs` checks the release manifests against the production origin loaded for that packaging run and rejects `.map` files. It produces three archives in `dist_release/`.
+`scripts/package-release.mjs` checks the release manifests against the production origin loaded for that packaging run and rejects `.map` files. It produces three archives in `dist_release/`:
 - `laterfeed-v<version>-chrome.zip` — Chrome Web Store upload / manual install package
 - `laterfeed-v<version>-firefox.zip` — Firefox Add-ons (AMO) upload package
 - `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`) for Mozilla AMO source review
@@ -69,18 +69,19 @@ Set the test API origin and development JWK as described in the [build mode guid
 
 Extract the ZIP, enable **Developer mode** at `chrome://extensions`, and select the extracted folder via **Load unpacked**. Every Chrome build uses the Chrome Web Store public key from [`manifest.chrome.json`](../manifest.chrome.json), which fixes the extension ID across local builds, QA packages and installs from the same Store listing. Register the exact `chrome.identity.getRedirectURL()` for that ID with the QA API before distributing the ZIP.
 
-## Store submission checklist (manual upload)
+## Technical pre-submission checklist
 
 Keep the GitHub Release as a **Draft** until store submissions pass review (or publish once rollout begins) so tag/download links stay consistent if a store review requests a fix.
 
-Before uploading to Chrome Web Store and Firefox Add-ons:
-1. **Permissions & privacy:** inspect `manifest.json` diff in both built zips (`permissions`, `host_permissions`, `web_accessible_resources`) and confirm the [Privacy Policy](https://later.pp.ua/privacy) (canonical source in `laterfeed-landing`) matches.
+Before uploading the built archives:
+1. **Manifest verification:** inspect `manifest.json` inside both built zips (`incognito`, `permissions`, `host_permissions`, `web_accessible_resources`, and `browser_specific_settings.gecko`).
 2. **Clean-profile smoke test:** test the exact built `chrome.zip` and `firefox.zip` in clean Chrome and Firefox profiles (homepage injection, sync, options/popup, Help & FAQ version display, diagnostics export).
 3. **Upgrade test:** once a prior public release exists, test upgrading from the previous released package to the new package with existing profiles and cache intact (see [storage migrations release gate](./storage-migrations.md#developer-workflow-for-persisted-data-changes)).
-4. **Firefox consent prompt:** the Firefox manifest declares the required `authenticationInfo` category and requires Firefox 140 for its built-in consent prompt. Install `laterfeed-v<version>-firefox.zip` in a clean Firefox 140+ profile from `about:addons` → **Install Add-on From File** and inspect the prompt. `about:debugging` temporary installs do not display install-time permission and data-consent prompts. For an unsigned local package, use Firefox Developer Edition or Nightly with `xpinstall.signatures.required=false` in a test profile; an AMO-signed unlisted package can be tested without disabling signature checks.
-5. **AMO source submission:** upload `laterfeed-v<version>-firefox-source.zip` alongside `laterfeed-v<version>-firefox.zip` and include build instructions in AMO reviewer notes:
+4. **Firefox consent prompt:** [`manifest.firefox.json`](../manifest.firefox.json) declares the required `authenticationInfo` category and requires Firefox 140 for its built-in consent prompt. Install `laterfeed-v<version>-firefox.zip` in a clean Firefox 140+ profile from `about:addons` → **Install Add-on From File** and inspect the prompt (`about:debugging` temporary installs do not display install-time permission and data-consent prompts). For an unsigned local package, use Firefox Developer Edition or Nightly with `xpinstall.signatures.required=false` in a test profile; an AMO-signed unlisted package can be tested without disabling signature checks.
+5. **AMO source build notes:** upload `laterfeed-v<version>-firefox-source.zip` alongside `laterfeed-v<version>-firefox.zip` and include build instructions in AMO reviewer notes:
    - OS / runtime: Node.js version from `.nvmrc` (currently `24.19.0`) and Yarn Classic (`1.22.x`).
    - Commands: `yarn install --frozen-lockfile && yarn build:firefox` (output in `dist_firefox/`). Provide the production origin and public JWK through `.env.production.local` or the build environment.
+   - Firefox lint may report `UNSAFE_VAR_ASSIGNMENT` in the generated options bundle. Verify the flagged call in the current build. For Svelte's static template creation, explain in the reviewer notes that the compiler supplies the template markup to `innerHTML` and that values from YouTube, the LaterFeed API, and user input do not reach that assignment. If AMO asks for a change to this call, Svelte's [`fragments: 'tree'` option](https://svelte.dev/docs/svelte/svelte-compiler) can generate the same fragments through DOM APIs.
 6. **Publish Draft Release:** once approved, publish the Draft GitHub Release.
 
 ## GitHub repository settings

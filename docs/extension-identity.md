@@ -18,10 +18,10 @@ Use an HTTPS origin without a path, credentials, query or trailing slash. Relati
 
 ```dotenv
 LATERFEED_API_ORIGIN=https://<api-origin>
-LATERFEED_RECEIPT_PUBLIC_JWK=../yt-watchlater-server/.local/access-signing/public.jwk.json
+LATERFEED_RECEIPT_PUBLIC_JWK=<path-to-public-jwk.json>
 ```
 
-The example uses the sibling server's local public key. To use the production API from development or testing, set both values to the production API origin and its public signing key path in that mode's env file. Each live build embeds its configured origin and public keys, and adds the origin's host permission plus the browser `identity` permission. Reload the extension after rebuilding to apply changes.
+To use a live or staging API from development or testing, set both values to that environment's API origin and public signing key path in that mode's env file. Each live build embeds its configured origin and public keys, and adds the origin's host permission plus the browser `identity` permission. Reload the extension after rebuilding to apply changes.
 
 For each browser installation, obtain the callback with `chrome.identity.getRedirectURL()` from extension background DevTools and register that exact URI with the API deployment. A changed extension ID can change the callback.
 

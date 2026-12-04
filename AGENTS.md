@@ -11,6 +11,15 @@
 - `src/shared/types.ts`, `schemas.ts`, `storage.ts`, `bridge.ts`: canonical contracts, validation and communication helpers.
 - [Documentation index](docs/README.md), [architecture](docs/architecture.md), [ADRs](docs/decisions.md), [storage migration contract and developer workflow](docs/storage-migrations.md), [deferred work](docs/tech-debt.md).
 
+## Repository boundary
+
+This repository is a public, production-grade extension codebase (`GPL-3.0-only`), not a working draft or cross-project notebook.
+
+- **Tracked files hold extension engineering only:** Keep `src/`, `docs/`, `scripts/`, manifests, and tests sterile and directly tied to the shipped extension. Do not commit scratchpads, owner thoughts, brainstorming, dated TODO/launch diaries, speculative placeholders, or unshipped product ideas.
+- **Product, business, and launch materials stay out of tracked files:** Store marketing copy, store-listing texts, ASO, store-dashboard privacy checklists, payment-provider onboarding, and production launch plans belong in the gitignored `dev-data/` directory, never in tracked files. Keep `docs/` strictly technical (extension architecture, client contracts, build/packaging mechanics, and technical verification in [releasing](docs/releasing.md)).
+- **Isolate backend and website internals:** Do not record private backend internals, database schemas, server workflows, deployment topology, operational runbooks, or website implementation/rollout details here. Document only the public client-consumed contracts (`/v1` HTTP payloads, receipt verification claims, and public URLs referenced by extension code).
+- **Keep local and personalized data out of Git:** Never commit `.env*.local`, browser profiles, raw YouTube captures, machine-local paths, credentials, or unredacted diagnostics.
+
 ## Scope and decisions
 
 - Project artifacts use English; Git-ignored files and conversations may use any language.
