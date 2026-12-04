@@ -1,10 +1,11 @@
 import { logger } from '../../shared/logger';
+import { detectPlatform } from './platform';
 
 /** Set layout before mounting; popup sizing must not depend on its zoomed viewport width. */
 export async function initializeOptionsLayout(surface?: 'popup' | 'full'): Promise<void> {
   const root = document.documentElement;
   const isPopup = surface === undefined
-    ? chrome.extension.getViews({ type: 'popup' }).includes(window)
+    ? chrome.extension?.getViews?.({ type: 'popup' })?.includes(window) ?? false
     : surface === 'popup';
   root.classList.toggle('is-popup', isPopup);
 
@@ -20,6 +21,12 @@ export async function initializeOptionsLayout(surface?: 'popup' | 'full'): Promi
     updateCompactLayout();
     // This listener belongs to the options document and lives until the tab closes.
     narrowViewport.addEventListener('change', updateCompactLayout);
+    return;
+  }
+
+  // Firefox action popups render at 100% independently of tabs.getZoomSettings().defaultZoomFactor.
+  if (detectPlatform() === 'firefox') {
+    root.style.removeProperty('--popup-compensation');
     return;
   }
 

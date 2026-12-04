@@ -1,6 +1,6 @@
 # LaterFeed notifications on YouTube
 
-The isolated content script renders LaterFeed notifications in an extension-owned Shadow DOM. They do not use YouTube renderers, commands or page events. Only existing sync feedback is shown; this does not change when syncing runs or add notifications to new flows.
+The isolated content script renders LaterFeed notifications in an extension-owned Shadow DOM (using constructable `adoptedStyleSheets` with a `<style>` element fallback when Xray wrappers reject `adoptedStyleSheets`). They do not use YouTube renderers, commands or page events. Only existing sync feedback is shown; this does not change when syncing runs or add notifications to new flows.
 
 ## Current contract
 

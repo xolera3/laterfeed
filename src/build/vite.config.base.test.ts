@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { execFile } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import chromeManifest from '../../manifest.chrome.json';
+import firefoxManifest from '../../manifest.firefox.json';
 import vectors from '../shared/fixtures/access-vectors.json';
 
 const run = promisify(execFile);
@@ -16,9 +18,15 @@ const script = `
   const [configFile, mode] = process.argv.slice(1);
   try {
     const { define, build, plugins } = await resolveConfig({ configFile, mode: mode || undefined, logLevel: 'silent' }, 'build', 'production', 'production');
-    const { manifest } = plugins.find(plugin => plugin.api?.crx?.options).api.crx.options;
+    const crx = plugins.find(plugin => plugin.api?.crx?.options)?.api.crx.options;
+    const { manifest } = crx;
     const trust = JSON.parse(define.__LATERFEED_RECEIPT_TRUST__);
-    console.log(JSON.stringify({ define, trust, manifest, minify: !!build.minify, sourcemap: build.sourcemap, outDir: relative(process.cwd(), build.outDir) }));
+    console.log(JSON.stringify({
+      define, trust, manifest,
+      standaloneFiles: crx.contentScripts?.standaloneFiles ?? [],
+      minify: !!build.minify, sourcemap: build.sourcemap,
+      outDir: relative(process.cwd(), build.outDir),
+    }));
   } catch (error) {
     console.log(JSON.stringify({ error: error.message }));
   }
@@ -154,13 +162,56 @@ describe('live Plus build configuration', () => {
       },
       trust: { allowDevelopmentReceipts: mode !== '', keys: [vectors.publicJwk] },
       manifest: {
-        permissions: expect.arrayContaining(['identity']),
-        host_permissions: expect.arrayContaining([`${productionOrigin}/*`]),
+        permissions: expect.arrayContaining(['storage', 'unlimitedStorage', 'alarms', 'cookies', 'identity']),
+        host_permissions: expect.arrayContaining(['https://www.youtube.com/*', `${productionOrigin}/*`]),
         web_accessible_resources: [
           { resources: ['src/pages/options/index.html'], matches: [`${productionOrigin}/*`, 'https://www.creem.io/*'] },
         ],
       },
+      standaloneFiles: ['src/pages/content/content.ts'],
       minify: !isDev, sourcemap: isDev, outDir: relative(tempDir, resolve(tempDir, outDir)),
     });
+  });
+
+  it('produces isolated Chrome and Firefox manifests while preserving shared permissions', async () => {
+    const chrome = await config({ browser: 'chrome', mode: 'production', apiOrigin: productionOrigin, keyPath: validJwk }) as {
+      manifest: Record<string, unknown>;
+    };
+    const firefox = await config({ browser: 'firefox', mode: 'production', apiOrigin: productionOrigin, keyPath: validJwk }) as {
+      manifest: Record<string, unknown>;
+    };
+    const firefoxDevPlus = await config({ browser: 'firefox', mode: 'development', devPlus: true }) as {
+      manifest: { permissions: string[] };
+    };
+
+    expect(chrome.manifest).toMatchObject(chromeManifest);
+    expect(chrome.manifest.permissions).not.toContain('declarativeNetRequestWithHostAccess');
+    expect(chrome.manifest).not.toHaveProperty('browser_specific_settings');
+    expect(chrome.manifest).not.toHaveProperty('declarative_net_request');
+
+    expect(firefox.manifest).toMatchObject({
+      ...firefoxManifest,
+      permissions: expect.arrayContaining([
+        'storage', 'unlimitedStorage', 'alarms', 'cookies', 'identity', ...firefoxManifest.permissions,
+      ]),
+    });
+    expect(firefox.manifest).not.toHaveProperty('key');
+    expect(firefox.manifest).not.toHaveProperty('minimum_chrome_version');
+    expect(firefox.manifest.background).not.toHaveProperty('service_worker');
+
+    expect(firefoxDevPlus.manifest.permissions).toEqual(
+      expect.arrayContaining(['storage', 'unlimitedStorage', 'alarms', 'cookies', ...firefoxManifest.permissions]),
+    );
+    expect(firefoxDevPlus.manifest.permissions).not.toContain('identity');
+
+    const rules: unknown = JSON.parse(readFileSync(resolve(root, 'rules/youtube-origin-fix.json'), 'utf8'));
+    expect(rules).toEqual([
+      {
+        id: 1,
+        priority: 1,
+        condition: { urlFilter: '||www.youtube.com/youtubei/', resourceTypes: ['xmlhttprequest'] },
+        action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Origin', operation: 'set', value: 'https://www.youtube.com' }] },
+      },
+    ]);
   });
 });

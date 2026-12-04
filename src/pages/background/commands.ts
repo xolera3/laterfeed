@@ -25,9 +25,13 @@ const TOAST_DURATION_IN_PROGRESS_MS = 15_000;
 const TOAST_DURATION_RESULT_MS = 4_000;
 const TOAST_DURATION_ERROR_MS = 5_000;
 
+function isValidTabId(tabId: number | undefined): tabId is number {
+  return tabId !== undefined && tabId >= 0;
+}
+
 async function getCommandSession(tab: chrome.tabs.Tab | undefined): Promise<SessionInfo | null> {
   if (!tab) return loadSessionInfo();
-  if (tab.id === undefined || tab.discarded || tab.frozen) return null;
+  if (!isValidTabId(tab.id) || tab.discarded || tab.frozen) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const response: unknown = await Promise.race([
@@ -73,7 +77,7 @@ export async function handleToggleMode(): Promise<void> {
   bgLogger.info('Commands', `Mode toggled: ${settings.displayMode} -> ${nextDisplayMode}`);
 
   try {
-    if (activeTab?.id && activeTab.url) {
+    if (isValidTabId(activeTab?.id) && activeTab.url) {
       const pathname = new URL(activeTab.url).pathname;
       if (resolvePageType(pathname) === 'home') {
         await chrome.tabs.reload(activeTab.id);
@@ -85,7 +89,7 @@ export async function handleToggleMode(): Promise<void> {
 }
 
 function sendTabToast(tabId: number | undefined, text: string, duration: number): void {
-  if (!tabId) return;
+  if (!isValidTabId(tabId)) return;
   chrome.tabs.sendMessage(tabId, {
     type: 'SHOW_TOAST',
     text,

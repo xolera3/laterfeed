@@ -40,7 +40,7 @@ async function resolveInitialSession(storedSession: SessionInfo): Promise<Accoun
       // Before commit, a receiver still belongs to the outgoing document.
       if (tab.pendingUrl) return { state: 'loading' };
       unresolvedState = tab.status === 'loading' ? 'loading' : 'unavailable';
-      if (tab.id === undefined || tab.discarded || tab.frozen) return { state: 'unavailable' };
+      if (tab.id === undefined || tab.id < 0 || tab.discarded || tab.frozen) return { state: 'unavailable' };
       const raw: unknown = await chrome.tabs.sendMessage(tab.id, { type: 'GET_ACCOUNT_SESSION' });
       const parsed = v.safeParse(SessionInfoSchema, raw);
       return parsed.success && (parsed.output.dataSyncId || isSessionAnonymous(parsed.output))

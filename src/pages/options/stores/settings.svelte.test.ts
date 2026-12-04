@@ -89,6 +89,30 @@ describe('SettingsStore account ownership', () => {
     vi.useRealTimers();
   });
 
+  it('ignores non-tab IDs such as Firefox TAB_ID_NONE (-1) without messaging', async () => {
+    const tabs = tabApi('https://www.youtube.com/');
+    tabs.query.mockResolvedValue([{ id: -1, url: 'https://www.youtube.com/', status: 'complete' }]);
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(tabs.sendMessage).not.toHaveBeenCalled();
+    expect(store.selectedAccountId).toBeNull();
+    expect(store.needsYouTubeVisit).toBe(true);
+    store.destroy();
+  });
+
+  it('keeps loading state for a Firefox loading tab without pendingUrl', async () => {
+    const tabs = tabApi('https://www.youtube.com/');
+    tabs.query.mockResolvedValue([{ id: 12, url: 'https://www.youtube.com/', status: 'loading' }]);
+    tabs.sendMessage.mockRejectedValue(new Error('Could not establish connection. Receiving end does not exist.'));
+    stubChrome(tabs);
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.selectedAccountId).toBeNull();
+    expect(store.needsYouTubeVisit).toBe(false);
+    store.destroy();
+  });
+
   it('does not edit, save or sync before an account is resolved', async () => {
     const store = createSettingsStore();
     store.updateSetting('enabled', false);

@@ -78,4 +78,27 @@ describe('tab notifications', () => {
     dismiss.blur();
     expect(dismiss.hidden).toBe(true);
   });
+
+  it('falls back to a ShadowRoot style element when adoptedStyleSheets rejects Xray access', () => {
+    host.remove();
+    const descriptor = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'adoptedStyleSheets');
+    Object.defineProperty(ShadowRoot.prototype, 'adoptedStyleSheets', {
+      configurable: true,
+      get: () => [],
+      set: () => { throw new Error('Accessing from Xray wrapper is not supported'); },
+    });
+    try {
+      const fallback = createToastNotifier();
+      const mounted = document.querySelector<HTMLDivElement>('#laterfeed-toast');
+      const style = mounted?.shadowRoot?.querySelector('style');
+      expect(fallback).not.toBeNull();
+      expect(style?.textContent).toContain('.toast.visible');
+      fallback?.show('Firefox toast');
+      expect(mounted?.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe('Firefox toast');
+      mounted?.remove();
+    } finally {
+      if (descriptor) Object.defineProperty(ShadowRoot.prototype, 'adoptedStyleSheets', descriptor);
+      else Reflect.deleteProperty(ShadowRoot.prototype, 'adoptedStyleSheets');
+    }
+  });
 });

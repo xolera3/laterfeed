@@ -2,6 +2,13 @@
 
 Only unresolved work with a current code location belongs here. Move completed items into the relevant contract or remove them. Recheck each item against the current implementation before starting work.
 
+## DEBT-0010: Firefox pre-commit navigation account binding
+
+- **Location:** `src/pages/options/stores/settings.svelte.ts` (`resolveInitialSession` and `SettingsStore.loadAll`).
+- **Status:** Deferred by the owner on 2026-12-04 (Option A accepted; revisit after release).
+
+`resolveInitialSession()` relies on `tab.pendingUrl` to hold account binding while an active tab is navigating to `www.youtube.com` before commit. Firefox does not implement `tabs.Tab.pendingUrl` (it is always `undefined`), and `tab.url` retains the outgoing origin until commit. Opening the popup in Firefox during a cross-origin navigation to YouTube resolves the non-YouTube branch (`storedSession`) and sets `boundAccount = true` on the previously saved profile; if the arriving YouTube tab uses a different profile, the open popup stays bound to the old profile until reopened (while the YouTube tab itself and background sync still switch properly). Revisit whether loading non-YouTube tabs should defer `boundAccount` or keep a lightweight pre-commit transition without adding `webNavigation` permissions.
+
 ## DEBT-0009: Cross-world session startup race (`ISOLATED` vs `MAIN`)
 
 - **Location:** `src/pages/content/content.ts`, `src/pages/content/dispatchSessionInfo.ts`, and `src/shared/bridge.ts`.

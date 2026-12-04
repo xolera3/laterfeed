@@ -64,6 +64,27 @@ describe('popup zoom compensation', () => {
     await initializeOptionsLayout();
     expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
   });
+
+  it('keeps baseline sizing in Firefox popups without applying tab default zoom compensation', async () => {
+    getZoomSettings.mockResolvedValue({ defaultZoomFactor: 0.75 });
+    vi.stubGlobal('chrome', {
+      runtime: { getURL: () => 'moz-extension://uuid-1234/' },
+      extension: { getViews },
+      tabs: { getZoomSettings },
+    });
+    await initializeOptionsLayout();
+    expect(document.documentElement.classList.contains('is-popup')).toBe(true);
+    expect(document.documentElement.classList.contains('is-compact')).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--popup-compensation')).toBe('');
+    expect(getZoomSettings).not.toHaveBeenCalled();
+  });
+
+  it('falls back to responsive tab layout when extension.getViews is unavailable', async () => {
+    vi.stubGlobal('chrome', { tabs: { getZoomSettings } });
+    await expect(initializeOptionsLayout()).resolves.toBeUndefined();
+    expect(document.documentElement.classList.contains('is-popup')).toBe(false);
+    expect(getZoomSettings).not.toHaveBeenCalled();
+  });
 });
 
 it('keeps options tabs responsive without querying their zoom', async () => {

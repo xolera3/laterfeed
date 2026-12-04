@@ -67,6 +67,19 @@ const styles = `
 `;
 
 /** A single toast slot per document, independent of YouTube's renderer. */
+function attachStyles(shadow: ShadowRoot): void {
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(styles);
+    shadow.adoptedStyleSheets = [sheet];
+  } catch {
+    // Firefox isolated-world Xray wrappers can reject adoptedStyleSheets assignment.
+    const style = document.createElement('style');
+    style.textContent = styles;
+    shadow.append(style);
+  }
+}
+
 export function createToastNotifier() {
   const host = document.createElement('div');
   host.id = 'laterfeed-toast';
@@ -96,9 +109,7 @@ export function createToastNotifier() {
   dismiss.append(closeIcon);
 
   try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(styles);
-    shadow.adoptedStyleSheets = [sheet];
+    attachStyles(shadow);
     brand.src = toastIconUrl;
     toast.append(brand, message, dismiss);
     shadow.append(toast);

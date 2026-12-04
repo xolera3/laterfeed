@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { resolve } from 'node:path';
 import { loadEnv } from 'vite';
 import chromeManifest from '../manifest.chrome.json' with { type: 'json' };
+import firefoxManifest from '../manifest.firefox.json' with { type: 'json' };
 
 const rootDir = resolve(import.meta.dirname, '..');
 const webExtBin = resolve(rootDir, 'node_modules/web-ext/bin/web-ext.js');
@@ -62,6 +63,14 @@ function findSourceMaps(dir, relBase = '') {
   return maps;
 }
 
+function assertDistFilesExist(dirPath, dirName, label, paths) {
+  for (const relPath of paths) {
+    if (!existsSync(resolve(dirPath, relPath))) {
+      fail(`${dirName}/manifest.json references missing ${label} "${relPath}". Rebuild before packaging.`);
+    }
+  }
+}
+
 function validateDist(dirName, expectedVersion, browser, { testing, expectedOrigin }) {
   const dirPath = resolve(rootDir, dirName);
   const manifestPath = resolve(dirPath, 'manifest.json');
@@ -73,30 +82,87 @@ function validateDist(dirName, expectedVersion, browser, { testing, expectedOrig
   if (manifest.version !== expectedVersion) {
     fail(`${dirName}/manifest.json version "${manifest.version}" does not match package.json version "${expectedVersion}".`);
   }
-  if (!manifest.permissions?.includes('identity')) {
-    fail(`${dirName}/manifest.json is missing the identity permission for live Plus. Rebuild before packaging.`);
+  for (const permission of ['storage', 'unlimitedStorage', 'alarms', 'cookies', 'identity']) {
+    if (!manifest.permissions?.includes(permission)) {
+      fail(`${dirName}/manifest.json is missing the ${permission} permission. Rebuild before packaging.`);
+    }
   }
-  if (expectedOrigin && !manifest.host_permissions?.includes(`${expectedOrigin}/*`)) {
+  if (!manifest.host_permissions?.includes('https://www.youtube.com/*')) {
+    fail(`${dirName}/manifest.json is missing the YouTube host permission. Rebuild before packaging.`);
+  }
+  if (!manifest.host_permissions?.includes(`${expectedOrigin}/*`)) {
     fail(`${dirName}/manifest.json does not grant access to the ${testing ? 'testing' : 'production'} API configured for this packaging run. Rebuild before packaging.`);
   }
-  if (browser === 'chrome' && !manifest.background?.service_worker) {
-    fail(`${dirName}/manifest.json is missing Chrome background.service_worker.`);
+  const optionsResource = manifest.web_accessible_resources?.find(entry =>
+    entry.resources?.includes('src/pages/options/index.html'));
+  if (!optionsResource?.matches?.includes(`${expectedOrigin}/*`)
+    || !optionsResource.matches.includes('https://www.creem.io/*')) {
+    fail(`${dirName}/manifest.json must expose src/pages/options/index.html to ${expectedOrigin}/* and https://www.creem.io/* for payment return.`);
   }
-  if (browser === 'chrome' && manifest.key !== chromeManifest.key) {
-    fail(`${dirName}/manifest.json has the wrong Chrome Web Store public key. Rebuild before packaging.`);
+
+  const contentScripts = manifest.content_scripts ?? [];
+  if (contentScripts.length < 2) {
+    fail(`${dirName}/manifest.json is missing expected content_scripts entries.`);
   }
-  if (browser === 'firefox' && !manifest.browser_specific_settings?.gecko?.id) {
-    fail(`${dirName}/manifest.json is missing Firefox browser_specific_settings.gecko.id.`);
+  for (const entry of contentScripts) {
+    if (!Array.isArray(entry.js) || entry.js.length === 0) {
+      fail(`${dirName}/manifest.json contains a content_scripts entry without any JS files.`);
+    }
+    assertDistFilesExist(dirPath, dirName, 'content script', entry.js);
+    if (entry.js.some(file => file.includes('content.ts-loader'))) {
+      fail(`${dirName}/manifest.json must bundle content.ts as a standalone IIFE without a dynamic loader.`);
+    }
   }
+
+  if (manifest.background?.type !== 'module') {
+    fail(`${dirName}/manifest.json must set background.type to "module" for the ES-module loader.`);
+  }
+
+  if (browser === 'chrome') {
+    if (!manifest.background?.service_worker) {
+      fail(`${dirName}/manifest.json is missing Chrome background.service_worker.`);
+    }
+    assertDistFilesExist(dirPath, dirName, 'background service worker', [manifest.background.service_worker]);
+    if (manifest.key !== chromeManifest.key) {
+      fail(`${dirName}/manifest.json has the wrong Chrome Web Store public key. Rebuild before packaging.`);
+    }
+    if (manifest.minimum_chrome_version !== chromeManifest.minimum_chrome_version) {
+      fail(`${dirName}/manifest.json has the wrong minimum_chrome_version. Rebuild before packaging.`);
+    }
+    if (manifest.browser_specific_settings || manifest.declarative_net_request) {
+      fail(`${dirName}/manifest.json must not include Firefox-specific keys.`);
+    }
+  }
+
   if (browser === 'firefox') {
-    const gecko = manifest.browser_specific_settings.gecko;
-    if (gecko.strict_min_version !== '140.0') {
-      fail(`${dirName}/manifest.json must require Firefox 140.0 or later for built-in data collection consent.`);
+    const expectedGecko = firefoxManifest.browser_specific_settings.gecko;
+    const gecko = manifest.browser_specific_settings?.gecko;
+    if (gecko?.id !== expectedGecko.id) {
+      fail(`${dirName}/manifest.json has the wrong Firefox browser_specific_settings.gecko.id.`);
+    }
+    if (gecko.strict_min_version !== expectedGecko.strict_min_version) {
+      fail(`${dirName}/manifest.json must require Firefox ${expectedGecko.strict_min_version} or later for built-in data collection consent.`);
     }
     if (!Array.isArray(gecko.data_collection_permissions?.required)
       || gecko.data_collection_permissions.required.length === 0
       || gecko.data_collection_permissions.required.includes('none')) {
       fail(`${dirName}/manifest.json must declare the required Firefox data collection categories.`);
+    }
+    if (!manifest.permissions?.includes('declarativeNetRequestWithHostAccess')) {
+      fail(`${dirName}/manifest.json is missing Firefox declarativeNetRequestWithHostAccess permission.`);
+    }
+    if (!Array.isArray(manifest.background?.scripts) || manifest.background.scripts.length === 0) {
+      fail(`${dirName}/manifest.json is missing Firefox background.scripts.`);
+    }
+    assertDistFilesExist(dirPath, dirName, 'background script', manifest.background.scripts);
+    const expectedRule = firefoxManifest.declarative_net_request.rule_resources[0];
+    const rules = manifest.declarative_net_request?.rule_resources ?? [];
+    if (!rules.some(rule => rule.id === expectedRule.id && rule.enabled && rule.path === expectedRule.path)) {
+      fail(`${dirName}/manifest.json is missing enabled ${expectedRule.id} declarative_net_request rule.`);
+    }
+    assertDistFilesExist(dirPath, dirName, 'DNR rule file', rules.map(rule => rule.path));
+    if (manifest.key || manifest.minimum_chrome_version || manifest.background?.service_worker) {
+      fail(`${dirName}/manifest.json must not include Chrome-specific keys.`);
     }
   }
 
@@ -137,11 +203,12 @@ function packTrackedSource(filename) {
 }
 
 const { tag, chromeOnly, testing } = parseArgs(process.argv.slice(2));
-const modeEnv = loadEnv(testing ? 'testing' : 'production', rootDir, 'LATERFEED_');
-if (!testing && (!modeEnv.LATERFEED_API_ORIGIN || !modeEnv.LATERFEED_RECEIPT_PUBLIC_JWK)) {
-  fail('Configure LATERFEED_API_ORIGIN and LATERFEED_RECEIPT_PUBLIC_JWK in .env.production.local or the release environment before packaging.');
+const mode = testing ? 'testing' : 'production';
+const modeEnv = loadEnv(mode, rootDir, 'LATERFEED_');
+if (!modeEnv.LATERFEED_API_ORIGIN || !modeEnv.LATERFEED_RECEIPT_PUBLIC_JWK) {
+  fail(`Configure LATERFEED_API_ORIGIN and LATERFEED_RECEIPT_PUBLIC_JWK in .env.${mode}.local or the environment before packaging.`);
 }
-const expectedOrigin = modeEnv.LATERFEED_API_ORIGIN || null;
+const expectedOrigin = modeEnv.LATERFEED_API_ORIGIN;
 const chromeDist = testing ? 'dist_testing/chrome' : 'dist_chrome';
 const firefoxDist = testing ? 'dist_testing/firefox' : 'dist_firefox';
 const releasePath = testing ? 'dist_testing/packages' : 'dist_release';
