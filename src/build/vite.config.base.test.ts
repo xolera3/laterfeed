@@ -90,7 +90,10 @@ describe('extension build modes', () => {
   it('enables local Plus in development and ignores the API configuration', async () => {
     expect(await config({ mode: 'development', devPlus: true, apiOrigin: 'invalid-origin', keyPath: invalidJwk })).toMatchObject({
       define: { __DEV__: 'true', __LATERFEED_DEV_PLUS__: 'true', __LATERFEED_API_ORIGIN__: 'null', __LATERFEED_RECEIPT_TRUST__: 'null' },
-      manifest: { permissions: expect.not.arrayContaining(['identity']) },
+      manifest: {
+        permissions: expect.arrayContaining(['storage', 'unlimitedStorage', 'alarms', 'cookies', 'identity']),
+        host_permissions: ['https://www.youtube.com/*'],
+      },
       sourcemap: true, minify: false,
     });
   });
@@ -204,9 +207,8 @@ describe('live Plus build configuration', () => {
     expect(firefox.manifest.background).not.toHaveProperty('service_worker');
 
     expect(firefoxDevPlus.manifest.permissions).toEqual(
-      expect.arrayContaining(['storage', 'unlimitedStorage', 'alarms', 'cookies', ...firefoxManifest.permissions]),
+      expect.arrayContaining(['storage', 'unlimitedStorage', 'alarms', 'cookies', 'identity', ...firefoxManifest.permissions]),
     );
-    expect(firefoxDevPlus.manifest.permissions).not.toContain('identity');
 
     const rules: unknown = JSON.parse(readFileSync(resolve(root, 'rules/youtube-origin-fix.json'), 'utf8'));
     expect(rules).toEqual([

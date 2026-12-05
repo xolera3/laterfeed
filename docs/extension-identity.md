@@ -21,7 +21,7 @@ LATERFEED_API_ORIGIN=https://<api-origin>
 LATERFEED_RECEIPT_PUBLIC_JWK=<path-to-public-jwk.json>
 ```
 
-To use an API from development or testing, set both values to that API origin and public signing key path in that mode's env file. Each live build embeds its configured origin and public keys, and adds the origin's host permission plus the browser `identity` permission. Reload the extension after rebuilding to apply changes.
+To use an API from development or testing, set both values to that API origin and public signing key path in that mode's env file. Each live build embeds its configured origin and public keys, and adds the origin's host permission and payment-return web-accessible resource. Reload the extension after rebuilding to apply changes.
 
 For each browser installation, obtain the callback with `chrome.identity.getRedirectURL()` from extension background DevTools. The API authorization configuration must allow that exact URI. A changed extension ID can change the callback.
 

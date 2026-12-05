@@ -50,7 +50,6 @@ export function createExtensionConfig(mode: string, browser: 'chrome' | 'firefox
   const baseManifest = {
     ...manifest,
     version: pkg.version,
-    permissions: [...manifest.permissions, ...(origin ? ['identity'] : [])],
     host_permissions: [...manifest.host_permissions, ...(origin ? [`${origin}/*`] : [])],
     ...(origin ? {
       web_accessible_resources: [{
