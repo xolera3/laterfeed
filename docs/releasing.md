@@ -27,7 +27,7 @@ Keep these distinct from the extension release version:
 ## Workflow and changelog
 
 - **Trunk-based development on `main`**: regular work and hotfixes commit directly to `main`. Create a temporary branch only when an unfinished change must stay out of an upcoming release.
-- **Curated `CHANGELOG.md`**: maintain user-facing notes in [`../CHANGELOG.md`](../CHANGELOG.md) under `## [Unreleased]` using `Added`, `Changed`, `Fixed`, `Removed`, and `Security` subsections. While the extension is in pre-release development (before `1.0.0`), leave `package.json` version and `CHANGELOG.md` untouched during routine work; write the consolidated `1.0.0` summary when cutting the first public release. After `1.0.0`, highlight any manifest permission additions explicitly because Chrome may prompt existing users to re-approve.
+- **Curated `CHANGELOG.md`**: maintain user-facing notes in [`../CHANGELOG.md`](../CHANGELOG.md) under `## [Unreleased]` using `Added`, `Changed`, `Fixed`, `Removed`, and `Security` subsections. Record user-facing changes as they land and change the version in `package.json` when preparing a release. Highlight manifest permission additions explicitly because Chrome may prompt existing users to re-approve.
 - Conventional Commits are not required; when preparing a release, curate `CHANGELOG.md` from `git log <prev-tag>..HEAD` and actual diffs in clear end-user language.
 
 ## Preparing a release

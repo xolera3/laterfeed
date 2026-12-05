@@ -13,7 +13,7 @@
 
 ## Repository boundary
 
-This repository is a public, production-grade extension codebase (`GPL-3.0-only`), not a working draft or cross-project notebook.
+LaterFeed is a production browser extension (`GPL-3.0-only`). Keep `main` release-ready and treat all tracked content as public.
 
 - **Tracked files hold extension engineering only:** Keep `src/`, `docs/`, `scripts/`, manifests, and tests sterile and directly tied to the shipped extension. Do not commit scratchpads, owner thoughts, brainstorming, dated TODO/launch diaries, speculative placeholders, or unshipped product ideas.
 - **Product, business, and launch materials stay out of tracked files:** Store marketing copy, store-listing texts, ASO, store-dashboard privacy checklists, payment-provider onboarding, and production launch plans belong in the gitignored `dev-data/` directory, never in tracked files. Keep `docs/` strictly technical (extension architecture, client contracts, build/packaging mechanics, and technical verification in [releasing](docs/releasing.md)).
@@ -102,5 +102,6 @@ Use Node from `.nvmrc` and Yarn Classic. During iteration, run checks relevant t
 
 - Review the final diff for correctness, scope, accidental type bypasses, unsupported fallbacks, missing error ownership and orphaned code. Check for mixed responsibilities, duplicated state and parallel definitions that a future change could leave inconsistent.
 - Update only documentation affected by the change. Architecture, message, storage or configuration changes require the corresponding architecture documentation to match the verified implementation.
-- The extension is still in pre-release private development (before `1.0.0`): do not bump `package.json` version or update `CHANGELOG.md` during routine work unless explicitly preparing a release. When preparing a version bump/release, follow [versioning and releasing](docs/releasing.md).
+- `1.0.0` is the production release baseline. Follow [versioning and releasing](docs/releasing.md), record user-facing changes under `[Unreleased]`, and change the package version only when preparing a release. Preserve compatibility with published versions according to the [storage migration contract](docs/storage-migrations.md).
+- Update browser-store availability in the README when the corresponding listing is publicly installable.
 - Report what changed, which checks actually ran and any remaining limitations. Do not claim browser behavior was verified from unit tests alone.
