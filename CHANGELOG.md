@@ -6,5 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
 ### Added
-- Initial public release candidate for Chrome and Firefox: Watch Later homepage feed modes (Top Row, Mixed Feed, Top Row & Mixed, and Full Feed), background sync, multi-account profile isolation, watch-progress and ad filtering, keyboard shortcuts, and diagnostics export.
+- Initial release of LaterFeed for Chrome and Firefox. Adds Watch Later feed modes (Top Row, Mixed Feed, Top Row & Mixed, and Full Feed), plus Scrollable Top Row and other LaterFeed Plus features, background sync, multi-account profile isolation, watch-progress and ad filtering, keyboard shortcuts, and diagnostics export.
