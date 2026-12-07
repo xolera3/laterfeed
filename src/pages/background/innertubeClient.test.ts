@@ -39,7 +39,7 @@ vi.mock('./alarms', () => ({
   setupFullSyncAlarm: vi.fn(), setupQuickSyncAlarm: vi.fn(),
   clearFullSyncRetryAlarm: vi.fn(), scheduleFullSyncRetry: vi.fn(),
   clearAllAlarms: vi.fn(), setupAlarms: vi.fn(), syncAlarmsOnSettingsChange: vi.fn(),
-  SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'session-change-full-sync', MAX_TRANSIENT_RETRIES: 3,
+  MAX_TRANSIENT_RETRIES: 3,
 }));
 vi.mock('./plusAccount', () => ({ hasPlusAccess: vi.fn(async () => true) }));
 
@@ -210,7 +210,7 @@ describe('Innertube response lifecycle', () => {
     const follower = runAccountOperation(async () => {
       followerExecuted = true;
       expect(storage.clearSyncProgress).toHaveBeenCalled();
-      expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null }, { preserveCache: false });
+      expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null });
     });
     await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true));
     await expect(sync).resolves.toEqual({ ok: false, syncType: 'quick', error: 'Sync aborted' });
@@ -239,6 +239,6 @@ describe('Innertube response lifecycle', () => {
     await expect(runAccountOperation(async () => 'available')).resolves.toBe('available');
     expect(storage.saveSyncResult).not.toHaveBeenCalled();
     expect(storage.clearSyncProgress).toHaveBeenCalled();
-    expect(scheduleFullSyncRetry).toHaveBeenCalledExactlyOnceWith(1);
+    expect(scheduleFullSyncRetry).toHaveBeenCalledExactlyOnceWith('account-a', 1);
   });
 });

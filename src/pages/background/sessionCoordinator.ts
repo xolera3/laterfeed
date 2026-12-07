@@ -3,16 +3,13 @@
 import { getSessionSyncBlockReason, isSameSession, isSessionAnonymous } from '../../shared/session';
 import { loadSessionInfo, loadSettings, resetAccountSession, resetFullSyncFailureCount, saveSettings } from '../../shared/storage';
 import type { AppSettings, SessionInfo, SessionReportResult } from '../../shared/types';
-import { clearAllAlarms, setupAlarms, syncAlarmsOnSettingsChange, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './alarms';
+import { clearAllAlarms, setupAlarms, syncAlarmsOnSettingsChange } from './alarms';
 import { bgLogger } from './backgroundLogger';
 import { cancelActiveSync, runSingleSync, startSync } from './syncRunner';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { runAccountOperation } from './accountOperations';
 import { hasPlusAccess } from './plusAccount';
 import { settingsRequirePlus } from '../../shared/plusSettings';
-
-export { SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './alarms';
-export const SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES = 0.5;
 
 export function handleSessionReport(
   newSession: SessionInfo,
@@ -31,7 +28,7 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
   if (isSameSession(currentSession, newSession)) {
     if (newSession.dataSyncId && typeof newSession.sessionIndex === 'number'
       && newSession.accountName !== undefined && newSession.accountName !== currentSession.accountName) {
-      await resetAccountSession(newSession, { preserveCache: true });
+      await resetAccountSession(newSession);
     }
     return { status: 'unchanged' };
   }
@@ -41,20 +38,18 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
     'Active YouTube session changed.',
   );
 
-  // 1. Stop any in-flight request before replacing the account-scoped cache.
+  // Drain the previous run before changing the active routing or alarms.
   await cancelActiveSync();
 
-  // 2. Atomic storage reset (clear old cache & save new session info)
   const sameAccount = typeof newSession.sessionIndex === 'number'
     && !!newSession.dataSyncId && newSession.dataSyncId === currentSession.dataSyncId;
-  await resetAccountSession(newSession, { preserveCache: sameAccount });
+  await resetAccountSession(newSession);
   await clearInnertubeContextCache();
 
-  // 3. Branch: Logout vs Login/Switch
   if (isSessionAnonymous(newSession)) {
     try { await clearAllAlarms(); }
     catch (error) { bgLogger.error('Alarms', 'Could not clear alarms after logout', error); }
-    bgLogger.info('Session', 'User logged out. Cache wiped.');
+    bgLogger.info('Session', 'User logged out. Playlist sync paused.');
     return { status: 'logged_out' };
   }
 
@@ -65,28 +60,11 @@ async function transitionSession(newSession: SessionInfo): Promise<SessionReport
     return { status: 'unchanged' };
   }
 
-  if (sameAccount) {
-    try { await setupAlarms(); }
-    catch (error) { bgLogger.error('Alarms', 'Could not reconcile alarms after an account session update', error); }
-    return { status: 'unchanged' };
-  }
-
-  // 4. Setup periodic alarms and schedule a full sync for 30s later
-  try { await setupAlarms(); }
+  try { await setupAlarms(sameAccount ? { preserveExisting: true } : undefined); }
   catch (error) { bgLogger.error('Alarms', 'Could not reconcile alarms after an account transition', error); }
-  try {
-    await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
-      delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
-    });
-  } catch (error) {
-    bgLogger.error('Alarms', 'Could not schedule the post-transition full sync', error);
-  }
 
-  // 5. Fire immediate quick sync for the new account
-  runSingleSync('quick', 'session-switch', newSession.dataSyncId).catch((err) => {
-    bgLogger.error('Session', 'Post-switch initial quick sync failed', err);
-  });
-
+  // The reporting tab requests an opportunistic Quick Sync after reading its cache.
+  if (sameAccount) return { status: 'unchanged' };
   return { status: 'transitioned', session: newSession };
 }
 
@@ -104,8 +82,8 @@ export function saveAccountSettings(dataSyncId: string, settings: AppSettings, s
     if (previous) {
       const playlistChanged = previous.playlistId !== settings.playlistId;
       try {
-        if (playlistChanged) await resetFullSyncFailureCount();
-        await syncAlarmsOnSettingsChange(previous, settings);
+        if (playlistChanged) await resetFullSyncFailureCount(dataSyncId);
+        await syncAlarmsOnSettingsChange(dataSyncId, previous, settings);
       }
       catch (error) { bgLogger.error('Alarms', 'Could not update alarms after saving account settings', error); }
       if (syncChangedPlaylist && playlistChanged && settings.enabled) {
@@ -119,13 +97,6 @@ export function saveAccountSettings(dataSyncId: string, settings: AppSettings, s
         return;
       }
       if (!previous.enabled && settings.enabled) {
-        try {
-          await chrome.alarms.create(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
-            delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
-          });
-        } catch (error) {
-          bgLogger.error('Alarms', 'Could not schedule the initial full sync after enabling the account', error);
-        }
         runSingleSync('quick', 'account-enabled', dataSyncId).catch(error => {
           bgLogger.error('Session', 'Initial sync after enabling this account failed', error);
         });

@@ -11,7 +11,6 @@ vi.mock('./remoteConfig', () => ({ fetchRemoteConfig: vi.fn(() => Promise.resolv
 vi.mock('./sessionCoordinator', () => ({
   handleSessionReport: vi.fn(() => Promise.resolve({ status: 'unchanged' })),
   saveAccountSettings: vi.fn(() => Promise.resolve()),
-  SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'yt-wl-session-change-full-sync',
 }));
 vi.mock('./innertubeCache', () => ({ clearInnertubeContextCache: vi.fn(() => Promise.resolve()) }));
 vi.mock('./commands', () => ({ initCommands: vi.fn() }));
@@ -99,7 +98,7 @@ describe('background storage and alarm lifecycle integration', () => {
   }
 
   function createRetry(scheduledTime: number): AlarmRecord {
-    return { name: 'yt-wl-full-sync-retry', scheduledTime };
+    return { name: 'yt-wl-full-sync-retry:profile-a||', scheduledTime };
   }
 
   beforeEach(() => {
@@ -107,11 +106,11 @@ describe('background storage and alarm lifecycle integration', () => {
     vi.resetModules();
     vi.spyOn(Date, 'now').mockReturnValue(initialTime);
     stored = {
-      storageSchemaVersion: 1,
+      storageSchemaVersion: 2,
       settings: { ...DEFAULT_SETTINGS, enabled: true } satisfies AppSettings,
       accountSettings: { version: 1, profiles: {} },
-      sessionInfo: {},
-      syncMeta: { cachedVideoCount: 0, syncedPlaylistId: 'WL' },
+      sessionInfo: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+      'syncMeta:yt:profile-a||': { cachedVideoCount: 0, syncedPlaylistId: 'WL', lastFullSyncTime: initialTime },
     };
     alarms = new Map();
     startupListeners = [];
@@ -121,7 +120,7 @@ describe('background storage and alarm lifecycle integration', () => {
   it('replaces the saved announcement ID only for the options page', async () => {
     await activateWorker();
     stored.lastDismissedAnnouncementId = 'old-incident';
-    const event = { type: 'DISMISS_ANNOUNCEMENT', id: 'new-incident', storageSchemaVersion: 1 };
+    const event = { type: 'DISMISS_ANNOUNCEMENT', id: 'new-incident', storageSchemaVersion: 2 };
     const reject = await new Promise<unknown>(resolve => {
       messageListener(event, { id: 'test', url: 'https://www.youtube.com/' }, resolve);
     });
@@ -160,9 +159,9 @@ describe('background storage and alarm lifecycle integration', () => {
 
     get.mockImplementation(originalGet);
     const reply = await new Promise<unknown>(resolve => {
-      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 }, {}, resolve);
     });
-    expect(reply).toEqual({ status: 'ready', version: 1 });
+    expect(reply).toEqual({ status: 'ready', version: 2 });
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
     expect(stored).toEqual(original);
   });
@@ -173,7 +172,7 @@ describe('background storage and alarm lifecycle integration', () => {
     await import('./background');
     const migrationModule = await import('./storageMigrations');
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 1 });
+    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 2 });
     expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ text: '' });
     expect(chrome.action.setBadgeText).not.toHaveBeenCalledWith({ text: '!' });
   });
@@ -194,12 +193,12 @@ describe('background storage and alarm lifecycle integration', () => {
     vi.mocked(chrome.action.setBadgeText).mockRejectedValue(new Error('Toolbar unavailable'));
     await activateWorker();
     const migrationModule = await import('./storageMigrations');
-    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 1 });
+    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 2 });
   });
 
   it('preserves current periodic deadlines and a pending retry on normal activation', async () => {
-    const quick = createPeriodic('yt-wl-quick-sync', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval));
-    const full = createPeriodic('yt-wl-full-sync', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval));
+    const quick = createPeriodic('yt-wl-quick-sync:profile-a||', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval));
+    const full = createPeriodic('yt-wl-full-sync:profile-a||', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval));
     const retry = createRetry(Date.now() + 120_000);
     alarms.set(quick.name, quick);
     alarms.set(full.name, full);
@@ -237,7 +236,7 @@ describe('background storage and alarm lifecycle integration', () => {
   });
 
   it('repairs a missing periodic full alarm without disturbing the retry deadline', async () => {
-    const quick = createPeriodic('yt-wl-quick-sync', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval));
+    const quick = createPeriodic('yt-wl-quick-sync:profile-a||', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval));
     const retry = createRetry(Date.now() + 120_000);
     alarms.set(quick.name, quick);
     alarms.set(retry.name, retry);
@@ -245,30 +244,30 @@ describe('background storage and alarm lifecycle integration', () => {
     await activateWorker();
 
     expect(alarms.get(quick.name)).toEqual(quick);
-    expect(alarms.get('yt-wl-full-sync')).toMatchObject({
-      name: 'yt-wl-full-sync', periodInMinutes: Number(DEFAULT_SETTINGS.fullSyncInterval),
+    expect(alarms.get('yt-wl-full-sync:profile-a||')).toMatchObject({
+      name: 'yt-wl-full-sync:profile-a||', periodInMinutes: Number(DEFAULT_SETTINGS.fullSyncInterval),
     });
     expect(alarms.get(retry.name)).toEqual(retry);
   });
 
   it('repairs a missing quick alarm while preserving the correct full deadline and retry', async () => {
-    const full = createPeriodic('yt-wl-full-sync', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval));
+    const full = createPeriodic('yt-wl-full-sync:profile-a||', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval));
     const retry = createRetry(Date.now() + 120_000);
     alarms.set(full.name, full);
     alarms.set(retry.name, retry);
 
     await activateWorker();
 
-    expect(alarms.get('yt-wl-quick-sync')).toMatchObject({
-      name: 'yt-wl-quick-sync', periodInMinutes: Number(DEFAULT_SETTINGS.syncInterval),
+    expect(alarms.get('yt-wl-quick-sync:profile-a||')).toMatchObject({
+      name: 'yt-wl-quick-sync:profile-a||', periodInMinutes: Number(DEFAULT_SETTINGS.syncInterval),
     });
     expect(alarms.get(full.name)).toEqual(full);
     expect(alarms.get(retry.name)).toEqual(retry);
   });
 
   it('repairs mismatched periodic periods without changing a correct deadline or pending retry', async () => {
-    const quick = createPeriodic('yt-wl-quick-sync', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval) + 1);
-    const full = createPeriodic('yt-wl-full-sync', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval));
+    const quick = createPeriodic('yt-wl-quick-sync:profile-a||', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval) + 1);
+    const full = createPeriodic('yt-wl-full-sync:profile-a||', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval));
     const retry = createRetry(Date.now() + 120_000);
     alarms.set(quick.name, quick);
     alarms.set(full.name, full);
@@ -285,8 +284,8 @@ describe('background storage and alarm lifecycle integration', () => {
   });
 
   it('repairs a mismatched full period while preserving the correct quick deadline and pending retry', async () => {
-    const quick = createPeriodic('yt-wl-quick-sync', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval));
-    const full = createPeriodic('yt-wl-full-sync', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval) + 1);
+    const quick = createPeriodic('yt-wl-quick-sync:profile-a||', Date.now() + 7_000_000, Number(DEFAULT_SETTINGS.syncInterval));
+    const full = createPeriodic('yt-wl-full-sync:profile-a||', Date.now() + 19_000_000, Number(DEFAULT_SETTINGS.fullSyncInterval) + 1);
     const retry = createRetry(Date.now() + 120_000);
     alarms.set(quick.name, quick);
     alarms.set(full.name, full);
@@ -304,13 +303,13 @@ describe('background storage and alarm lifecycle integration', () => {
 
   it('does not push the quick deadline out across repeated worker activations', async () => {
     await activateWorker();
-    const firstDeadline = alarms.get('yt-wl-quick-sync')?.scheduledTime;
+    const firstDeadline = alarms.get('yt-wl-quick-sync:profile-a||')?.scheduledTime;
 
     vi.mocked(Date.now).mockReturnValue(initialTime + 60_000);
     vi.resetModules();
     await activateWorker();
 
-    expect(alarms.get('yt-wl-quick-sync')?.scheduledTime).toBe(firstDeadline);
+    expect(alarms.get('yt-wl-quick-sync:profile-a||')?.scheduledTime).toBe(firstDeadline);
   });
 
   it('keeps the immediate quick alarm behavior for a browser startup event', async () => {
@@ -319,10 +318,10 @@ describe('background storage and alarm lifecycle integration', () => {
     const previousSetupCalls = setupAlarmsSpy.mock.calls.length;
     for (const listener of startupListeners) listener();
     await awaitNextSetup(setupAlarmsSpy, previousSetupCalls);
-    expect(alarms.get('yt-wl-quick-sync')?.scheduledTime).toBe(beforeStartup + 6_000);
+    expect(alarms.get('yt-wl-quick-sync:profile-a||')?.scheduledTime).toBe(beforeStartup + 6_000);
   });
 
-  it.each(['yt-wl-quick-sync', 'yt-wl-full-sync'])('repairs %s after startup creation fails without moving the surviving deadline', async failedAlarm => {
+  it.each(['yt-wl-quick-sync:profile-a||', 'yt-wl-full-sync:profile-a||'])('repairs %s after startup creation fails without moving the surviving deadline', async failedAlarm => {
     await activateWorker();
     const create = vi.mocked(chrome.alarms.create);
     const failure = new Error('Chrome alarm creation failed');
@@ -331,6 +330,7 @@ describe('background storage and alarm lifecycle integration', () => {
       if (name === undefined) throw new Error('Expected a named sync alarm');
       if (name === failedAlarm && failOnce) {
         failOnce = false;
+        alarms.delete(name);
         throw failure;
       }
       await createAlarm(name, info);
@@ -339,13 +339,13 @@ describe('background storage and alarm lifecycle integration', () => {
     for (const listener of startupListeners) listener();
     await vi.waitFor(() => expect(bgLogger.error).toHaveBeenCalledWith('Alarms', 'Startup alarm setup failed', failure));
     expect(alarms.has(failedAlarm)).toBe(false);
-    const survivingAlarm = failedAlarm === 'yt-wl-quick-sync' ? 'yt-wl-full-sync' : 'yt-wl-quick-sync';
+    const survivingAlarm = failedAlarm === 'yt-wl-quick-sync:profile-a||' ? 'yt-wl-full-sync:profile-a||' : 'yt-wl-quick-sync:profile-a||';
     const survivingDeadline = alarms.get(survivingAlarm)?.scheduledTime;
 
     const reply = await new Promise<unknown>(resolve => {
-      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 }, {}, resolve);
     });
-    expect(reply).toEqual({ status: 'ready', version: 1 });
+    expect(reply).toEqual({ status: 'ready', version: 2 });
     expect(alarms.has(failedAlarm)).toBe(true);
     expect(alarms.get(survivingAlarm)?.scheduledTime).toBe(survivingDeadline);
   });
@@ -355,12 +355,12 @@ describe('background storage and alarm lifecycle integration', () => {
     const previousCalls = setup.mock.calls.length;
     for (const listener of startupListeners) listener();
     await awaitNextSetup(setup, previousCalls);
-    const immediateDeadline = alarms.get('yt-wl-quick-sync')?.scheduledTime;
+    const immediateDeadline = alarms.get('yt-wl-quick-sync:profile-a||')?.scheduledTime;
     expect(immediateDeadline).toBe(initialTime + 6_000);
     vi.mocked(Date.now).mockReturnValue(initialTime + 1_000);
     await new Promise<unknown>(resolve => {
-      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 }, {}, resolve);
     });
-    expect(alarms.get('yt-wl-quick-sync')?.scheduledTime).toBe(immediateDeadline);
+    expect(alarms.get('yt-wl-quick-sync:profile-a||')?.scheduledTime).toBe(immediateDeadline);
   });
 });

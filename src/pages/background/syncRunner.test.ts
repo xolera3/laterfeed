@@ -14,6 +14,8 @@ vi.mock('./sync', () => ({
 vi.mock('../../shared/storage', () => ({
   clearSyncProgress: vi.fn(() => Promise.resolve()),
   loadSessionInfo: vi.fn(),
+  loadLastOpportunisticAttemptTime: vi.fn(async () => null),
+  saveLastOpportunisticAttemptTime: vi.fn(async () => {}),
   loadSettings: vi.fn(),
   loadSyncMeta: vi.fn(),
   saveSyncMeta: vi.fn(),
@@ -23,6 +25,7 @@ vi.mock('../../shared/storage', () => ({
 vi.mock('./backgroundLogger', () => ({
   bgLogger: {
     error: vi.fn(),
+    debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
   },
@@ -255,7 +258,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
       ok: false, syncType: type, error: 'No internet connection.',
     });
     expect(bgLogger.error).toHaveBeenCalledWith('Sync', expect.stringContaining(`${type} sync FAILED`), error);
-    if (type === 'full') expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(1);
+    if (type === 'full') expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(signedInSession.dataSyncId, 1);
   });
 
   it('schedules transient retry on network drop (TypeError Failed to fetch)', async () => {
@@ -266,9 +269,9 @@ describe('syncRunner full sync error classification and retry handling', () => {
 
     expect(result).toEqual({ ok: false, syncType: 'full', error: 'Failed to fetch' });
     expect(storage.saveSyncMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ fullSyncFailureCount: 1 }),
+      expect.objectContaining({ fullSyncFailureCount: 1 }), signedInSession.dataSyncId,
     );
-    expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(1);
+    expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(signedInSession.dataSyncId, 1);
     expect(alarms.clearFullSyncRetryAlarm).not.toHaveBeenCalled();
   });
 
@@ -281,9 +284,9 @@ describe('syncRunner full sync error classification and retry handling', () => {
 
     expect(result.ok).toBe(false);
     expect(storage.saveSyncMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ fullSyncFailureCount: 1 }),
+      expect.objectContaining({ fullSyncFailureCount: 1 }), signedInSession.dataSyncId,
     );
-    expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(1);
+    expect(alarms.scheduleFullSyncRetry).toHaveBeenCalledWith(signedInSession.dataSyncId, 1);
   });
 
   it('aborts retry sequence and clears retry alarm on fatal error (HTTP 404)', async () => {
@@ -302,7 +305,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('status code 404') });
     // Failure count is reset to 0
     expect(storage.saveSyncMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ fullSyncFailureCount: 0 }),
+      expect.objectContaining({ fullSyncFailureCount: 0 }), signedInSession.dataSyncId,
     );
     // Pending retry alarm is cleared
     expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalled();
@@ -323,7 +326,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
     expect(result.ok).toBe(false);
     // New count would be 4 > MAX_TRANSIENT_RETRIES (3) -> resets to 0
     expect(storage.saveSyncMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ fullSyncFailureCount: 0 }),
+      expect.objectContaining({ fullSyncFailureCount: 0 }), signedInSession.dataSyncId,
     );
     expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalled();
     expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
@@ -336,7 +339,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
 
     expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
     expect(alarms.setupFullSyncAlarm).toHaveBeenCalled();
-    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith({ immediate: false });
+    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith(signedInSession.dataSyncId, settings, expect.any(Object));
   });
 
   it('keeps a committed full sync successful when alarm rescheduling fails', async () => {
@@ -352,7 +355,7 @@ describe('syncRunner full sync error classification and retry handling', () => {
     const result = await runSingleSync('full', 'manual');
 
     expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
-    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith({ immediate: false });
+    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith(signedInSession.dataSyncId, settings, expect.any(Object));
     expect(storage.saveSyncMeta).not.toHaveBeenCalled();
     expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
     expect(bgLogger.error).toHaveBeenCalledWith(
@@ -381,3 +384,58 @@ describe('syncRunner full sync error classification and retry handling', () => {
   });
 });
 
+
+describe('opportunistic Quick Sync by profile', () => {
+  const accountB = 'account-b||';
+  const now = 1_800_000_000_000;
+  const attempts = new Map<string, number>();
+  const cacheByProfile = new Map<string, number>();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    attempts.clear();
+    cacheByProfile.clear();
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue(signedInSession);
+    vi.mocked(storage.loadSettings).mockResolvedValue(settings);
+    vi.mocked(storage.loadSyncMeta).mockImplementation(async id => ({
+      cachedVideoCount: 0, syncedPlaylistId: 'WL', lastQuickSyncTime: id ? cacheByProfile.get(id) : undefined,
+    }));
+    vi.mocked(storage.loadLastOpportunisticAttemptTime).mockImplementation(async id => attempts.get(id) ?? null);
+    vi.mocked(storage.saveLastOpportunisticAttemptTime).mockImplementation(async (time, id) => { attempts.set(id, time); });
+    vi.mocked(sync.syncWatchLaterQuick).mockResolvedValue({ freshCount: 0, totalCached: 0 });
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps fresh caches usable on A → B → A without fetching or spending an attempt', async () => {
+    cacheByProfile.set('account-a||', now - 60_000);
+    cacheByProfile.set(accountB, now - 120_000);
+    await expect(runSingleSync('quick', 'tab-activation', 'account-a||')).resolves.toMatchObject({ ok: false, error: 'Sync cache is fresh' });
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: accountB });
+    await expect(runSingleSync('quick', 'tab-activation', accountB)).resolves.toMatchObject({ ok: false, error: 'Sync cache is fresh' });
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue(signedInSession);
+    await expect(runSingleSync('quick', 'tab-activation', 'account-a||')).resolves.toMatchObject({ ok: false, error: 'Sync cache is fresh' });
+    expect(sync.syncWatchLaterQuick).not.toHaveBeenCalled();
+    expect(attempts.size).toBe(0);
+  });
+
+  it('claims a stale attempt once per profile and only while that profile is active', async () => {
+    cacheByProfile.set('account-a||', now - 31 * 60_000);
+    await expect(runSingleSync('quick', 'tab-activation', 'account-a||')).resolves.toMatchObject({ ok: true });
+    await expect(runSingleSync('quick', 'tab-activation', 'account-a||')).resolves.toMatchObject({ ok: false, error: 'Sync cooldown is active' });
+    await expect(runSingleSync('quick', 'tab-activation', accountB)).resolves.toMatchObject({ ok: false });
+    expect(attempts.has(accountB)).toBe(false);
+
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: accountB });
+    await expect(runSingleSync('full', 'retry', 'account-a||')).resolves.toMatchObject({ ok: false });
+    await expect(runSingleSync('quick', 'tab-activation', accountB)).resolves.toMatchObject({ ok: true });
+
+    expect(sync.syncWatchLaterFull).not.toHaveBeenCalled();
+    expect(attempts).toEqual(new Map([['account-a||', now], [accountB, now]]));
+    expect(sync.syncWatchLaterQuick).toHaveBeenCalledTimes(2);
+    expect(sync.syncWatchLaterQuick).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({
+      session: { sessionIndex: 1, dataSyncId: accountB },
+    }));
+  });
+});

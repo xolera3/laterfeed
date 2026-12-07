@@ -1,4 +1,5 @@
 import { loadAccountSnapshot } from '../../shared/storage';
+import { profileSyncMetaKey, profileVideosKey } from '../../shared/storageSchemas/v2';
 import * as v from 'valibot';
 import { DataSyncIdSchema, DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
 import { PageSessionInfoSchema, type PageSessionInfo } from '../../shared/pageSession';
@@ -85,21 +86,24 @@ document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
 async function dispatchBridgeData(): Promise<void> {
   const dispatchId = ++currentDispatchId;
   try {
-    const { videos, settings, sessionInfo, syncMeta } = await loadAccountSnapshot(pageSession?.dataSyncId ?? null);
+    const { videos, settings, syncMeta, sessionInfo } = await loadAccountSnapshot(pageSession?.dataSyncId ?? null);
 
     if (dispatchId !== currentDispatchId) {
       log.event('bridge-superseded', { dispatch: dispatchId });
       return;
     }
 
-    const matchesOwner = !!pageSession?.dataSyncId && pageSession.dataSyncId === sessionInfo.dataSyncId;
+    const matchingStoredRoute = pageSession?.dataSyncId && pageSession.dataSyncId === sessionInfo.dataSyncId
+      && pageSession.sessionIndex === sessionInfo.sessionIndex;
+    const session = getRoutedPageSession() ?? (matchingStoredRoute ? sessionInfo : null);
+    const matchesOwner = !!session?.dataSyncId && session.sessionIndex != null;
     const matchesSource = matchesOwner && settings.playlistId === syncMeta.syncedPlaylistId;
     // Returning to Watch Later can keep showing this profile's previous playlist until Full Sync.
     const canOfferCache = matchesSource
       || (matchesOwner && settings.playlistId === DEFAULT_PLAYLIST_ID && videos.length > 0);
     const ownVideos = canOfferCache ? videos : [];
     const cacheStatus = !pageSession?.dataSyncId ? 'awaiting-session'
-      : matchesSource ? deriveCacheStatus(pageSession.sessionIndex, syncMeta, ownVideos.length) : 'pending-sync';
+      : matchesSource ? deriveCacheStatus(session?.sessionIndex, syncMeta, ownVideos.length) : 'pending-sync';
     pageSettingsEnabled = !!pageSession?.dataSyncId && settings.enabled;
     notificationsEnabled = pageSettingsEnabled && settings.showNotifications;
     const payload: BridgePayload = {
@@ -108,9 +112,9 @@ async function dispatchBridgeData(): Promise<void> {
       cachePlaylistId: canOfferCache ? syncMeta.syncedPlaylistId : null,
       cacheStatus,
       settingsAccountId: pageSession?.dataSyncId,
-      cacheOwnerDataSyncId: sessionInfo.dataSyncId,
-      cacheOwnerSessionIndex: sessionInfo.sessionIndex,
-      cacheOwnerDelegatedSessionId: sessionInfo.delegatedSessionId,
+      cacheOwnerDataSyncId: session?.dataSyncId,
+      cacheOwnerSessionIndex: session?.sessionIndex,
+      cacheOwnerDelegatedSessionId: session?.delegatedSessionId,
       diagnosticDispatch: dispatchId,
     };
 
@@ -171,8 +175,9 @@ async function reportPageSession(): Promise<void> {
   })) as SessionReportResult | null;
   if (pageSession !== observed) return;
   await dispatchBridgeData();
-  checkOpportunisticSync();
-  if (pageSession === observed && response?.status === 'transitioned' && lastKnownCacheStatus === 'pending-sync') {
+  if (pageSession !== observed) return;
+  const started = await requestOpportunisticSync();
+  if (started && pageSession === observed && response?.status === 'transitioned' && lastKnownCacheStatus === 'pending-sync') {
     showNotification('Syncing Watch Later…', { duration: 15000, id: SYNC_TOAST_ID });
   }
 }
@@ -228,7 +233,7 @@ const CachedRemovalSchema = v.object({
 function listenForVideoRemovals(): void {
   on(REMOVE_CACHED_VIDEO_EVENT, async (rawData) => {
     const result = v.safeParse(CachedRemovalSchema, rawData);
-    if (!result.success || result.output.dataSyncId !== pageSession?.dataSyncId) return;
+    if (!result.success || result.output.dataSyncId !== getRoutedPageSession()?.dataSyncId) return;
     try {
       await chrome.runtime.sendMessage(withStorageVersion({ type: 'REMOVE_CACHED_VIDEO', ...result.output }));
     } catch (err) {
@@ -239,11 +244,16 @@ function listenForVideoRemovals(): void {
 
 // Opportunistic Sync: Signals the background script when the user actually looks at the tab.
 // This compensates for missed background periodic syncs (e.g. if the tab was suspended).
-function checkOpportunisticSync(): void {
-  if (document.visibilityState === 'visible' && pageSettingsEnabled && pageSession?.routingReady && pageSession.dataSyncId) {
-    chrome.runtime.sendMessage(withStorageVersion({ type: 'OPPORTUNISTIC_SYNC', dataSyncId: pageSession.dataSyncId })).catch((err) => {
-      logger.debug('Opportunistic sync message failed (likely background suspended or disconnected)', err);
-    });
+async function requestOpportunisticSync(): Promise<boolean> {
+  if (document.visibilityState !== 'visible' || !pageSettingsEnabled || !pageSession?.routingReady || !pageSession.dataSyncId) return false;
+  try {
+    const response: unknown = await chrome.runtime.sendMessage(withStorageVersion({
+      type: 'OPPORTUNISTIC_SYNC', dataSyncId: pageSession.dataSyncId,
+    }));
+    return !!response && typeof response === 'object' && 'started' in response && response.started === true;
+  } catch (error) {
+    logger.debug('Opportunistic sync message failed (likely background suspended or disconnected)', error);
+    return false;
   }
 }
 
@@ -251,7 +261,9 @@ function initStorageBridgeSync(): void {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
 
-    if (changes.storageSchemaVersion || changes.storageMigration || changes.settings || changes.accountSettings || changes.sessionInfo || changes.cachedVideos || changes.syncMeta) {
+    const dataSyncId = pageSession?.dataSyncId;
+    const cacheChanged = dataSyncId && (changes[profileVideosKey(dataSyncId)] || changes[profileSyncMetaKey(dataSyncId)]);
+    if (changes.storageSchemaVersion || changes.storageMigration || changes.accountSettings || cacheChanged) {
       void dispatchBridgeData();
     }
   });

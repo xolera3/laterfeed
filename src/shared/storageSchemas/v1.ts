@@ -79,3 +79,30 @@ export const SessionInfoSchema = v.object({
 
 export type SessionInfo = v.InferOutput<typeof SessionInfoSchema>;
 
+/** Global video snapshot written by the released version-1 storage contract. */
+export const CachedVideoSchema = v.looseObject({
+  id: v.string(),
+  title: v.string(),
+  thumbnailUrl: v.string(),
+  thumbnailWidth: v.optional(v.number()),
+  thumbnailHeight: v.optional(v.number()),
+  durationText: v.optional(v.string()),
+  authorName: v.optional(v.string()),
+  authorUrl: v.optional(v.string()),
+  authorId: v.optional(v.string()),
+  viewCountText: v.optional(v.string()),
+  publishedTimeText: v.optional(v.string()),
+  percentDurationWatched: v.optional(v.number()),
+  setVideoId: v.optional(v.string()),
+  badgeStyle: v.optional(v.string()),
+});
+
+export const SyncMetaSchema = v.looseObject({
+  lastQuickSyncTime: v.optional(v.number()),
+  lastFullSyncTime: v.optional(v.number()),
+  cachedVideoCount: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  fullSyncFailureCount: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
+  syncedPlaylistId: v.pipe(v.string(), v.minLength(1)),
+  syncedPlaylistTitle: v.optional(v.string()),
+});
+

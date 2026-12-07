@@ -17,6 +17,7 @@ import { AccountSettingsSchema, AppSettingsSchema, DataSyncIdSchema, LogEntrySch
 import { logger } from './logger';
 import { AnnouncementIdSchema } from './announcement';
 import { StorageAccessError, ensureStorageAccess, readLocalStorage, writeLocalStorage, removeLocalStorage, requireBackgroundStorageAccess, runStorageIO } from './storageAccess';
+import { profileSyncMetaKey, profileVideosKey } from './storageSchemas/v2';
 
 type StorageResult = Partial<StorageSchema>;
 
@@ -99,23 +100,10 @@ export async function saveSettings(settings: AppSettings, dataSyncId?: string): 
 // Cached Videos
 // ---------------------------------------------------------------------------
 
-export async function loadCachedVideos(): Promise<CachedVideo[]> {
-  const result = await get(['cachedVideos']);
-  return result.cachedVideos ?? [];
-}
-
-export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
-  try {
-    await set({ cachedVideos: videos });
-  } catch (err) {
-    // unlimitedStorage removes the normal local quota, but disk/browser writes can still fail.
-    const cause = err instanceof StorageAccessError && err.code === 'storage-io-failed' ? err.cause : err;
-    const message = cause instanceof Error ? cause.message : String(cause);
-    if (message.includes('QUOTA_BYTES') || message.includes('quota')) {
-      logger.error(`Storage quota exceeded while saving ${videos.length} videos. Consider reducing "Videos to cache" in settings.`);
-    }
-    throw err;
-  }
+export async function loadCachedVideos(dataSyncId: string | undefined): Promise<CachedVideo[]> {
+  if (!dataSyncId) return [];
+  const key = profileVideosKey(dataSyncId);
+  return (await get([key]))[key] ?? [];
 }
 
 /**
@@ -126,9 +114,9 @@ export async function saveCachedVideos(videos: CachedVideo[]): Promise<void> {
  * (videos present but syncMeta still stale, or vice versa). A single set() guarantees that
  * observers always see a consistent snapshot of both fields simultaneously.
  */
-export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Promise<void> {
+export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta, dataSyncId: string): Promise<void> {
   try {
-    await set({ cachedVideos: videos, syncMeta: meta });
+    await writeLocalStorage({ [profileVideosKey(dataSyncId)]: videos, [profileSyncMetaKey(dataSyncId)]: meta });
     logger.withContext('Cache').event('cache-committed', { count: videos.length });
   } catch (err) {
     const cause = err instanceof StorageAccessError && err.code === 'storage-io-failed' ? err.cause : err;
@@ -143,79 +131,50 @@ export async function saveSyncResult(videos: CachedVideo[], meta: SyncMeta): Pro
 /**
  * Removes a video from the cache by its ID and updates sync metadata.
  */
-export async function removeCachedVideo(videoId: string): Promise<boolean> {
-  const [videos, meta] = await Promise.all([loadCachedVideos(), loadSyncMeta()]);
+export async function removeCachedVideo(videoId: string, dataSyncId: string): Promise<boolean> {
+  const { videos, syncMeta } = await loadAccountSnapshot(dataSyncId);
   const filtered = videos.filter((v) => v.id !== videoId);
   if (filtered.length === videos.length) {
     return false;
   }
   const updatedMeta: SyncMeta = {
-    ...meta,
+    ...syncMeta,
     cachedVideoCount: filtered.length,
   };
-  await saveSyncResult(filtered, updatedMeta);
+  await saveSyncResult(filtered, updatedMeta, dataSyncId);
   logger.withContext('Cache').event('video-removal-committed', { count: filtered.length });
   return true;
 }
 
-/**
- * Atomically clears the video cache and resets sync metadata.
- *
- * WHY single set(): two separate set() calls could leave storage in an
- * inconsistent state if the service worker is killed between them
- * (e.g. syncMeta reset but cachedVideos still holding stale data).
- * Used on account switch to prevent cross-account cache contamination.
- */
-export async function clearAccountData(): Promise<void> {
-  await set({ cachedVideos: [], syncMeta: DEFAULT_SYNC_META });
-  logger.withContext('Cache').event('cache-cleared');
-}
-
-/**
- * Atomically clears video cache, resets sync metadata, and updates session identifiers.
- * Guarantees a consistent atomic state transition on account switch or logout.
- */
-export async function resetAccountSession(
-  session: SessionInfo,
-  options: { preserveCache?: boolean } = {},
-): Promise<void> {
-  const parsed = v.parse(SessionInfoSchema, session);
-  let state = await loadAccountSettings();
-  const current = options.preserveCache ? await loadSessionInfo() : undefined;
-  const preserveCache = options.preserveCache
-    && typeof parsed.sessionIndex === 'number'
-    && typeof current?.sessionIndex === 'number'
-    && parsed.dataSyncId !== undefined
-    && parsed.dataSyncId === current.dataSyncId;
+/** Atomically commits the active routing and settings projection. */
+export async function resetAccountSession(session: SessionInfo): Promise<void> {
+  const parsed = v.parse(SessionInfoSchema, session.sessionIndex === null ? { sessionIndex: null } : session);
+  const state = await loadAccountSettings();
+  let accountSettings: AccountSettings | undefined;
   let settings = { ...DEFAULT_SETTINGS, enabled: false };
   if (typeof parsed.sessionIndex === 'number' && parsed.dataSyncId !== undefined) {
     const key = accountSettingsKey(parsed.dataSyncId);
     const profile = state.profiles[key];
     settings = profile?.settings ?? { ...DEFAULT_SETTINGS };
-    state = {
-      version: 1,
-      profiles: {
-        ...state.profiles,
-        [key]: {
-          settings,
-          ...(profile?.name !== undefined ? { name: profile.name } : {}),
-          ...(parsed.accountName !== undefined ? { name: parsed.accountName } : {}),
+    const name = parsed.accountName ?? profile?.name;
+    if (!profile || name !== profile.name) {
+      accountSettings = {
+        version: 1,
+        profiles: {
+          ...state.profiles,
+          [key]: { settings, ...(name === undefined ? {} : { name }) },
         },
-      },
-    };
+      };
+    }
   }
 
   await set({
     sessionInfo: parsed,
-    accountSettings: state,
+    ...(accountSettings ? { accountSettings } : {}),
     settings,
-    ...(!preserveCache ? {
-      cachedVideos: [],
-      syncMeta: { ...DEFAULT_SYNC_META, syncedPlaylistId: settings.playlistId },
-    } : {}),
   });
   logger.withContext('Session').event('session-committed', {
-    cachePreserved: !!preserveCache, identified: parsed.dataSyncId !== undefined,
+    identified: parsed.dataSyncId !== undefined,
     state: parsed.sessionIndex === undefined ? 'uninitialized' : parsed.sessionIndex === null ? 'anonymous' : 'authenticated',
   });
 }
@@ -314,44 +273,45 @@ function readSessionInfo(result: StorageResult): SessionInfo {
 
 export const DEFAULT_SYNC_META: SyncMeta = { cachedVideoCount: 0, syncedPlaylistId: DEFAULT_PLAYLIST_ID };
 
-/** Read cache, its owner and profile preferences without a torn account transition. */
-export async function loadAccountSnapshot(
-  dataSyncId?: string | null,
-  options: { includeVideos?: boolean } = {},
-): Promise<{
+/** Read the requested profile's preferences and cache in one storage snapshot. */
+export async function loadAccountSnapshot(dataSyncId: string | null): Promise<{
   settings: AppSettings;
   sessionInfo: SessionInfo;
   syncMeta: SyncMeta;
   videos: CachedVideo[];
 }> {
-  const keys: (keyof StorageSchema)[] = ['sessionInfo', 'syncMeta'];
-  if (dataSyncId === undefined) keys.push('settings');
-  else if (dataSyncId !== null) keys.push('accountSettings', 'settings');
-  // The options UI refreshes progress frequently and only needs ownership/metadata.
-  if (options.includeVideos !== false) keys.push('cachedVideos');
-  const result = await get(keys);
+  if (dataSyncId === null) {
+    // Keep readiness gating for clients awaiting a document identity.
+    await ensureStorageAccess();
+    return { settings: readSettings({}, null), sessionInfo: {}, syncMeta: { ...DEFAULT_SYNC_META }, videos: [] };
+  }
+  const videosKey = profileVideosKey(dataSyncId);
+  const metaKey = profileSyncMetaKey(dataSyncId);
+  const result = await get(['accountSettings', 'sessionInfo', videosKey, metaKey]);
+  const settings = readSettings(result, dataSyncId);
   return {
-    settings: readSettings(result, dataSyncId),
+    settings,
     sessionInfo: readSessionInfo(result),
-    syncMeta: { ...DEFAULT_SYNC_META, ...(result.syncMeta ?? {}) },
-    videos: result.cachedVideos ?? [],
+    syncMeta: result[metaKey] ?? { ...DEFAULT_SYNC_META, syncedPlaylistId: settings.playlistId },
+    videos: result[videosKey] ?? [],
   };
 }
 
-export async function loadSyncMeta(): Promise<SyncMeta> {
-  const result = await get(['syncMeta']);
-  return { ...DEFAULT_SYNC_META, ...(result.syncMeta || {}) };
+export async function loadSyncMeta(dataSyncId: string | undefined, playlistId = DEFAULT_PLAYLIST_ID): Promise<SyncMeta> {
+  const key = dataSyncId ? profileSyncMetaKey(dataSyncId) : undefined;
+  return (key ? (await get([key]))[key] : undefined) ?? { ...DEFAULT_SYNC_META, syncedPlaylistId: playlistId };
 }
 
-export async function saveSyncMeta(meta: SyncMeta): Promise<void> {
-  await set({ syncMeta: meta });
+export async function saveSyncMeta(meta: SyncMeta, dataSyncId: string): Promise<void> {
+  await writeLocalStorage({ [profileSyncMetaKey(dataSyncId)]: meta });
 }
 
 /** Resets fullSyncFailureCount to 0 if greater than 0, leaving other fields intact. */
-export async function resetFullSyncFailureCount(): Promise<void> {
-  const meta = await loadSyncMeta();
+export async function resetFullSyncFailureCount(dataSyncId: string | undefined): Promise<void> {
+  if (!dataSyncId) return;
+  const meta = await loadSyncMeta(dataSyncId);
   if ((meta.fullSyncFailureCount ?? 0) > 0) {
-    await saveSyncMeta({ ...meta, fullSyncFailureCount: 0 });
+    await saveSyncMeta({ ...meta, fullSyncFailureCount: 0 }, dataSyncId);
   }
 }
 
@@ -379,13 +339,13 @@ export async function loadSyncProgress(): Promise<SyncProgress | null> {
 // Opportunistic Attempt Timestamp (volatile — chrome.storage.session, cooldown guard)
 // ---------------------------------------------------------------------------
 
-export async function loadLastOpportunisticAttemptTime(): Promise<number | null> {
-  const result = await getSession(['lastOpportunisticAttemptTime']);
-  return typeof result.lastOpportunisticAttemptTime === 'number' ? result.lastOpportunisticAttemptTime : null;
+export async function loadLastOpportunisticAttemptTime(dataSyncId: string): Promise<number | null> {
+  const key = `lastOpportunisticAttemptTime:yt:${dataSyncId}` as const;
+  return (await getSession([key]))[key] ?? null;
 }
 
-export async function saveLastOpportunisticAttemptTime(timestamp: number): Promise<void> {
-  await setSession({ lastOpportunisticAttemptTime: timestamp });
+export async function saveLastOpportunisticAttemptTime(timestamp: number, dataSyncId: string): Promise<void> {
+  await setSession({ [`lastOpportunisticAttemptTime:yt:${dataSyncId}`]: timestamp });
 }
 
 // ---------------------------------------------------------------------------

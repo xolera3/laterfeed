@@ -6,10 +6,8 @@ import {
   accountSettingsKey,
   saveSettings,
   loadCachedVideos,
-  saveCachedVideos,
   saveSyncResult,
   removeCachedVideo,
-  clearAccountData,
   loadSyncLogs,
   appendSyncLog,
   clearSyncLogs,
@@ -151,6 +149,8 @@ describe('loadSettings / saveSettings', () => {
   });
 });
 
+const cacheProfile = 'account-a||';
+
 describe('per-account settings', () => {
   const accountA = { sessionIndex: 0, dataSyncId: 'account-a||', accountName: 'Personal' };
   const accountB = { sessionIndex: 1, dataSyncId: 'account-b||', accountName: 'Work' };
@@ -201,13 +201,13 @@ describe('per-account settings', () => {
   it('rebinds the same profile to a new selector in one write without clearing its cache', async () => {
     await resetAccountSession(accountA);
     const videos = [{ id: 'v1', title: 'Video', thumbnailUrl: 'https://img/1' }];
-    await saveSyncResult(videos, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 });
+    await saveSyncResult(videos, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 }, cacheProfile);
     vi.mocked(chrome.storage.local.set).mockClear();
     vi.mocked(chrome.storage.local.remove).mockClear();
-    await resetAccountSession({ ...accountA, sessionIndex: 3 }, { preserveCache: true });
+    await resetAccountSession({ ...accountA, sessionIndex: 3 });
     expect((await loadSessionInfo()).sessionIndex).toBe(3);
-    expect(await loadCachedVideos()).toEqual(videos);
-    expect((await loadSyncMeta()).lastQuickSyncTime).toBe(10);
+    expect(await loadCachedVideos(cacheProfile)).toEqual(videos);
+    expect((await loadSyncMeta(cacheProfile)).lastQuickSyncTime).toBe(10);
     expect(chrome.storage.local.set).toHaveBeenCalledTimes(1);
     expect(chrome.storage.local.remove).not.toHaveBeenCalled();
   });
@@ -223,18 +223,20 @@ describe('per-account settings', () => {
     expect((await loadSessionInfo()).delegatedSessionId).toBeUndefined();
   });
 
-  it.each([
-    { sessionIndex: null, dataSyncId: accountA.dataSyncId },
-    { sessionIndex: 0 },
-    accountB,
-  ])('does not preserve a cache across logout, missing identity or another profile: %o', async (session) => {
+  it('retains a profile cache across switch and logout without offering it to guests', async () => {
+    const videos = [{ id: 'v1', title: 'Video', thumbnailUrl: 'https://img/1' }];
+    const meta = { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 };
     await resetAccountSession(accountA);
-    await saveSyncResult([{ id: 'v1', title: 'Video', thumbnailUrl: 'https://img/1' }], {
-      cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10,
-    });
-    await resetAccountSession(session, { preserveCache: true });
-    expect(await loadCachedVideos()).toEqual([]);
-    expect((await loadSyncMeta()).lastQuickSyncTime).toBeUndefined();
+    await saveSyncResult(videos, meta, cacheProfile);
+    await resetAccountSession(accountB);
+    expect(await loadCachedVideos(accountB.dataSyncId)).toEqual([]);
+    await resetAccountSession({ sessionIndex: null, dataSyncId: cacheProfile });
+
+    expect(await loadSessionInfo()).toEqual({ sessionIndex: null });
+    expect((await loadAccountSnapshot(null)).videos).toEqual([]);
+    await resetAccountSession(accountA);
+    expect(await loadCachedVideos(cacheProfile)).toEqual(videos);
+    expect(await loadSyncMeta(cacheProfile)).toEqual(meta);
   });
 
   it('rejects unsupported storage versions and invalid persisted account settings', async () => {
@@ -259,27 +261,18 @@ describe('per-account settings', () => {
     expect((await loadSessionInfo()).dataSyncId).toBe(accountA.dataSyncId);
   });
 
-  it('does not fetch profile settings for the options projection', async () => {
-    store.accountSettings = { version: 1, profiles: {} };
-
-    const snapshot = await loadAccountSnapshot(undefined, { includeVideos: false });
-
-    expect(chrome.storage.local.get).toHaveBeenCalledWith(['sessionInfo', 'syncMeta', 'settings']);
-    expect(snapshot.videos).toEqual([]);
-  });
-
   it('fetches profile settings together with an explicit account snapshot', async () => {
     await loadAccountSnapshot('account-a||');
 
     expect(chrome.storage.local.get).toHaveBeenCalledWith([
-      'sessionInfo', 'syncMeta', 'accountSettings', 'settings', 'cachedVideos',
+      'accountSettings', 'sessionInfo', 'cachedVideos:yt:account-a||', 'syncMeta:yt:account-a||',
     ]);
   });
 
   it('uses disabled native defaults for an unresolved profile without reading settings', async () => {
-    const snapshot = await loadAccountSnapshot(null, { includeVideos: false });
+    const snapshot = await loadAccountSnapshot(null);
 
-    expect(chrome.storage.local.get).toHaveBeenCalledWith(['sessionInfo', 'syncMeta']);
+    expect(chrome.storage.local.get).not.toHaveBeenCalled();
     expect(snapshot.settings).toEqual({ ...DEFAULT_SETTINGS, enabled: false });
     expect(snapshot.videos).toEqual([]);
   });
@@ -288,14 +281,14 @@ describe('per-account settings', () => {
     await resetAccountSession(accountA);
     await saveSettings({ ...DEFAULT_SETTINGS, videoOrder: 'shuffle' }, accountA.dataSyncId);
     const videosA = [{ id: 'a', title: 'Video A', thumbnailUrl: 'https://img/a' }];
-    await saveSyncResult(videosA, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 });
+    await saveSyncResult(videosA, { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 10 }, cacheProfile);
     const captured = await chrome.storage.local.get([
-      'settings', 'accountSettings', 'sessionInfo', 'syncMeta', 'cachedVideos',
+      'accountSettings', 'sessionInfo', 'cachedVideos:yt:account-a||', 'syncMeta:yt:account-a||',
     ]);
     await resetAccountSession(accountB);
     await saveSyncResult([{ id: 'b', title: 'Video B', thumbnailUrl: 'https://img/b' }], {
       cachedVideoCount: 1, syncedPlaylistId: 'WL', lastQuickSyncTime: 20,
-    });
+    }, accountB.dataSyncId);
     vi.mocked(chrome.storage.local.get).mockImplementationOnce(async () => captured);
     const snapshot = await loadAccountSnapshot(accountA.dataSyncId);
     expect(snapshot.sessionInfo.dataSyncId).toBe(accountA.dataSyncId);
@@ -305,44 +298,24 @@ describe('per-account settings', () => {
     const current = await loadAccountSnapshot(accountA.dataSyncId);
     expect(current.sessionInfo.dataSyncId).toBe(accountB.dataSyncId);
     expect(current.settings.videoOrder).toBe('shuffle');
-    expect(current.videos[0].id).toBe('b');
+    expect(current.videos).toEqual(videosA);
+    expect((await loadAccountSnapshot(accountB.dataSyncId)).syncMeta.lastQuickSyncTime).toBe(20);
   });
 });
 
-describe('loadCachedVideos / saveCachedVideos', () => {
+describe('loadCachedVideos', () => {
   it('returns empty array when storage is empty', async () => {
-    expect(await loadCachedVideos()).toEqual([]);
-  });
-
-  it('persists videos', async () => {
-    const videos: CachedVideo[] = [
-      {
-        id: 'abc123',
-        title: 'Test Video',
-        thumbnailUrl: 'https://i.ytimg.com/vi/abc123/hqdefault.jpg',
-        thumbnailWidth: 360,
-        thumbnailHeight: 202,
-        durationText: '12:34',
-        authorName: 'Test Channel',
-        authorUrl: '/channel/UC123',
-        viewCountText: '1.2M views',
-        publishedTimeText: '2 days ago',
-      },
-    ];
-
-    await saveCachedVideos(videos);
-    expect(await loadCachedVideos()).toEqual(videos);
+    expect(await loadCachedVideos(cacheProfile)).toEqual([]);
   });
 });
 
 describe('saveSyncResult', () => {
-  it.each(['videos', 'sync-result'])('preserves quota diagnostics through the I/O error wrapper: %s', async target => {
+  it('preserves quota diagnostics through the I/O error wrapper', async () => {
     const failure = new Error('QUOTA_BYTES quota exceeded');
     vi.mocked(chrome.storage.local.set).mockRejectedValueOnce(failure);
     const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
     try {
-      const pending = target === 'videos' ? saveCachedVideos([])
-        : saveSyncResult([], { cachedVideoCount: 0, syncedPlaylistId: 'WL' });
+      const pending = saveSyncResult([], { cachedVideoCount: 0, syncedPlaylistId: 'WL' }, cacheProfile);
       await expect(pending).rejects.toMatchObject({ code: 'storage-io-failed', cause: failure });
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Storage quota exceeded'));
     } finally { log.mockRestore(); }
@@ -369,10 +342,13 @@ describe('saveSyncResult', () => {
       syncedPlaylistId: 'WL',
     };
 
-    await saveSyncResult(videos, meta);
+    await saveSyncResult(videos, meta, cacheProfile);
+    expect(chrome.storage.local.set).toHaveBeenCalledExactlyOnceWith({
+      [`cachedVideos:yt:${cacheProfile}`]: videos, [`syncMeta:yt:${cacheProfile}`]: meta,
+    });
 
-    expect(await loadCachedVideos()).toEqual(videos);
-    expect(await loadSyncMeta()).toEqual(meta);
+    expect(await loadCachedVideos(cacheProfile)).toEqual(videos);
+    expect(await loadSyncMeta(cacheProfile)).toEqual(meta);
   });
 });
 
@@ -380,27 +356,27 @@ describe('removeCachedVideo', () => {
   it('removes a video and updates syncMeta cachedVideoCount', async () => {
     const v1: CachedVideo = { id: 'v1', title: 'Video 1', thumbnailUrl: 'https://img/1' };
     const v2: CachedVideo = { id: 'v2', title: 'Video 2', thumbnailUrl: 'https://img/2' };
-    await saveSyncResult([v1, v2], { cachedVideoCount: 2, lastQuickSyncTime: 5000, syncedPlaylistId: 'WL' });
+    await saveSyncResult([v1, v2], { cachedVideoCount: 2, lastQuickSyncTime: 5000, syncedPlaylistId: 'WL' }, cacheProfile);
 
-    const result = await removeCachedVideo('v1');
+    const result = await removeCachedVideo('v1', cacheProfile);
     expect(result).toBe(true);
 
-    const remaining = await loadCachedVideos();
+    const remaining = await loadCachedVideos(cacheProfile);
     expect(remaining).toEqual([v2]);
-    const meta = await loadSyncMeta();
+    const meta = await loadSyncMeta(cacheProfile);
     expect(meta.cachedVideoCount).toBe(1);
     expect(meta.lastQuickSyncTime).toBe(5000);
   });
 
   it('returns false and does not mutate storage if video is not found', async () => {
     const v1: CachedVideo = { id: 'v1', title: 'Video 1', thumbnailUrl: 'https://img/1' };
-    await saveSyncResult([v1], { cachedVideoCount: 1, syncedPlaylistId: 'WL' });
+    await saveSyncResult([v1], { cachedVideoCount: 1, syncedPlaylistId: 'WL' }, cacheProfile);
 
-    const result = await removeCachedVideo('non-existent');
+    const result = await removeCachedVideo('non-existent', cacheProfile);
     expect(result).toBe(false);
 
-    expect(await loadCachedVideos()).toEqual([v1]);
-    expect((await loadSyncMeta()).cachedVideoCount).toBe(1);
+    expect(await loadCachedVideos(cacheProfile)).toEqual([v1]);
+    expect((await loadSyncMeta(cacheProfile)).cachedVideoCount).toBe(1);
   });
 });
 
@@ -558,7 +534,7 @@ describe('loadSessionInfo / saveSessionInfo', () => {
 
 describe('loadSyncMeta / saveSyncMeta', () => {
   it('returns default meta when storage is empty', async () => {
-    const meta = await loadSyncMeta();
+    const meta = await loadSyncMeta(cacheProfile);
     expect(meta).toEqual({ cachedVideoCount: 0, syncedPlaylistId: 'WL' });
   });
 
@@ -569,8 +545,8 @@ describe('loadSyncMeta / saveSyncMeta', () => {
       cachedVideoCount: 200,
       syncedPlaylistId: 'WL',
     };
-    await saveSyncMeta(meta);
-    expect(await loadSyncMeta()).toEqual(meta);
+    await saveSyncMeta(meta, cacheProfile);
+    expect(await loadSyncMeta(cacheProfile)).toEqual(meta);
   });
 });
 
@@ -601,110 +577,42 @@ describe('sync progress (session storage)', () => {
 
 describe('opportunistic sync attempt timestamp (session storage)', () => {
   it('returns null when no attempt timestamp recorded', async () => {
-    expect(await loadLastOpportunisticAttemptTime()).toBeNull();
+    expect(await loadLastOpportunisticAttemptTime(cacheProfile)).toBeNull();
   });
 
   it('saves and loads opportunistic attempt timestamp', async () => {
     const now = 1_700_000_123_456;
-    await saveLastOpportunisticAttemptTime(now);
-    expect(await loadLastOpportunisticAttemptTime()).toBe(now);
+    await saveLastOpportunisticAttemptTime(now, cacheProfile);
+    expect(await loadLastOpportunisticAttemptTime(cacheProfile)).toBe(now);
+    expect(await loadLastOpportunisticAttemptTime('other||')).toBeNull();
   });
 });
 
 describe('resetFullSyncFailureCount', () => {
   it('resets failure count to 0 when greater than 0', async () => {
-    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL', fullSyncFailureCount: 3 });
-    await resetFullSyncFailureCount();
-    const meta = await loadSyncMeta();
+    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL', fullSyncFailureCount: 3 }, cacheProfile);
+    await resetFullSyncFailureCount(cacheProfile);
+    const meta = await loadSyncMeta(cacheProfile);
     expect(meta.fullSyncFailureCount).toBe(0);
     expect(meta.cachedVideoCount).toBe(5);
   });
 
   it('leaves storage untouched when failure count is already 0 or undefined', async () => {
     // When fullSyncFailureCount is undefined
-    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL' });
+    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL' }, cacheProfile);
     vi.mocked(chrome.storage.local.set).mockClear();
-    await resetFullSyncFailureCount();
+    await resetFullSyncFailureCount(cacheProfile);
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
 
     // When fullSyncFailureCount is 0
-    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL', fullSyncFailureCount: 0 });
+    await saveSyncMeta({ cachedVideoCount: 5, syncedPlaylistId: 'WL', fullSyncFailureCount: 0 }, cacheProfile);
     vi.mocked(chrome.storage.local.set).mockClear();
-    await resetFullSyncFailureCount();
+    await resetFullSyncFailureCount(cacheProfile);
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
   });
 });
 
-describe('clearAccountData', () => {
-  it('clears cachedVideos and resets syncMeta in a single operation', async () => {
-    const video: CachedVideo = {
-      id: 'v1',
-      title: 'Test',
-      thumbnailUrl: 'https://img.jpg',
-      thumbnailWidth: 360,
-      thumbnailHeight: 202,
-      durationText: '5:00',
-      authorName: 'Chan',
-      authorUrl: '/c/chan',
-      viewCountText: '1K',
-      publishedTimeText: '1h ago',
-    };
-    const meta: SyncMeta = {
-      cachedVideoCount: 1,
-      lastQuickSyncTime: Date.now(),
-      lastFullSyncTime: Date.now(),
-      syncedPlaylistId: 'WL',
-    };
-
-    await saveCachedVideos([video]);
-    await saveSyncMeta(meta);
-
-    await clearAccountData();
-
-    expect(await loadCachedVideos()).toEqual([]);
-
-    const clearedMeta = await loadSyncMeta();
-    expect(clearedMeta.cachedVideoCount).toBe(0);
-    expect(clearedMeta.lastQuickSyncTime).toBeUndefined();
-    expect(clearedMeta.lastFullSyncTime).toBeUndefined();
-  });
-
-  it('resetAccountSession clears cache and updates session atomically', async () => {
-    const video: CachedVideo = {
-      id: 'v1',
-      title: 'Test',
-      thumbnailUrl: 'https://img.jpg',
-      thumbnailWidth: 360,
-      thumbnailHeight: 202,
-      durationText: '5:00',
-      authorName: 'Chan',
-      authorUrl: '/c/chan',
-      viewCountText: '1K',
-      publishedTimeText: '1h ago',
-    };
-    await saveCachedVideos([video]);
-    await saveSessionInfo(0, 'brand1');
-
-    await resetAccountSession({ sessionIndex: 1, delegatedSessionId: 'brand2' });
-
-    expect(await loadCachedVideos()).toEqual([]);
-    const session = await loadSessionInfo();
-    expect(session.sessionIndex).toBe(1);
-    expect(session.delegatedSessionId).toBe('brand2');
-
-    // Test logout reset with null
-    await resetAccountSession({ sessionIndex: null });
-    const loggedOutSession = await loadSessionInfo();
-    expect(loggedOutSession.sessionIndex).toBeNull();
-    expect(loggedOutSession.delegatedSessionId).toBeUndefined();
-
-    // Test uninitialized reset
-    await resetAccountSession({ sessionIndex: undefined });
-    const uninitializedSession = await loadSessionInfo();
-    expect(uninitializedSession.sessionIndex).toBeUndefined();
-    expect(uninitializedSession.delegatedSessionId).toBeUndefined();
-  });
-
+describe('remote config storage', () => {
   it('loadRemoteConfigState returns null when empty', async () => {
     expect(await loadRemoteConfigState()).toBeNull();
   });

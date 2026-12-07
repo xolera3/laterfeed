@@ -4,7 +4,7 @@ import { on, SESSION_INFO_EVENT } from '../../shared/bridge';
 import { PageSessionInfoSchema } from '../../shared/pageSession';
 import { configureStorageAccess } from '../../shared/storageAccess';
 import { loadCachedVideos, loadSessionInfo, loadSyncMeta, saveSettings, saveSyncResult } from '../../shared/storage';
-import { DEFAULT_SETTINGS, type SessionInfo, type YtWindow } from '../../shared/types';
+import { DEFAULT_SETTINGS, type YtWindow } from '../../shared/types';
 import { extractSessionInfoFromInitialData } from './dispatchSessionInfo';
 import { handleSessionReport } from '../background/sessionCoordinator';
 import { runSingleSync } from '../background/syncRunner';
@@ -24,21 +24,25 @@ vi.mock('../background/alarms', () => ({
   clearAllAlarms: vi.fn(async () => {}),
   setupAlarms: vi.fn(async () => {}),
   syncAlarmsOnSettingsChange: vi.fn(),
-  SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'session-full-sync',
+  setupQuickSyncAlarm: vi.fn(),
 }));
 vi.mock('../background/innertubeCache', () => ({ clearInnertubeContextCache: vi.fn(async () => {}) }));
 
-const account: SessionInfo = { sessionIndex: 1, dataSyncId: 'account-a||' };
+const account = { sessionIndex: 1, dataSyncId: 'account-a||' };
 const videos = Array.from({ length: 500 }, (_, index) => ({
   id: `saved-${index}`, title: `Saved ${index}`, thumbnailUrl: 'https://example.com/thumb.jpg',
 }));
 const syncMeta = { lastQuickSyncTime: 1000, lastFullSyncTime: 900, cachedVideoCount: 500, syncedPlaylistId: 'WL' };
 let store: Record<string, unknown>;
+let sessionStore: Record<string, unknown>;
+const now = 1_800_000_000_000;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  sessionStore = {};
   configureStorageAccess(async () => {});
-  store = { sessionInfo: account, cachedVideos: videos, syncMeta, settings: DEFAULT_SETTINGS,
+  store = { sessionInfo: account, 'cachedVideos:yt:account-a||': videos, 'syncMeta:yt:account-a||': syncMeta, settings: DEFAULT_SETTINGS,
     accountSettings: { version: 1, profiles: { 'yt:account-a||': { settings: DEFAULT_SETTINGS } } } };
   vi.stubGlobal('chrome', {
     storage: {
@@ -46,7 +50,11 @@ beforeEach(() => {
         get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.filter(key => key in store).map(key => [key, store[key]]))),
         set: vi.fn(async (data: Record<string, unknown>) => { Object.assign(store, data); }),
       },
-      session: { set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
+      session: {
+        get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.map(key => [key, sessionStore[key]]))),
+        set: vi.fn(async (data: Record<string, unknown>) => { Object.assign(sessionStore, data); }),
+        remove: vi.fn(async () => {}),
+      },
     },
     alarms: { create: vi.fn(async () => {}) },
   });
@@ -54,42 +62,49 @@ beforeEach(() => {
 
 it.each([
   { name: 'logout', response: { mainAppWebResponseContext: { loggedOut: true } },
-    expected: { sessionIndex: null } },
+    expected: { sessionIndex: null, dataSyncId: undefined } },
   { name: 'another profile', response: {
     mainAppWebResponseContext: { loggedOut: false, datasyncId: 'account-b||' },
     webResponseContextExtensionData: { ytConfigData: { sessionIndex: 2 } },
   }, expected: { sessionIndex: 2, dataSyncId: 'account-b||' } },
-])('still clears the old cache for a confirmed $name', async ({ response, expected }) => {
+])('retains the old profile cache across a confirmed $name', async ({ response, expected }) => {
   const session = extractSessionInfoFromInitialData({ responseContext: response });
   if (!session) throw new Error('Expected a complete session observation');
   await handleSessionReport(session);
   expect(await loadSessionInfo()).toEqual(expected);
-  expect(await loadCachedVideos()).toEqual([]);
+  expect(await loadCachedVideos(expected.dataSyncId)).toEqual([]);
+  expect(await loadCachedVideos(account.dataSyncId)).toEqual(videos);
+  expect(await loadSyncMeta(account.dataSyncId)).toEqual(syncMeta);
   expect(store.accountSettings).toMatchObject({ profiles: { 'yt:account-a||': { settings: DEFAULT_SETTINGS } } });
-  await vi.mocked(runSingleSync).mock.results.at(-1)?.value;
+  expect(runSingleSync).not.toHaveBeenCalled();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it('loads the selected custom playlist with Quick Sync when returning to its profile', async () => {
+it('reuses a custom playlist cache on return and refreshes it only when due', async () => {
   const playlistId = 'PL_custom';
   const customVideo = { id: 'custom', title: 'Custom video', thumbnailUrl: 'https://example.com/custom.jpg' };
+  const fullAt = now - 60 * 60_000;
   await saveSettings({ ...DEFAULT_SETTINGS, playlistId }, account.dataSyncId);
-  await saveSyncResult(videos, { ...syncMeta, syncedPlaylistId: playlistId });
+  await saveSyncResult([customVideo], {
+    ...syncMeta, cachedVideoCount: 1, syncedPlaylistId: playlistId, lastQuickSyncTime: now, lastFullSyncTime: fullAt,
+  }, account.dataSyncId);
 
   await handleSessionReport({ sessionIndex: 2, dataSyncId: 'account-b||' });
-  await vi.mocked(runSingleSync).mock.results.at(-1)?.value;
+  await expect(handleSessionReport(account)).resolves.toEqual({ status: 'transitioned', session: account });
+  await expect(runSingleSync('quick', 'tab-activation', account.dataSyncId)).resolves.toMatchObject({ ok: false });
+  expect(fetchPlaylistPages).not.toHaveBeenCalled();
+  expect(await loadCachedVideos(account.dataSyncId)).toEqual([customVideo]);
+
+  vi.mocked(Date.now).mockReturnValue(now + 31 * 60_000);
   vi.mocked(fetchPlaylistPages).mockImplementationOnce(async function* () {
     yield { videos: [customVideo], hadVideoCandidates: true, pageNumber: 1, playlistTitle: 'Custom playlist' };
   });
-
-  await expect(handleSessionReport(account)).resolves.toEqual({ status: 'transitioned', session: account });
-  expect(runSingleSync).toHaveBeenLastCalledWith('quick', 'session-switch', account.dataSyncId);
-  await expect(vi.mocked(runSingleSync).mock.results.at(-1)?.value).resolves.toMatchObject({ ok: true, syncType: 'quick' });
+  await expect(runSingleSync('quick', 'tab-activation', account.dataSyncId)).resolves.toMatchObject({ ok: true, syncType: 'quick' });
   expect(fetchPlaylistPages).toHaveBeenLastCalledWith(expect.anything(), playlistId);
-  expect(await loadCachedVideos()).toEqual([customVideo]);
-  const meta = await loadSyncMeta();
-  expect(meta).toMatchObject({ syncedPlaylistId: playlistId, cachedVideoCount: 1, lastQuickSyncTime: expect.any(Number) });
-  expect(meta.lastFullSyncTime).toBeUndefined();
+  expect(await loadCachedVideos(account.dataSyncId)).toEqual([customVideo]);
+  expect(await loadSyncMeta(account.dataSyncId)).toMatchObject({
+    syncedPlaylistId: playlistId, cachedVideoCount: 1, lastQuickSyncTime: now + 31 * 60_000, lastFullSyncTime: fullAt,
+  });
 });
 
 it('preserves all 500 cached videos through empty config, initial payload and page publication', async () => {
@@ -116,8 +131,8 @@ it('preserves all 500 cached videos through empty config, initial payload and pa
     dispatchSessionInfo(data);
     await Promise.all(reports);
     expect(await loadSessionInfo()).toEqual(account);
-    expect(await loadCachedVideos()).toEqual(videos);
-    expect(await loadSyncMeta()).toEqual(syncMeta);
+    expect(await loadCachedVideos(account.dataSyncId)).toEqual(videos);
+    expect(await loadSyncMeta(account.dataSyncId)).toEqual(syncMeta);
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
     expect(runSingleSync).not.toHaveBeenCalled();
   } finally { stop(); win.ytcfg = previous; }

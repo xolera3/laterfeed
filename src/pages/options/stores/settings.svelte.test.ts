@@ -13,27 +13,20 @@ vi.mock('../../../shared/storage', async () => {
   const actual = await vi.importActual<typeof storage>('../../../shared/storage');
   return {
     ...actual,
-    loadAccountSettings: vi.fn(), loadAccountSnapshot: vi.fn(), loadSyncMeta: vi.fn(),
+    loadAccountSettings: vi.fn(), loadSyncMeta: vi.fn(),
     loadSessionInfo: vi.fn(), loadSyncProgress: vi.fn(),
   };
 });
 vi.mock('../../../shared/storageAccess', async () => ({
   ...await vi.importActual<typeof import('../../../shared/storageAccess')>('../../../shared/storageAccess'),
   requestStorageReady: vi.fn().mockResolvedValue(undefined),
-  withStorageVersion: <T extends { type: string }>(message: T) => ({ ...message, storageSchemaVersion: 1 }),
+  withStorageVersion: <T extends { type: string }>(message: T) => ({ ...message, storageSchemaVersion: 2 }),
 }));
 
 const ACCOUNT_A = 'account-a||';
 const ACCOUNT_B = 'account-b||';
 let accountSettings: AccountSettings;
 let sendMessage: ReturnType<typeof vi.fn>;
-
-beforeEach(() => {
-  vi.mocked(storage.loadAccountSnapshot).mockImplementation(async () => ({
-    sessionInfo: await storage.loadSessionInfo(), syncMeta: await storage.loadSyncMeta(),
-    settings: { ...DEFAULT_SETTINGS }, videos: [],
-  }));
-});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -77,7 +70,9 @@ describe('SettingsStore account ownership', () => {
       },
     };
     vi.mocked(storage.loadAccountSettings).mockImplementation(async () => accountSettings);
-    vi.mocked(storage.loadSyncMeta).mockResolvedValue({ cachedVideoCount: 42, lastQuickSyncTime: 1000, syncedPlaylistId: 'WL' });
+    vi.mocked(storage.loadSyncMeta).mockImplementation(async id => id === ACCOUNT_A
+      ? { cachedVideoCount: 42, lastQuickSyncTime: 1000, syncedPlaylistId: 'WL' }
+      : { cachedVideoCount: 7, lastQuickSyncTime: 2000, syncedPlaylistId: 'WL' });
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: ACCOUNT_A });
     vi.mocked(storage.loadSyncProgress).mockResolvedValue(null);
     sendMessage = vi.fn().mockResolvedValue({ ok: true });
@@ -225,7 +220,7 @@ describe('SettingsStore account ownership', () => {
     expect(sendMessage).toHaveBeenCalledWith({
       type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: ACCOUNT_A,
       settings: { ...DEFAULT_SETTINGS, maxVideos: 200, enabled: false },
-      storageSchemaVersion: 1,
+      storageSchemaVersion: 2,
     });
     expect(store.canSync).toBe(false);
     store.destroy();
@@ -234,7 +229,7 @@ describe('SettingsStore account ownership', () => {
     await workStore.loadAll();
     expect(workStore.settings.enabled).toBe(true);
     expect(workStore.settings.maxVideos).toBe(500);
-    expect(workStore.syncMeta.cachedVideoCount).toBe(0);
+    expect(workStore.syncMeta.cachedVideoCount).toBe(7);
     workStore.destroy();
     stubChrome(tabApi('https://www.youtube.com/', { sessionIndex: 0, dataSyncId: ACCOUNT_A }));
     const reopenedStore = new SettingsStore();
@@ -253,7 +248,7 @@ describe('SettingsStore account ownership', () => {
     expect(store.selectedAccountId).toBe(ACCOUNT_B);
     expect(store.settings.maxVideos).toBe(500);
     expect(store.canSync).toBe(false);
-    expect(store.syncMeta.cachedVideoCount).toBe(0);
+    expect(store.syncMeta.cachedVideoCount).toBe(7);
   });
 
   it('does not edit the stored account when the active YouTube tab identity is unavailable', async () => {
@@ -473,7 +468,7 @@ describe('SettingsStore account ownership', () => {
     expect(store.canSync).toBe(false);
     expect(store.isSyncing).toBe(false);
     expect(store.syncProgress).toBeNull();
-    expect(store.syncMeta.cachedVideoCount).toBe(0);
+    expect(store.syncMeta.cachedVideoCount).toBe(42);
   });
 
   it('rejects progress owned by another account even if the local owner snapshot predates its switch', async () => {

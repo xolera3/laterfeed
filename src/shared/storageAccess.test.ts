@@ -6,8 +6,8 @@ let get: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   vi.resetModules();
-  sendMessage = vi.fn(async () => ({ status: 'ready', version: 1 }));
-  get = vi.fn(async () => ({ storageSchemaVersion: 1, settings: { enabled: true } }));
+  sendMessage = vi.fn(async () => ({ status: 'ready', version: 2 }));
+  get = vi.fn(async () => ({ storageSchemaVersion: 2, settings: { enabled: true } }));
   vi.stubGlobal('chrome', {
     runtime: { sendMessage },
     storage: { local: { get, set: vi.fn(), remove: vi.fn() } },
@@ -20,7 +20,7 @@ describe('client storage access', () => {
   it('shares the readiness handshake and reads data with its schema metadata', async () => {
     await Promise.all([access.readLocalStorage(['settings']), access.readLocalStorage(['accountSettings'])]);
     expect(sendMessage).toHaveBeenCalledOnce();
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'GET_STORAGE_STATUS', storageSchemaVersion: 1 });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'GET_STORAGE_STATUS', storageSchemaVersion: 2 });
     expect(get).toHaveBeenCalledWith(['settings', 'storageSchemaVersion', 'storageMigration']);
   });
 
@@ -30,14 +30,14 @@ describe('client storage access', () => {
     const pending = access.readLocalStorage(['settings']);
     await Promise.resolve();
     expect(get).not.toHaveBeenCalled();
-    finish?.({ status: 'ready', version: 1 });
+    finish?.({ status: 'ready', version: 2 });
     await pending;
     expect(get).toHaveBeenCalledOnce();
   });
 
   it.each([
-    { storageSchemaVersion: 2 },
-    { storageSchemaVersion: 1, storageMigration: { pending: true } },
+    { storageSchemaVersion: 1 },
+    { storageSchemaVersion: 2, storageMigration: { pending: true } },
   ])('rejects a stale read even before its storage notification is delivered: %j', async metadata => {
     get.mockResolvedValue({ settings: { enabled: true }, ...metadata });
     await expect(access.readLocalStorage(['settings'])).rejects.toMatchObject({ code: 'client-version-mismatch' });
@@ -48,16 +48,16 @@ describe('client storage access', () => {
     await expect(access.requestStorageReady()).rejects.toThrow('Disk failure');
     await expect(access.requestStorageReady()).rejects.toThrow('Disk failure');
     expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_STORAGE_STATUS', 'GET_STORAGE_STATUS']);
-    sendMessage.mockResolvedValue({ status: 'ready', version: 1 });
+    sendMessage.mockResolvedValue({ status: 'ready', version: 2 });
     await access.requestStorageReady(true);
-    expect(sendMessage).toHaveBeenLastCalledWith({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 });
+    expect(sendMessage).toHaveBeenLastCalledWith({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 });
   });
 
   it('lets an existing client read after another context explicitly recovers storage', async () => {
     let recovered = false;
     sendMessage.mockImplementation(async (message: { type: string }) => {
       if (message.type === 'RETRY_STORAGE_INITIALIZATION') recovered = true;
-      return recovered ? { status: 'ready', version: 1 }
+      return recovered ? { status: 'ready', version: 2 }
         : { status: 'error', code: 'storage-io-failed', message: 'Disk failure' };
     });
     await expect(access.readLocalStorage(['settings'])).rejects.toThrow('Disk failure');
@@ -83,7 +83,7 @@ describe('client storage access', () => {
     rejectFirst(new Error('Old handshake failed'));
     await first;
     expect(access.requestStorageReady()).toBe(retry);
-    finishRetry({ status: 'ready', version: 1 });
+    finishRetry({ status: 'ready', version: 2 });
     await retry;
     expect(sendMessage).toHaveBeenCalledTimes(2);
   });
@@ -95,12 +95,12 @@ describe('client storage access', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await pending;
     expect(get).not.toHaveBeenCalled();
-    sendMessage.mockResolvedValue({ status: 'ready', version: 1 });
+    sendMessage.mockResolvedValue({ status: 'ready', version: 2 });
     await expect(access.readLocalStorage(['settings'])).resolves.toMatchObject({ settings: { enabled: true } });
   });
 
   it('rejects malformed or future readiness responses', async () => {
-    sendMessage.mockResolvedValue({ status: 'ready', version: 2 });
+    sendMessage.mockResolvedValue({ status: 'ready', version: 3 });
     await expect(access.readLocalStorage(['settings'])).rejects.toThrow();
     expect(get).not.toHaveBeenCalled();
   });

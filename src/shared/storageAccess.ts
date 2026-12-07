@@ -1,7 +1,7 @@
 /** Storage access coordination shared by background and extension clients. */
 import * as v from 'valibot';
 
-export const CURRENT_STORAGE_VERSION = 1;
+export const CURRENT_STORAGE_VERSION = 2;
 const STORAGE_READY_TIMEOUT_MS = 5_000;
 
 const StorageErrorCodeSchema = v.picklist([

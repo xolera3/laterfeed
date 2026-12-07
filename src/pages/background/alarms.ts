@@ -1,184 +1,125 @@
-/** Alarm scheduling for periodic quick and full Watch Later sync and bounded transient retries. */
-
-import { loadSettings, loadSyncMeta } from '../../shared/storage';
+/** Schedule playlist sync for the active YouTube profile. */
+import { loadSessionInfo, loadSettings, loadSyncMeta } from '../../shared/storage';
+import {
+  FULL_ALARM_NAME, FULL_SYNC_RETRY_ALARM_NAME, QUICK_ALARM_NAME,
+  parseProfileSyncAlarm, profileSyncAlarmName, syncAlarmLabel,
+} from '../../shared/syncAlarms';
 import type { AppSettings, SyncMeta } from '../../shared/types';
 import { bgLogger } from './backgroundLogger';
 
-export const QUICK_ALARM_NAME = 'yt-wl-quick-sync';
-// WHY: Periodic full sync (24h) and transient recovery retries (5m/15m/30m) use separate alarms.
-// Modifying the periodic alarm's period on failure causes schedule inflation or infinite loops.
-export const FULL_ALARM_NAME = 'yt-wl-full-sync';
-export const FULL_SYNC_RETRY_ALARM_NAME = 'yt-wl-full-sync-retry';
-export const SESSION_CHANGE_FULL_SYNC_ALARM_NAME = 'yt-wl-install-full-sync';
-
-export const TRANSIENT_RETRY_DELAYS_MINUTES = [5, 15, 30] as const;
+const TRANSIENT_RETRY_DELAYS_MINUTES = [5, 15, 30] as const;
 export const MAX_TRANSIENT_RETRIES = TRANSIENT_RETRY_DELAYS_MINUTES.length;
-
-/** Minimum alarm delay to avoid collisions with the immediate quick sync on startup. */
+const FIRST_FULL_SYNC_DELAY_MINUTES = 0.5;
 const MIN_FULL_SYNC_DELAY_MINUTES = 1;
 
-/**
- * Schedules a bounded, one-shot retry alarm for transient full sync failures.
- * Delays: retry 1 -> 5 min, retry 2 -> 15 min, retry 3 -> 30 min.
- * Returns false if the failure count is out of range.
- */
-export async function scheduleFullSyncRetry(failureCount: number): Promise<boolean> {
-  if (failureCount < 1 || failureCount > MAX_TRANSIENT_RETRIES) {
-    return false;
-  }
-  const delay = TRANSIENT_RETRY_DELAYS_MINUTES[failureCount - 1];
-  await chrome.alarms.create(FULL_SYNC_RETRY_ALARM_NAME, { delayInMinutes: delay });
-  bgLogger.info('Alarms', `Full sync retry #${failureCount} scheduled in ${delay} min`);
+export async function scheduleFullSyncRetry(dataSyncId: string, failureCount: number): Promise<boolean> {
+  if (failureCount < 1 || failureCount > MAX_TRANSIENT_RETRIES) return false;
+  const delayInMinutes = TRANSIENT_RETRY_DELAYS_MINUTES[failureCount - 1];
+  await chrome.alarms.create(profileSyncAlarmName(FULL_SYNC_RETRY_ALARM_NAME, dataSyncId), { delayInMinutes });
+  bgLogger.info('Alarms', `Full sync retry #${failureCount} scheduled in ${delayInMinutes} min`);
   return true;
 }
 
-/**
- * Cancels any active transient retry alarm for full sync.
- */
-export async function clearFullSyncRetryAlarm(): Promise<void> {
-  await chrome.alarms.clear(FULL_SYNC_RETRY_ALARM_NAME);
+export async function clearFullSyncRetryAlarm(dataSyncId: string): Promise<void> {
+  await chrome.alarms.clear(profileSyncAlarmName(FULL_SYNC_RETRY_ALARM_NAME, dataSyncId));
 }
 
-/**
- * Computes the initial delay for the full sync alarm based on time elapsed since
- * the last successful full sync. Returns the remaining time until the next sync
- * is due, or `MIN_FULL_SYNC_DELAY_MINUTES` if the sync is already overdue.
- *
- * WHY: Without this, every browser restart or settings save resets the countdown
- * to the full configured period, potentially preventing full sync from ever firing
- * if the browser is restarted daily (e.g. nightly shutdowns).
- */
-export function computeInitialDelay(
-  fullPeriod: number,
-  lastFullSyncTime: number | undefined,
-  now: number = Date.now(),
+/** Rebuild a deadline from the last successful sync when a schedule changes owner. */
+function computeInitialDelay(
+  period: number,
+  lastSyncTime: number | undefined,
+  minimum: number,
 ): number {
-  if (!lastFullSyncTime) return fullPeriod;
-  const elapsedMinutes = (now - lastFullSyncTime) / 60_000;
-  const remainingMinutes = fullPeriod - elapsedMinutes;
-  return Math.max(remainingMinutes, MIN_FULL_SYNC_DELAY_MINUTES);
+  if (!lastSyncTime) return period;
+  return Math.max(period - (Date.now() - lastSyncTime) / 60_000, minimum);
 }
 
 export async function setupQuickSyncAlarm(
-  options: { immediate?: boolean } = {},
-  settings?: AppSettings,
+  dataSyncId: string,
+  settings: AppSettings,
+  meta: SyncMeta,
+  immediate = false,
 ): Promise<void> {
-  const resolvedSettings = settings ?? (await loadSettings());
-  await chrome.alarms.clear(QUICK_ALARM_NAME);
-
-  if (!resolvedSettings.enabled) return;
-
-  const quickPeriod = parseInt(resolvedSettings.syncInterval, 10);
-  const delayInMinutes = options.immediate ? 0.1 : quickPeriod;
-
-  await chrome.alarms.create(QUICK_ALARM_NAME, {
-    delayInMinutes,
-    periodInMinutes: quickPeriod,
-  });
-
-  bgLogger.info('Alarms', `Quick alarm set: every ${quickPeriod} min (delay ${delayInMinutes} min)`);
+  const periodInMinutes = Number(settings.syncInterval);
+  const lastSync = Math.max(meta.lastQuickSyncTime ?? 0, meta.lastFullSyncTime ?? 0);
+  // An overdue profile can refresh at activation. Keep its periodic fallback on the regular cadence.
+  const recentSync = Date.now() - lastSync < periodInMinutes * 60_000 ? lastSync : undefined;
+  const delayInMinutes = immediate ? 0.1 : computeInitialDelay(periodInMinutes, recentSync, 0.5);
+  await chrome.alarms.create(profileSyncAlarmName(QUICK_ALARM_NAME, dataSyncId), { delayInMinutes, periodInMinutes });
+  bgLogger.info('Alarms', `Quick alarm set: every ${periodInMinutes} min (delay ${Math.round(delayInMinutes)} min)`);
 }
 
 export async function setupFullSyncAlarm(
-  settings?: AppSettings,
-  preloadedMeta?: SyncMeta,
-  options: { preserveRetry?: boolean } = {},
+  dataSyncId: string,
+  settings: AppSettings,
+  meta: SyncMeta,
+  preserveRetry = false,
 ): Promise<void> {
-  const resolvedSettings = settings ?? (await loadSettings());
-  await chrome.alarms.clear(FULL_ALARM_NAME);
-  if (!options.preserveRetry) await clearFullSyncRetryAlarm();
+  if (!preserveRetry) await clearFullSyncRetryAlarm(dataSyncId);
+  const periodInMinutes = Number(settings.fullSyncInterval);
+  const delayInMinutes = meta.lastFullSyncTime && meta.syncedPlaylistId === settings.playlistId
+    ? computeInitialDelay(periodInMinutes, meta.lastFullSyncTime, MIN_FULL_SYNC_DELAY_MINUTES)
+    : FIRST_FULL_SYNC_DELAY_MINUTES;
+  await chrome.alarms.create(profileSyncAlarmName(FULL_ALARM_NAME, dataSyncId), { delayInMinutes, periodInMinutes });
+  bgLogger.info('Alarms', `Full alarm set: every ${periodInMinutes} min (delay ${Math.round(delayInMinutes)} min)`);
+}
 
-  if (!resolvedSettings.enabled) return;
-
-  const basePeriod = parseInt(resolvedSettings.fullSyncInterval, 10);
-  const meta = preloadedMeta ?? (await loadSyncMeta());
-  const delayInMinutes = computeInitialDelay(basePeriod, meta.lastFullSyncTime);
-
-  await chrome.alarms.create(FULL_ALARM_NAME, {
-    delayInMinutes,
-    periodInMinutes: basePeriod,
-  });
-
-  bgLogger.info('Alarms', `Full alarm set: every ${basePeriod} min (delay ${Math.round(delayInMinutes)} min)`);
+/** Clean up legacy and previously active playlist alarms. Leave LaterFeed auth alarms in place. */
+async function retainProfileAlarms(dataSyncId?: string): Promise<chrome.alarms.Alarm[]> {
+  const retained: chrome.alarms.Alarm[] = [];
+  for (const alarm of await chrome.alarms.getAll()) {
+    if (!syncAlarmLabel(alarm.name)) continue;
+    if (dataSyncId && parseProfileSyncAlarm(alarm.name)?.dataSyncId === dataSyncId) retained.push(alarm);
+    else await chrome.alarms.clear(alarm.name);
+  }
+  return retained;
 }
 
 export async function setupAlarms(options: { immediateQuick?: boolean; preserveExisting?: boolean } = {}): Promise<void> {
-  const settings = await loadSettings();
-
-  if (!settings.enabled) {
+  const [session, settings] = await Promise.all([loadSessionInfo(), loadSettings()]);
+  if (!session.dataSyncId || session.sessionIndex == null || !settings.enabled) {
     await clearAllAlarms();
-    bgLogger.info('Alarms', 'Extension is disabled, sync alarms cleared.');
     return;
   }
 
-  const meta = await loadSyncMeta();
+  const dataSyncId = session.dataSyncId;
+  const existing = await retainProfileAlarms(dataSyncId);
+  const meta = await loadSyncMeta(dataSyncId, settings.playlistId);
+  const fullPeriod = Number(settings.fullSyncInterval);
+  const fullDue = !meta.lastFullSyncTime || meta.syncedPlaylistId !== settings.playlistId
+    || computeInitialDelay(fullPeriod, meta.lastFullSyncTime, MIN_FULL_SYNC_DELAY_MINUTES) === MIN_FULL_SYNC_DELAY_MINUTES;
+  const quick = existing.find(alarm => alarm.name === profileSyncAlarmName(QUICK_ALARM_NAME, dataSyncId));
+  const full = existing.find(alarm => alarm.name === profileSyncAlarmName(FULL_ALARM_NAME, dataSyncId));
 
-  // Suppress immediate quick sync when full sync is overdue — full sync is a
-  // superset of quick sync, so running both is redundant work.
-  const basePeriod = parseInt(settings.fullSyncInterval, 10);
-  const fullSyncOverdue = computeInitialDelay(basePeriod, meta.lastFullSyncTime) <= MIN_FULL_SYNC_DELAY_MINUTES;
-  const shouldImmediateQuick = options.immediateQuick && !fullSyncOverdue;
-
-  if (fullSyncOverdue && options.immediateQuick) {
-    bgLogger.info('Alarms', 'Skipped immediate quick sync — full sync is overdue and will fire shortly.');
+  if (options.immediateQuick || !options.preserveExisting || quick?.periodInMinutes !== Number(settings.syncInterval)) {
+    await setupQuickSyncAlarm(dataSyncId, settings, meta, options.immediateQuick && !fullDue);
   }
-
-  // Worker reactivation must not postpone existing deadlines or cancel recovery retries.
-  const [quickAlarm, fullAlarm] = options.preserveExisting
-    ? await Promise.all([chrome.alarms.get(QUICK_ALARM_NAME), chrome.alarms.get(FULL_ALARM_NAME)])
-    : [undefined, undefined];
-  // Finish each mutation before another reconciliation can start, including on failure.
-  if (options.immediateQuick || quickAlarm?.periodInMinutes !== parseInt(settings.syncInterval, 10)) {
-    await setupQuickSyncAlarm({ immediate: shouldImmediateQuick }, settings);
-  }
-  if (fullAlarm?.periodInMinutes !== basePeriod) {
-    await setupFullSyncAlarm(settings, meta, { preserveRetry: options.preserveExisting });
+  if (!options.preserveExisting || full?.periodInMinutes !== fullPeriod) {
+    await setupFullSyncAlarm(dataSyncId, settings, meta, options.preserveExisting);
   }
 }
 
 export async function clearAllAlarms(): Promise<void> {
-  // Sync lifecycle must leave the independent LaterFeed receipt-expiry alarm intact.
-  await Promise.all([QUICK_ALARM_NAME, FULL_ALARM_NAME, FULL_SYNC_RETRY_ALARM_NAME, SESSION_CHANGE_FULL_SYNC_ALARM_NAME].map(name => chrome.alarms.clear(name)));
-  bgLogger.info('Alarms', 'All sync alarms cleared.');
+  await retainProfileAlarms();
 }
 
-/**
- * Reacts to settings storage changes, rescheduling alarms only when scheduling-relevant
- * settings (enabled, playlistId, syncInterval, fullSyncInterval) are modified.
- */
 export async function syncAlarmsOnSettingsChange(
+  dataSyncId: string,
   oldSettings?: AppSettings,
   newSettings?: AppSettings,
 ): Promise<void> {
-  if (!oldSettings || !newSettings) {
-    return;
-  }
-
+  if (!oldSettings || !newSettings) return;
   if (oldSettings.enabled !== newSettings.enabled) {
-    if (!newSettings.enabled) {
-      await clearAllAlarms();
-    } else {
-      await setupAlarms();
-    }
+    await setupAlarms();
     return;
   }
+  if (!newSettings.enabled) return;
 
-  if (!newSettings.enabled) {
-    return;
-  }
-
-  if (oldSettings.playlistId !== newSettings.playlistId) {
-    bgLogger.info('Alarms', `Playlist ID changed to ${newSettings.playlistId}. Rescheduling full sync alarm.`);
-    await setupFullSyncAlarm(newSettings);
-  }
-
-  if (oldSettings.syncInterval !== newSettings.syncInterval) {
-    bgLogger.info('Alarms', `Quick sync interval changed to ${newSettings.syncInterval}m`);
-    await setupQuickSyncAlarm({}, newSettings);
-  }
-
-  if (oldSettings.fullSyncInterval !== newSettings.fullSyncInterval) {
-    bgLogger.info('Alarms', `Full sync interval changed to ${newSettings.fullSyncInterval}m`);
-    await setupFullSyncAlarm(newSettings);
-  }
+  const quickChanged = oldSettings.syncInterval !== newSettings.syncInterval;
+  const fullChanged = oldSettings.playlistId !== newSettings.playlistId
+    || oldSettings.fullSyncInterval !== newSettings.fullSyncInterval;
+  if (!quickChanged && !fullChanged) return;
+  const meta = await loadSyncMeta(dataSyncId, newSettings.playlistId);
+  if (quickChanged) await setupQuickSyncAlarm(dataSyncId, newSettings, meta);
+  if (fullChanged) await setupFullSyncAlarm(dataSyncId, newSettings, meta);
 }

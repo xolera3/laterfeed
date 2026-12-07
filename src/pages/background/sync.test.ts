@@ -15,8 +15,6 @@ vi.mock('../../shared/storage', () => ({
   loadCachedVideos: vi.fn(),
   loadSyncMeta: vi.fn(),
   saveSyncResult: vi.fn(),
-  loadSessionInfo: vi.fn(),
-  loadSettings: vi.fn(),
 }));
 
 vi.mock('./remoteConfig', () => ({
@@ -48,6 +46,11 @@ vi.mock('./playlistFetcher', async (importOriginal) => {
 function vid(id: string, setVideoId?: string): CachedVideo {
   return { id, setVideoId, title: '', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0, durationText: '', authorName: '', authorUrl: '', viewCountText: '', publishedTimeText: '' };
 }
+
+const session = { sessionIndex: 0, dataSyncId: 'account-a||' };
+const syncOptions = (signal: AbortSignal, playlistId = 'WL') => ({
+  signal, session, settings: { ...DEFAULT_SETTINGS, playlistId },
+});
 
 describe('mergeByIdAnchor', () => {
   it('returns fresh only when oldCache is empty', () => {
@@ -218,12 +221,6 @@ describe('syncWatchLaterQuick', () => {
         getAll: vi.fn().mockResolvedValue([]),
       },
     };
-    vi.mocked(storage.loadSettings).mockResolvedValue({
-      enabled: true,
-      playlistId: 'WL',
-      maxVideos: 100,
-    } as any);
-    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({
       cachedVideoCount: 0,
       syncedPlaylistId: 'WL',
@@ -251,13 +248,13 @@ describe('syncWatchLaterQuick', () => {
         yield { videos: requestNextPage(), hadVideoCandidates: true, pageNumber: pageNumber + 1 };
       });
 
-      const result = await syncWatchLaterQuick(undefined, { signal: new AbortController().signal });
+      const result = await syncWatchLaterQuick(undefined, syncOptions(new AbortController().signal));
 
       expect(result).toEqual({ freshCount: 19, totalCached: 19 });
       expect(requestNextPage).not.toHaveBeenCalled();
       expect(storage.saveSyncResult).toHaveBeenCalledExactlyOnceWith(
         videos,
-        expect.objectContaining({ cachedVideoCount: 19 }),
+        expect.objectContaining({ cachedVideoCount: 19 }), session.dataSyncId,
       );
     });
 
@@ -271,12 +268,12 @@ describe('syncWatchLaterQuick', () => {
         yield { videos: [anchor, vid('outside-quick-limit')], hadVideoCandidates: true, pageNumber: 2 };
       });
 
-      const result = await syncWatchLaterQuick(undefined, { signal: new AbortController().signal });
+      const result = await syncWatchLaterQuick(undefined, syncOptions(new AbortController().signal));
 
       expect(result).toEqual({ freshCount: 20, totalCached: 39 });
       expect(storage.saveSyncResult).toHaveBeenCalledExactlyOnceWith(
         [...freshPage, ...oldCache],
-        expect.objectContaining({ cachedVideoCount: 39 }),
+        expect.objectContaining({ cachedVideoCount: 39 }), session.dataSyncId,
       );
     });
 
@@ -293,11 +290,11 @@ describe('syncWatchLaterQuick', () => {
       const controller = new AbortController();
       const beforeTime = Date.now();
 
-      const result = await syncWatchLaterQuick(onProgress, { signal: controller.signal });
+      const result = await syncWatchLaterQuick(onProgress, syncOptions(controller.signal));
 
       expect(innertubeClient.createWatchLaterClient).toHaveBeenCalledWith(
         'SAPISID=sapisid_cookie_val',
-        { sessionIndex: 0 },
+        session,
         'WL',
         controller.signal,
       );
@@ -342,7 +339,7 @@ describe('syncWatchLaterQuick', () => {
       controller.abort();
 
       await expect(
-        syncWatchLaterQuick(undefined, { signal: controller.signal }),
+        syncWatchLaterQuick(undefined, syncOptions(controller.signal)),
       ).rejects.toThrow('Sync aborted before fetch');
 
       expect(innertubeClient.createWatchLaterClient).not.toHaveBeenCalled();
@@ -360,10 +357,9 @@ describe('syncWatchLaterQuick', () => {
       await expect(
         syncWatchLaterQuick(progress => {
           if (progress.fetched > 0) controller.abort();
-        }, { signal: controller.signal }),
+        }, syncOptions(controller.signal)),
       ).rejects.toThrow('Sync aborted after fetch');
 
-      expect(storage.loadSyncMeta).not.toHaveBeenCalled();
       expect(storage.saveSyncResult).not.toHaveBeenCalled();
     });
 
@@ -377,7 +373,7 @@ describe('syncWatchLaterQuick', () => {
       await expect(
         syncWatchLaterQuick(progress => {
           if (progress.phase === 'saving') controller.abort();
-        }, { signal: controller.signal }),
+        }, syncOptions(controller.signal)),
       ).rejects.toThrow('Sync aborted before save');
 
       expect(storage.saveSyncResult).not.toHaveBeenCalled();
@@ -398,7 +394,7 @@ describe('syncWatchLaterQuick', () => {
       });
 
       const controller = new AbortController();
-      const result = await syncWatchLaterQuick(undefined, { signal: controller.signal });
+      const result = await syncWatchLaterQuick(undefined, syncOptions(controller.signal));
 
       expect(result).toEqual({ freshCount: 2, totalCached: 3 });
       expect(storage.saveSyncResult).toHaveBeenCalledWith(
@@ -407,7 +403,7 @@ describe('syncWatchLaterQuick', () => {
           cachedVideoCount: 3,
           syncedPlaylistTitle: 'New Updated Title',
           syncedPlaylistId: 'PL_CUSTOM',
-        }),
+        }), session.dataSyncId,
       );
     });
 
@@ -424,7 +420,7 @@ describe('syncWatchLaterQuick', () => {
       });
 
       const controller = new AbortController();
-      const result = await syncWatchLaterQuick(undefined, { signal: controller.signal });
+      const result = await syncWatchLaterQuick(undefined, syncOptions(controller.signal));
 
       expect(result).toEqual({ freshCount: 1, totalCached: 2 });
       expect(storage.saveSyncResult).toHaveBeenCalledWith(
@@ -433,7 +429,7 @@ describe('syncWatchLaterQuick', () => {
           cachedVideoCount: 2,
           syncedPlaylistTitle: 'Existing Title',
           syncedPlaylistId: 'WL',
-        }),
+        }), session.dataSyncId,
       );
     });
   });
@@ -455,12 +451,6 @@ describe('syncWatchLaterFull', () => {
         getAll: vi.fn().mockResolvedValue([]),
       },
     };
-    vi.mocked(storage.loadSettings).mockResolvedValue({
-      enabled: true,
-      playlistId: 'WL',
-      maxVideos: 100,
-    } as any);
-    vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0 });
     vi.mocked(storage.loadSyncMeta).mockResolvedValue({
       cachedVideoCount: 0,
       syncedPlaylistId: 'WL',
@@ -484,7 +474,7 @@ describe('syncWatchLaterFull', () => {
     });
 
     const abortController = new AbortController();
-    await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+    await syncWatchLaterFull(100, undefined, syncOptions(abortController.signal));
 
     expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
   });
@@ -501,17 +491,12 @@ describe('syncWatchLaterFull', () => {
     });
 
     const abortController = new AbortController();
-    await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+    await syncWatchLaterFull(100, undefined, syncOptions(abortController.signal));
 
     expect(remoteConfig.fetchRemoteConfig).toHaveBeenCalledTimes(1);
   });
 
   it.each(['WL', 'PL_NEW'])('replaces the old cache after successfully loading %s', async playlistId => {
-    vi.mocked(storage.loadSettings).mockResolvedValueOnce({
-      ...DEFAULT_SETTINGS,
-      playlistId,
-      maxVideos: 100,
-    });
     const previousMeta = {
       cachedVideoCount: 4,
       syncedPlaylistId: 'WL',
@@ -526,7 +511,7 @@ describe('syncWatchLaterFull', () => {
     });
 
     const controller = new AbortController();
-    const outcome = await syncWatchLaterFull(100, undefined, { signal: controller.signal });
+    const outcome = await syncWatchLaterFull(100, undefined, syncOptions(controller.signal, playlistId));
 
     expect(storage.loadCachedVideos).not.toHaveBeenCalled();
     expect(storage.loadSyncMeta).toHaveBeenCalledOnce();
@@ -534,7 +519,7 @@ describe('syncWatchLaterFull', () => {
       cachedVideoCount: 2,
       syncedPlaylistId: playlistId,
       syncedPlaylistTitle: playlistId === 'WL' ? 'Watch Later' : undefined,
-    }));
+    }), session.dataSyncId);
     expect(vi.mocked(storage.saveSyncResult).mock.calls[0][1]).not.toHaveProperty('isTruncated');
     expect(outcome).toEqual({ videoCount: 2 });
   });
@@ -547,7 +532,7 @@ describe('syncWatchLaterFull', () => {
     });
 
     const controller = new AbortController();
-    await expect(syncWatchLaterFull(100, undefined, { signal: controller.signal })).rejects.toBe(failure);
+    await expect(syncWatchLaterFull(100, undefined, syncOptions(controller.signal))).rejects.toBe(failure);
 
     expect(storage.saveSyncResult).not.toHaveBeenCalled();
   });
@@ -562,12 +547,12 @@ describe('syncWatchLaterFull', () => {
       yield { videos: lastPage, hadVideoCandidates: lastPage.length > 0, pageNumber: 2 };
     });
 
-    const outcome = await syncWatchLaterFull(100, undefined, { signal: new AbortController().signal });
+    const outcome = await syncWatchLaterFull(100, undefined, syncOptions(new AbortController().signal));
 
     expect(outcome).toEqual({ videoCount: lastPage.length });
     expect(storage.saveSyncResult).toHaveBeenCalledWith(lastPage, expect.objectContaining({
       cachedVideoCount: lastPage.length,
-    }));
+    }), session.dataSyncId);
     if (warns) {
       expect(bgLogger.warn).toHaveBeenCalledExactlyOnceWith(
         'Playlist', 'Full sync could not map any of the playlist video candidates.',
@@ -590,7 +575,7 @@ describe('syncWatchLaterFull', () => {
     });
 
     const abortController = new AbortController();
-    const outcome = await syncWatchLaterFull(100, undefined, { signal: abortController.signal });
+    const outcome = await syncWatchLaterFull(100, undefined, syncOptions(abortController.signal));
 
     expect(outcome.videoCount).toBe(1);
     expect(storage.saveSyncResult).toHaveBeenCalledTimes(1);

@@ -1,25 +1,18 @@
 /** Background service worker: quick/full sync scheduling and manual triggers. */
 
-import {
-  FULL_ALARM_NAME,
-  FULL_SYNC_RETRY_ALARM_NAME,
-  QUICK_ALARM_NAME,
-  setupAlarms,
-  syncAlarmsOnSettingsChange,
-} from './alarms';
-import { cancelActiveSync, cancelRequestedSync, runSingleSync } from './syncRunner';
+import { setupAlarms, syncAlarmsOnSettingsChange } from './alarms';
+import { FULL_SYNC_RETRY_ALARM_NAME, parseProfileSyncAlarm, QUICK_ALARM_NAME } from '../../shared/syncAlarms';
+import { cancelActiveSync, cancelRequestedSync, runSingleSync, startSync } from './syncRunner';
 import { fetchRemoteConfig } from './remoteConfig';
 import {
   appendSyncLog,
   clearRemoteConfigState,
-  loadLastOpportunisticAttemptTime,
   loadSettings,
   loadSessionInfo,
   loadSyncMeta,
   removeCachedVideo,
   resetFullSyncFailureCount,
   saveLastDismissedAnnouncementId,
-  saveLastOpportunisticAttemptTime,
 } from '../../shared/storage';
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
 import * as v from 'valibot';
@@ -27,7 +20,7 @@ import { ExtensionMessageSchema } from '../../shared/schemas';
 import { isLaterFeedAccountMessage } from '../../shared/laterfeedMessages';
 import { bgLogger } from './backgroundLogger';
 import { logger } from '../../shared/logger';
-import { handleSessionReport, saveAccountSettings, SESSION_CHANGE_FULL_SYNC_ALARM_NAME } from './sessionCoordinator';
+import { handleSessionReport, saveAccountSettings } from './sessionCoordinator';
 import { runAccountOperation } from './accountOperations';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
@@ -37,16 +30,10 @@ import { handleLaterFeedAccount, handlePlusExpiryAlarm, handleSessionRenewalAlar
 import { initSupportLogging } from '../../shared/supportLogging';
 import { appendSupportLog, controlSupportRecording } from './supportRecorder';
 
-/**
- * Cooldown period between opportunistic sync attempts triggered by tab visibility changes.
- * Prevents spamming InnerTube when users rapidly switch tabs or during consecutive failures.
- */
-const OPPORTUNISTIC_COOLDOWN_MS = 5 * 60_000;
 const APPEND_LOG_WINDOW_MS = 10_000;
 const APPEND_LOG_MAX_PER_TAB = 20;
 const APPEND_LOG_MAX_TRACKED_TABS = 64;
 const appendLogRateLimits = new Map<number, { windowStart: number; count: number }>();
-let alarmReconciliationQueue: Promise<void> = Promise.resolve();
 
 configureStorageAccess(ensureStorageReady);
 
@@ -67,13 +54,11 @@ async function initializeStorageWithBadge(retry = false): Promise<void> {
 }
 
 function reconcileAlarms(options: { immediateQuick?: boolean } = {}): Promise<void> {
-  const next = alarmReconciliationQueue.then(async () => {
+  return runAccountOperation(async () => {
     await ensureStorageAccess();
+    if (options.immediateQuick) await resetFullSyncFailureCount((await loadSessionInfo()).dataSyncId);
     await setupAlarms(options.immediateQuick ? { immediateQuick: true } : { preserveExisting: true });
   });
-  // A failed reconciliation must not poison later startup or explicit retry work.
-  alarmReconciliationQueue = next.catch(() => {});
-  return next;
 }
 
 function isAppendLogMessage(message: unknown): boolean {
@@ -108,42 +93,27 @@ async function handleInstalled(details: chrome.runtime.InstalledDetails): Promis
     await clearInnertubeContextCache();
     await clearRemoteConfigState();
   }
-  await resetFullSyncFailureCount();
+  await runAccountOperation(async () => resetFullSyncFailureCount((await loadSessionInfo()).dataSyncId));
   fetchRemoteConfig({ revalidate: true }).catch((err) => {
     bgLogger.error('Install', 'Remote config refresh on install failed', err);
   });
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  ensureStorageAccess().then(() => {
-  if (alarm.name === PLUS_EXPIRY_ALARM || alarm.name === SESSION_RENEWAL_ALARM) {
-    const check = alarm.name === SESSION_RENEWAL_ALARM
-      ? handleSessionRenewalAlarm()
-      : handlePlusExpiryAlarm();
-    return check.catch(() => logger.error('LaterFeed scheduled check failed'));
-  }
-  if (alarm.name === QUICK_ALARM_NAME) {
-    runSingleSync('quick', 'alarm-quick').catch((err) => {
-      bgLogger.error('Alarms', 'Quick alarm sync failed unexpectedly', err);
-    });
-    return;
-  }
+  ensureStorageAccess().then(async () => {
+    if (alarm.name === PLUS_EXPIRY_ALARM || alarm.name === SESSION_RENEWAL_ALARM) {
+      const check = alarm.name === SESSION_RENEWAL_ALARM ? handleSessionRenewalAlarm() : handlePlusExpiryAlarm();
+      await check.catch(() => logger.error('LaterFeed scheduled check failed'));
+      return;
+    }
 
-  if (
-    alarm.name === FULL_ALARM_NAME ||
-    alarm.name === FULL_SYNC_RETRY_ALARM_NAME ||
-    alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME
-  ) {
-    const trigger =
-      alarm.name === FULL_SYNC_RETRY_ALARM_NAME
-        ? 'retry'
-        : alarm.name === SESSION_CHANGE_FULL_SYNC_ALARM_NAME
-          ? 'session-change'
-          : 'alarm-full';
-    runSingleSync('full', trigger).catch((err) => {
-      bgLogger.error('Alarms', 'Full alarm sync failed unexpectedly', err);
+    const target = parseProfileSyncAlarm(alarm.name);
+    if (!target) return;
+    const type = target.label === QUICK_ALARM_NAME ? 'quick' : 'full';
+    const trigger = type === 'quick' ? 'alarm-quick' : target.label === FULL_SYNC_RETRY_ALARM_NAME ? 'retry' : 'alarm-full';
+    await runSingleSync(type, trigger, target.dataSyncId).catch(error => {
+      bgLogger.error('Alarms', type === 'quick' ? 'Quick alarm sync failed unexpectedly' : 'Full alarm sync failed unexpectedly', error);
     });
-  }
   }).catch((error: unknown) => {
     logger.error('Alarm readiness handler failed:', error);
   });
@@ -281,13 +251,15 @@ function dispatchDomainMessage(
 
   if (validMessage.type === 'REMOVE_CACHED_VIDEO') {
     runAccountOperation(async () => {
-      const [session, settings, meta] = await Promise.all([loadSessionInfo(), loadSettings(), loadSyncMeta()]);
+      const [session, settings] = await Promise.all([loadSessionInfo(), loadSettings()]);
       if (session.dataSyncId !== validMessage.dataSyncId || !settings.enabled
-        || settings.playlistId !== validMessage.playlistId || meta.syncedPlaylistId !== validMessage.playlistId) {
+        || settings.playlistId !== validMessage.playlistId) {
         return { ok: false };
       }
+      const meta = await loadSyncMeta(validMessage.dataSyncId, settings.playlistId);
+      if (meta.syncedPlaylistId !== validMessage.playlistId) return { ok: false };
       await cancelActiveSync();
-      return { ok: await removeCachedVideo(validMessage.videoId) };
+      return { ok: await removeCachedVideo(validMessage.videoId, validMessage.dataSyncId) };
     }).then(sendResponse).catch((error: unknown) => {
       bgLogger.error('Cache', 'Failed to remove cached video', error);
       sendResponse({ ok: false });
@@ -328,45 +300,19 @@ function dispatchDomainMessage(
     return;
   }
 
-  // Opportunistic Sync: Triggered by content script when a tab becomes visible.
-  // We strictly gate this by the user's configured syncInterval and an attempt cooldown
-  // to prevent spamming the API during frequent tab-switching (alt-tabbing) or consecutive failures.
   if (validMessage.type === 'OPPORTUNISTIC_SYNC') {
-    (async () => {
-      const session = await loadSessionInfo();
-      if (!validMessage.dataSyncId || validMessage.dataSyncId !== session.dataSyncId) return;
-      const lastAttempt = await loadLastOpportunisticAttemptTime();
-      if (lastAttempt && Date.now() - lastAttempt < OPPORTUNISTIC_COOLDOWN_MS) {
-        return;
-      }
-
-      const settings = await loadSettings();
-      if (!settings.enabled) return;
-      const meta = await loadSyncMeta();
-      const staleThresholdMs = parseInt(settings.syncInterval, 10) * 60_000;
-      const lastSuccessfulSyncTime = Math.max(
-        meta.lastQuickSyncTime ?? 0,
-        meta.lastFullSyncTime ?? 0,
-      );
-      const staleFor = Date.now() - lastSuccessfulSyncTime;
-
-      if (staleFor >= staleThresholdMs) {
-        await saveLastOpportunisticAttemptTime(Date.now());
-        bgLogger.info('Sync', `Opportunistic sync triggered (stale for ${Math.round(staleFor / 1000)}s >= ${staleThresholdMs / 1000}s)`);
-        runSingleSync('quick', 'tab-activation', validMessage.dataSyncId)
-          .then((result) => {
-            if (!result.ok) {
-              bgLogger.info('Sync', `Opportunistic sync skipped: ${result.error}`);
-            }
-          })
-          .catch((err) => {
-            bgLogger.error('Sync', 'Opportunistic sync failed', err);
-          });
-      }
-    })().catch((err) => {
-      bgLogger.error('Sync', 'Opportunistic sync check failed', err);
+    const dataSyncId = validMessage.dataSyncId;
+    if (!dataSyncId) {
+      sendResponse({ ok: true, started: false });
+      return;
+    }
+    runAccountOperation(() => startSync('quick', 'tab-activation', dataSyncId)).then(async ({ result, started }) => {
+      sendResponse({ ok: true, started: started === true });
+      await result.catch(error => bgLogger.error('Sync', 'Opportunistic sync failed', error));
+    }).catch(error => {
+      bgLogger.error('Sync', 'Could not start opportunistic sync', error);
+      sendResponse({ ok: false });
     });
-    sendResponse({ ok: true });
     return;
   }
 
@@ -410,10 +356,12 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   runAccountOperation(async () => {
     const currentSettings = await loadSettings();
     if (JSON.stringify(currentSettings) !== JSON.stringify(newSettings)) return;
+    const { dataSyncId } = await loadSessionInfo();
+    if (!dataSyncId) return;
     if (oldSettings?.playlistId !== newSettings?.playlistId) {
-      await resetFullSyncFailureCount();
+      await resetFullSyncFailureCount(dataSyncId);
     }
-    await syncAlarmsOnSettingsChange(oldSettings, newSettings);
+    await syncAlarmsOnSettingsChange(dataSyncId, oldSettings, newSettings);
   }).catch((error) => {
     bgLogger.error('Alarms', 'Failed to handle settings storage change', error);
   });
@@ -428,7 +376,6 @@ chrome.runtime.onInstalled.addListener((details) => {
 
 chrome.runtime.onStartup.addListener(() => {
   ensureStorageAccess().then(async () => {
-    await resetFullSyncFailureCount();
     await reconcileAlarms({ immediateQuick: true });
     fetchRemoteConfig().catch((err) => {
       bgLogger.error('Startup', 'Remote config refresh on startup failed', err);

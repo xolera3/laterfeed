@@ -6,6 +6,7 @@ export type { AccountSettings, AppSettings, DisplayMode, VideoOrder, SessionInfo
 import { DEFAULT_PLAYLIST_ID } from './schemas';
 import type { AccountSettings, AppSettings, LogEntry, SessionInfo } from './schemas';
 import type { SupportCapture, SupportRecord } from './supportDiagnostics';
+import type { ProfileSyncMetaKey, ProfileVideosKey } from './storageSchemas/v2';
 
 export const WATCH_LATER_PLAYLIST_ID = DEFAULT_PLAYLIST_ID;
 
@@ -103,18 +104,18 @@ export interface StorageSchema {
   settings: AppSettings;
   accountSettings?: AccountSettings;
   sessionInfo?: SessionInfo;
-  cachedVideos: CachedVideo[];
+  [key: ProfileVideosKey]: CachedVideo[];
   syncLogs: LogEntry[];
   supportCapture?: SupportCapture;
   supportLogs?: SupportRecord[];
-  syncMeta: SyncMeta;
+  [key: ProfileSyncMetaKey]: SyncMeta;
   remoteConfig?: RemoteConfigState;
   lastDismissedAnnouncementId?: string;
 }
 
 export interface SessionStorageSchema {
   syncProgress?: SyncProgress;
-  lastOpportunisticAttemptTime?: number;
+  [key: `lastOpportunisticAttemptTime:yt:${string}`]: number;
 }
 
 /** Payload sent from Isolated content script to MAIN world via postMessage. */

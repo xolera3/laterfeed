@@ -2,14 +2,14 @@ import {
   loadCachedVideos,
   loadSyncMeta,
   saveSyncResult,
-  loadSessionInfo,
-  loadSettings,
 } from '../../shared/storage';
 import type {
   SyncProgress,
   CachedVideo,
   SyncMeta,
   SyncType,
+  AppSettings,
+  SessionInfo,
 } from '../../shared/types';
 import { buildSapisidCookie, createWatchLaterClient } from './innertubeClient';
 import { fetchPlaylistPages } from './playlistFetcher';
@@ -43,8 +43,10 @@ async function withKeepalive<T>(fn: () => Promise<T>): Promise<T> {
 
 type ProgressReporter = (progress: SyncProgress) => void | Promise<void>;
 
-interface SyncOptions {
+export interface SyncOptions {
   signal: AbortSignal;
+  session: SessionInfo & { dataSyncId: string };
+  settings: AppSettings;
 }
 
 async function reportProgress(
@@ -113,16 +115,16 @@ export async function syncWatchLaterQuick(
     startedAt,
   });
 
-  const [sapisidCookie, sessionInfo, settings, oldCache] = await Promise.all([
+  const { session, settings } = options;
+  const [sapisidCookie, oldCache, meta] = await Promise.all([
     buildSapisidCookie(),
-    loadSessionInfo(),
-    loadSettings(),
-    loadCachedVideos(),
+    loadCachedVideos(session.dataSyncId),
+    loadSyncMeta(session.dataSyncId, settings.playlistId),
   ]);
 
   const client = await createWatchLaterClient(
     sapisidCookie,
-    sessionInfo,
+    session,
     settings.playlistId,
     options.signal,
   );
@@ -142,8 +144,6 @@ export async function syncWatchLaterQuick(
   }
 
   const nextCache = mergeByIdAnchor(videos, oldCache);
-  const meta = await loadSyncMeta();
-
   await reportProgress(onProgress, {
     type: 'quick',
     phase: 'saving',
@@ -163,7 +163,7 @@ export async function syncWatchLaterQuick(
     cachedVideoCount: nextCache.length,
     syncedPlaylistId: meta.syncedPlaylistId,
     syncedPlaylistTitle: playlistTitle ?? meta.syncedPlaylistTitle,
-  });
+  }, session.dataSyncId);
 
   return {
     freshCount: videos.length,
@@ -217,11 +217,10 @@ export async function syncWatchLaterFull(
       startedAt,
     });
 
-    const [sapisidCookie, sessionInfo, settings, meta] = await Promise.all([
+    const { session, settings } = options;
+    const [sapisidCookie, meta] = await Promise.all([
       buildSapisidCookie(),
-      loadSessionInfo(),
-      loadSettings(),
-      loadSyncMeta(),
+      loadSyncMeta(session.dataSyncId, settings.playlistId),
     ]);
 
     // Browser HTTP cache absorbs repeated checks within max-age; always refresh before full sync so retries can pick up fixes.
@@ -231,7 +230,7 @@ export async function syncWatchLaterFull(
 
     const client = await createWatchLaterClient(
       sapisidCookie,
-      sessionInfo,
+      session,
       settings.playlistId,
       options.signal,
     );
@@ -266,7 +265,7 @@ export async function syncWatchLaterFull(
       bgLogger.warn('Playlist', 'Full sync could not map any of the playlist video candidates.');
     }
 
-    await saveSyncResult(videos, buildFullSyncMeta(meta, videos.length, settings.playlistId, playlistTitle));
+    await saveSyncResult(videos, buildFullSyncMeta(meta, videos.length, settings.playlistId, playlistTitle), session.dataSyncId);
     return { videoCount: videos.length };
   });
 }

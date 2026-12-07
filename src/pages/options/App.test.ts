@@ -30,11 +30,11 @@ describe('popup announcements', () => {
   it('appears below onboarding and remembers only an explicit dismissal', async () => {
     let lastDismissedAnnouncementId: string | undefined;
     const sendMessage = vi.fn(async (message: { type: string; id?: string }) => {
-      if (message.type === 'GET_STORAGE_STATUS') return { status: 'ready', version: 1 };
+      if (message.type === 'GET_STORAGE_STATUS') return { status: 'ready', version: 2 };
       lastDismissedAnnouncementId = message.id;
       return { ok: true };
     });
-    const get = vi.fn(async () => ({ storageSchemaVersion: 1, lastDismissedAnnouncementId }));
+    const get = vi.fn(async () => ({ storageSchemaVersion: 2, lastDismissedAnnouncementId }));
     vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { local: { get } } });
     let announcement = { id: 'incident', title: 'Watch Later sync may fail', body: 'We are investigating.' };
     const firstResponse = Promise.withResolvers<Response>();
@@ -60,7 +60,7 @@ describe('popup announcements', () => {
     await fireEvent.click(dismiss);
     expect(screen.queryByText(announcement.title)).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveFocus();
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'DISMISS_ANNOUNCEMENT', id: 'incident', storageSchemaVersion: 1 });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'DISMISS_ANNOUNCEMENT', id: 'incident', storageSchemaVersion: 2 });
     second.unmount();
 
     announcement = { ...announcement, title: 'We identified the sync issue' };

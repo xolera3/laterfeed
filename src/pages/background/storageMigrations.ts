@@ -4,13 +4,14 @@ import {
   CURRENT_STORAGE_VERSION, StorageAccessError, runStorageIO,
   type StorageStatus,
 } from '../../shared/storageAccess';
-import { AccountSettingsSchema, AppSettingsSchema, SessionInfoSchema, DEFAULT_SETTINGS, DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
+import { AccountSettingsSchema, AppSettingsSchema, SessionInfoSchema, DEFAULT_SETTINGS } from '../../shared/schemas';
 import { runStorageMigrations, type StorageMigrationStep, type StorageMigrationStore } from './storageMigrationRunner';
+import { storageMigrationV2 } from './storageMigrationV2';
 
 const VersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 const IO_RETRY_DELAYS_MS = [1_000, 3_000] as const;
 // No released formats precede version 1. Add the first real transition here when needed.
-const migrations: readonly StorageMigrationStep[] = [];
+const migrations: readonly StorageMigrationStep[] = [storageMigrationV2];
 const storage: StorageMigrationStore = {
   get: async keys => {
     const result: Record<string, unknown> = await runStorageIO(() => chrome.storage.local.get([...keys]));
@@ -98,8 +99,6 @@ async function initializeCurrentSchema(): Promise<void> {
     settings: { ...DEFAULT_SETTINGS, enabled: false },
     accountSettings: { version: 1, profiles: {} },
     sessionInfo: {},
-    cachedVideos: [],
-    syncMeta: { cachedVideoCount: 0, syncedPlaylistId: DEFAULT_PLAYLIST_ID },
     syncLogs: [],
   };
   const current = await storage.get(Object.keys(defaults));

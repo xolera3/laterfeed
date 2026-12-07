@@ -124,7 +124,7 @@ Cold-load injection is best-effort if the bridge is late. Synthetic command refe
 
 Store complete preferences per full opaque `DATASYNC_ID`, with no TTL. `SESSION_INDEX` and `DELEGATED_SESSION_ID` remain request-routing fields. Captured YouTube behavior used the full datasync value to partition local profile data; this observation is not a public stability guarantee.
 
-Store each profile's preferences independently by full identity; new profiles use standard enabled defaults. Keep one video cache and one active scheduling projection in this iteration. Switching profiles clears that cache, while reindexing the same authenticated profile preserves it. This gives independent enablement/configuration without adding multi-cache retention or background sync for inactive profiles.
+Store preferences and video snapshots independently by full profile identity. New profiles use standard enabled defaults. Profile switches, reindexing and logout retain the stored snapshots. An authenticated document offers only its own profile’s cache. The active routing projection still selects the single profile eligible for network sync and scheduled work.
 
 Serialize transitions, preference writes, removals and sync startup in background. Network work remains cancellable outside that queue. Bind popup/shortcut actions to explicit document identity; unresolved identity preserves native rendering, and stale operations cannot target a different profile. Preserve the existing reload boundary for feed-setting changes.
 
@@ -135,7 +135,7 @@ The full delegated value includes both delegated profile and authorizing user. S
 ## [0007] Background-Owned Versioned Storage Migrations
 
 **Date:** 2026-10-26
-**Status:** Implemented; production migration registry is empty; browser upgrade validation is release work
+**Status:** Implemented; browser upgrade validation is release work
 
 ### Context
 

@@ -1,6 +1,6 @@
 # Storage initialization and migrations
 
-The extension has not been released, and the previous development build will be uninstalled. There is no production `0 → 1` conversion and no promise to import data written by older development builds. Storage schema version `1` is initialized directly. The production migration registry is currently empty; generic migration and journal behavior is exercised only with test fixtures.
+LaterFeed 1.0.0 shipped storage schema version `1`. There is no production `0 → 1` conversion or compatibility contract for earlier development builds. New installs initialize storage schema `2` directly. Released version-1 installs upgrade through the registered `1 → 2` step.
 
 `storageSchemaVersion` versions the complete persistent contract. `accountSettings.version` is a separate version for that document. The profile document contains only per-account profiles keyed by the full opaque YouTube `DATASYNC_ID`:
 
@@ -15,13 +15,15 @@ The extension has not been released, and the previous development build will be 
 
 Profile names are display labels, never identity. Profiles have no TTL and are not automatically deleted. The canonical `sessionInfo` stores both routing fields (`sessionIndex`, `delegatedSessionId`) and the stable profile identity (`dataSyncId`). The old top-level `sessionIndex` and `delegatedSessionId` keys are not part of the global storage contract or reader fallback chain.
 
-LaterFeed authentication adds the optional `laterfeedSession` local-storage document: `{ version: 1, origin, session: { accessToken, expiresAt, renewAfter, subjectId, account: { email } } }`, with nullable display email. Its absence means signed out. This is an addition to the current version-1 storage contract: existing profile/cache formats are preserved, current initialization and key-scoped writes retain it, and no global version bump or production migration is required. The background identity store validates it on load through the normal readiness gate. See [client session storage](extension-identity.md#client-ownership-and-storage).
+LaterFeed authentication adds the optional `laterfeedSession` local-storage document: `{ version: 1, origin, session: { accessToken, expiresAt, renewAfter, subjectId, account: { email } } }`, with nullable display email. Its absence means signed out. This is an addition to the version-1 storage contract: existing profile/cache formats are preserved, current initialization and key-scoped writes retain it, and no global version bump or production migration is required. The background identity store validates it on load through the normal readiness gate. See [client session storage](extension-identity.md#client-ownership-and-storage).
 
-## Version 1 initialization
+## Initialization and the version 1 upgrade
 
-On background startup, the coordinator validates existing version metadata and initializes the current schema directly. For each current-schema key, it supplies the current default only when the key is absent. It never overwrites an existing domain value to make initialization succeed. It validates the resulting preferences and session contract, then writes `storageSchemaVersion: 1` as the final commit. If validation or I/O fails, readiness remains blocked and existing values are left for explicit recovery; there is no blanket reset, cache clear, or conversion from old development formats.
+Fresh installs fill absent settings, profile, session and log keys with the current defaults. The background validates preferences and routing and writes `storageSchemaVersion: 2` last. Profile cache keys are created when a profile first saves a result. A failure leaves readiness blocked and existing values available for retry or recovery.
 
-Normal extension updates do not run a storage migration or clear account settings, profiles, session identity, or the video cache. Separate existing `onInstalled` work clears the opaque InnerTube cache, resets the full-sync failure counter, and refreshes remote configuration; those lifecycle actions are not storage-schema conversions.
+Version 1 atomically committed its active `sessionInfo` and cleared the global `cachedVideos` and `syncMeta` when their owner changed. The `1 → 2` step uses a signed-in stored session’s full `dataSyncId` to move that one snapshot to `cachedVideos:yt:<id>` and `syncMeta:yt:<id>`. The original cache source, video details and successful sync timestamps are preserved, including a successfully synchronized empty playlist. Other profiles fill their caches through ordinary sync. A signed-out or uninitialized version-1 state has no cache to move. A nonempty or previously synchronized snapshot without a verified owner fails validation without rewriting the source.
+
+The step verifies the replacement and removal of the two global keys before committing the version marker. Preferences, canonical session, authorization and unrelated keys are outside the step’s writes. Normal updates on the same storage schema skip migration. Existing `onInstalled` behavior separately clears the InnerTube and remote config caches and resets the active profile’s Full Sync retry counter.
 
 ## Ownership and readiness
 
@@ -40,7 +42,7 @@ The background registers event listeners synchronously, then gates domain work. 
 
 ## Migration journal and commit protocol
 
-The production registry is empty until a released schema change requires a step. Each future step must be immutable, ordered, gap-free, and declare the exact input keys, replacement values, removals, and output validation. Account profile records and their settings are protected data: every production step must demonstrate preservation of their identities and user choices in its conversion and regression tests. The generic runner applies the step's validated plan; it cannot infer the meaning of an arbitrary field conversion. A necessary account-data change needs an explicit reviewed product decision and its own preservation/recovery path. `storage.local.clear()` is never a migration strategy.
+Each production step must be immutable, ordered, gap-free, and declare the exact input keys, replacement values, removals, and output validation. Account profile records and their settings are protected data: every production step must demonstrate preservation of their identities and user choices in its conversion and regression tests. The generic runner applies the step's validated plan; it cannot infer the meaning of an arbitrary field conversion. A necessary account-data change needs an explicit reviewed product decision and its own preservation/recovery path. `storage.local.clear()` is never a migration strategy.
 
 For a registered step, the coordinator:
 
@@ -51,7 +53,7 @@ For a registered step, the coordinator:
 
 On restart, the engine validates and replays the recorded destination rather than recalculating from partially changed source data. If the marker already advanced, it verifies the committed destination before cleaning up the journal. The journal is in `storage.local`, never `storage.session`. The protocol provides restartable logical commits for cooperating extension contexts, not a browser transaction or rollback of earlier committed steps.
 
-Settings, profiles, session identity, video cache, sync metadata, logs, and remote configuration remain unchanged by a storage migration unless a future step explicitly declares the relevant keys and demonstrates why their format or ownership requires conversion. A migration that does not touch them must preserve them byte-for-byte. Unknown unrelated top-level keys remain untouched.
+Each step declares the keys it converts or removes and documents the required format or ownership change. A migration that does not touch them must preserve them byte-for-byte. Unknown unrelated top-level keys remain untouched.
 
 The InnerTube context cache lives separately under `innertube_context_cache`, outside `StorageSchema`. Its opaque `youtubei.js` payload is never decoded or transformed by storage migrations. The existing `onInstalled` handler clears this library cache on extension update, and the existing client-version-change policy may clear it as well; the library repopulates it through its normal request path. These are separate lifecycle invalidations, not consequences of changing `storageSchemaVersion`.
 
@@ -59,7 +61,7 @@ I/O failures retain the journal across the bounded automatic attempts and any su
 
 ## Developer workflow for persisted-data changes
 
-The optional `supportCapture` (recording/stopped policy) and `supportLogs` (bounded support history) keys are compatible additions at global version 1. Missing keys mean recording off and no history. Support readers validate only their own document at loading; invalid support data does not reset or block settings/cache/session. Existing writers update named keys and preserve support data; support controls never change `syncLogs` or user data. No migration or development-format/downgrade promise is introduced. JSON export's version 2 is a separate report format.
+The optional `supportCapture` (recording/stopped policy) and `supportLogs` (bounded support history) keys were compatible additions at global version 1. Missing keys mean recording off and no history. Support readers validate only their own document at loading; invalid support data does not reset or block settings/cache/session. Existing writers update named keys and preserve support data; support controls never change `syncLogs` or user data. No migration or development-format/downgrade promise is introduced. JSON export's version 2 is a separate report format.
 
 Profile-setting additions are normalized through `AppSettingsSchema` before use and save. `showNotifications` defaults to `true`, so profiles created before the field existed retain notifications without a global storage-version change.
 
@@ -76,10 +78,10 @@ Before editing persisted data, inventory every reader/writer and classify the ch
 5. **Verification:** add fixtures for the actual released source shape, valid and malformed profile documents, skipped releases, and interruption at each journal/apply/verify/marker/cleanup boundary. Test normal extension updates separately from storage migrations. Keep test-only engine fixtures out of the production registry.
 6. **Release:** exercise old code reading new data and new code reading the prior released version before publishing. Test stable extension IDs, open options/YouTube contexts, offline/restart, and both Chrome and Firefox. Do not promise automatic downgrade compatibility; a rollback plan must be validated against the exact old package and new data shape.
 
-Once a step ships, do not rewrite its historical schema or output. Correct released data with a new forward repair step. The first production migration will be `1 → 2` only if a future change actually needs one.
+Once a step ships, do not rewrite its historical schema or output. Correct released data with a new forward repair step. After version 2 commits, the 1.0.0 package reports unsupported storage. Recovery after an upgrade requires a package that can read version 2.
 
 ## Validation status
 
 Migration initialization, recovery, and preservation behavior are covered by the storage migration and background tests. Run the repository verification commands against the current tree; historical test results are not release evidence.
 
-The recovery UI was also inspected in a local browser preview with mocked Chrome APIs: compact/wide layouts, disabled controls, keyboard access to diagnostics, and Retry restoring editable settings. These observations and test-only migration fixtures do not establish real browser update behavior. No public release upgrade has occurred. Chrome and Firefox package-update validation remains a release gate; distinguish those observations from unit tests in the eventual release record.
+The recovery UI was also inspected in a local browser preview with mocked Chrome APIs: compact/wide layouts, disabled controls, keyboard access to diagnostics, and Retry restoring editable settings. These observations and test-only migration fixtures do not establish real browser update behavior. Verify the `1 → 2` upgrade with the released 1.0.0 package in Chrome and Firefox before shipping and record the browser results separately from unit tests.

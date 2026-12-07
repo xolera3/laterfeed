@@ -1,5 +1,6 @@
 /** On-demand support snapshot. Each source can fail without losing the rest. */
 import * as v from 'valibot';
+import { syncAlarmLabel } from '../../shared/syncAlarms';
 import {
   loadSettings, loadSyncLogs, loadCachedVideos, loadSessionInfo,
   loadSyncMeta, loadRemoteConfigState, loadSyncProgress,
@@ -102,20 +103,21 @@ async function collect<T>(
 
 export async function generateDiagnosticsPayload(): Promise<string> {
   const collection: Record<string, CollectionStatus> = {};
+  const activeSession = collect('session', loadSessionInfo, collection);
   const [settings, meta, logs, videos, session, tab, bytes, alarms, authCookie, progress, context, remote, storageSchema, supportRecording] = await Promise.all([
     collect('settings', loadSettings, collection),
-    collect('syncMeta', loadSyncMeta, collection),
+    collect('syncMeta', async () => loadSyncMeta((await activeSession)?.dataSyncId), collection),
     collect('logs', loadSyncLogs, collection),
     collect('cache', async () => {
-      const cached = await loadCachedVideos();
+      const cached = await loadCachedVideos((await activeSession)?.dataSyncId);
       return { count: cached.length, watchedPercentages: cached.map(video => video.percentDurationWatched) };
     }, collection),
-    collect('session', loadSessionInfo, collection),
+    activeSession,
     getTabDiagnostics(),
     collect('storageUsage', () => chrome.storage.local.getBytesInUse?.(null), collection),
     collect('alarms', async () => {
       const scheduled = await chrome.alarms?.getAll?.();
-      return scheduled?.map(alarm => ({ name: alarm.name, scheduledTime: alarm.scheduledTime, periodInMinutes: alarm.periodInMinutes }));
+      return scheduled?.map(alarm => ({ name: syncAlarmLabel(alarm.name) ?? alarm.name, scheduledTime: alarm.scheduledTime, periodInMinutes: alarm.periodInMinutes }));
     }, collection),
     collect('authCookies', async () => chrome.cookies ? !!(await findSapisidCookie()) : undefined, collection),
     collect('syncProgress', () => chrome.storage.session ? loadSyncProgress() : undefined, collection),

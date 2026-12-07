@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handleSessionReport, saveAccountSettings, SESSION_CHANGE_FULL_SYNC_ALARM_NAME, SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES } from './sessionCoordinator';
+import { handleSessionReport, saveAccountSettings } from './sessionCoordinator';
 import { hasPlusAccess } from './plusAccount';
 vi.mock('./plusAccount', () => ({ hasPlusAccess: vi.fn(async () => true) }));
 import * as storage from '../../shared/storage';
@@ -32,7 +32,6 @@ vi.mock('./syncRunner', () => ({
 }));
 
 vi.mock('./alarms', () => ({
-  SESSION_CHANGE_FULL_SYNC_ALARM_NAME: 'yt-wl-install-full-sync',
   setupAlarms: vi.fn(() => Promise.resolve()),
   clearAllAlarms: vi.fn(() => Promise.resolve()),
   syncAlarmsOnSettingsChange: vi.fn(() => Promise.resolve()),
@@ -44,18 +43,9 @@ describe('sessionCoordinator', () => {
     await expect(saveAccountSettings('account-a||', { ...DEFAULT_SETTINGS, displayMode: 'full-feed' })).rejects.toThrow('Plus access is required');
     expect(storage.saveSettings).not.toHaveBeenCalled();
   });
-  let mockAlarmCreate: ReturnType<typeof vi.fn>;
-
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS });
-    mockAlarmCreate = vi.fn().mockResolvedValue(true);
-
-    globalThis.chrome = {
-      alarms: {
-        create: mockAlarmCreate,
-      },
-    } as unknown as typeof chrome;
   });
 
   it('returns unchanged when reporting the identical session', async () => {
@@ -76,13 +66,10 @@ describe('sessionCoordinator', () => {
 
     expect(result).toEqual({ status: 'transitioned', session: { sessionIndex: 0, dataSyncId: 'account-a||' } });
     expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
-    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: 0, dataSyncId: 'account-a||' }, { preserveCache: false });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: 0, dataSyncId: 'account-a||' });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.setupAlarms).toHaveBeenCalled();
-    expect(mockAlarmCreate).toHaveBeenCalledWith(SESSION_CHANGE_FULL_SYNC_ALARM_NAME, {
-      delayInMinutes: SESSION_CHANGE_FULL_SYNC_DELAY_MINUTES,
-    });
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(String));
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
   it('handles account switch (0 -> 1)', async () => {
@@ -92,23 +79,22 @@ describe('sessionCoordinator', () => {
 
     expect(result).toEqual({ status: 'transitioned', session: { sessionIndex: 1, delegatedSessionId: 'brand2', dataSyncId: 'brand2||user' } });
     expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
-    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: 1, delegatedSessionId: 'brand2', dataSyncId: 'brand2||user' }, { preserveCache: false });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: 1, delegatedSessionId: 'brand2', dataSyncId: 'brand2||user' });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.setupAlarms).toHaveBeenCalled();
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(String));
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
-  it('reports a committed account transition and starts quick sync when alarm setup fails', async () => {
+  it('reports a committed account transition when alarm setup fails', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
     vi.mocked(alarms.setupAlarms).mockRejectedValueOnce(new Error('Periodic alarm failed'));
-    mockAlarmCreate.mockRejectedValueOnce(new Error('Session alarm failed'));
 
     const nextSession = { sessionIndex: 1, dataSyncId: 'account-b||' };
     const result = await handleSessionReport(nextSession);
 
     expect(result).toEqual({ status: 'transitioned', session: nextSession });
-    expect(storage.resetAccountSession).toHaveBeenCalledWith(nextSession, { preserveCache: false });
-    expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'session-switch', expect.any(String));
+    expect(storage.resetAccountSession).toHaveBeenCalledWith(nextSession);
+    expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
   it('handles logout (0 -> null) cleanly without sync', async () => {
@@ -118,7 +104,7 @@ describe('sessionCoordinator', () => {
 
     expect(result).toEqual({ status: 'logged_out' });
     expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
-    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null }, { preserveCache: false });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.clearAllAlarms).toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
@@ -131,7 +117,7 @@ describe('sessionCoordinator', () => {
 
     expect(result).toEqual({ status: 'logged_out' });
     expect(syncRunner.cancelActiveSync).toHaveBeenCalled();
-    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null }, { preserveCache: false });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null });
     expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalled();
     expect(alarms.clearAllAlarms).toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
@@ -142,7 +128,7 @@ describe('sessionCoordinator', () => {
     vi.mocked(alarms.clearAllAlarms).mockRejectedValueOnce(new Error('Could not clear alarms'));
 
     await expect(handleSessionReport({ sessionIndex: null })).resolves.toEqual({ status: 'logged_out' });
-    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null }, { preserveCache: false });
+    expect(storage.resetAccountSession).toHaveBeenCalledWith({ sessionIndex: null });
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
@@ -151,7 +137,7 @@ describe('sessionCoordinator', () => {
     const result = await handleSessionReport({ sessionIndex: 2, dataSyncId: 'account-a||' });
     expect(result).toEqual({ status: 'unchanged' });
     expect(storage.resetAccountSession).toHaveBeenCalledWith(
-      { sessionIndex: 2, dataSyncId: 'account-a||' }, { preserveCache: true },
+      { sessionIndex: 2, dataSyncId: 'account-a||' },
     );
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
@@ -161,7 +147,6 @@ describe('sessionCoordinator', () => {
     vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS, enabled: false });
     expect(await handleSessionReport({ sessionIndex: 1, dataSyncId: 'account-b||' })).toEqual({ status: 'unchanged' });
     expect(alarms.clearAllAlarms).toHaveBeenCalled();
-    expect(mockAlarmCreate).not.toHaveBeenCalled();
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
@@ -175,11 +160,11 @@ describe('sessionCoordinator', () => {
     expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
   });
 
-  it('never preserves a logged-out cache even when a report retains the old identifier', async () => {
+  it('treats a signed-out report as logout even when it retains the old identifier', async () => {
     vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'account-a||' });
     await handleSessionReport({ sessionIndex: null, dataSyncId: 'account-a||' });
     expect(storage.resetAccountSession).toHaveBeenCalledWith(
-      { sessionIndex: null, dataSyncId: 'account-a||' }, { preserveCache: false },
+      { sessionIndex: null, dataSyncId: 'account-a||' },
     );
   });
 
@@ -196,9 +181,9 @@ describe('sessionCoordinator', () => {
     release();
     await Promise.all([first, second]);
     expect(storage.resetAccountSession).toHaveBeenNthCalledWith(1,
-      { sessionIndex: 1, dataSyncId: 'account-b||' }, { preserveCache: false });
+      { sessionIndex: 1, dataSyncId: 'account-b||' });
     expect(storage.resetAccountSession).toHaveBeenNthCalledWith(2,
-      { sessionIndex: 2, dataSyncId: 'account-c||' }, { preserveCache: false });
+      { sessionIndex: 2, dataSyncId: 'account-c||' });
   });
 
   it('keeps subsequent transitions usable after a storage failure', async () => {
@@ -225,7 +210,7 @@ describe('sessionCoordinator', () => {
     await expect(saveAccountSettings('account-a||', nextSettings)).resolves.toBeUndefined();
 
     expect(storage.saveSettings).toHaveBeenCalledWith(nextSettings, 'account-a||');
-    expect(alarms.syncAlarmsOnSettingsChange).toHaveBeenCalledWith(DEFAULT_SETTINGS, nextSettings);
+    expect(alarms.syncAlarmsOnSettingsChange).toHaveBeenCalledWith('account-a||', DEFAULT_SETTINGS, nextSettings);
   });
 
   it('starts full sync only after an active profile saves a different playlist', async () => {

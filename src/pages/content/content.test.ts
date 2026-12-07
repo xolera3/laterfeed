@@ -42,7 +42,9 @@ beforeEach(async () => {
     settings: id ? settings.get(id) ?? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, enabled: false },
     sessionInfo: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     syncMeta: { syncedPlaylistId, cachedVideoCount: 1, lastQuickSyncTime: 1000 },
-    videos: [{ id: 'saved-a', title: 'Saved A', thumbnailUrl: 'https://example.com/a.jpg' }],
+    videos: !id ? [] : id === 'profile-a||'
+      ? [{ id: 'saved-a', title: 'Saved A', thumbnailUrl: 'https://example.com/a.jpg' }]
+      : [{ id: 'saved-b', title: 'Saved B', thumbnailUrl: 'https://example.com/b.jpg' }],
   }));
   boundary.messages.mockResolvedValue({ status: 'unchanged' });
   vi.stubGlobal('chrome', {
@@ -82,7 +84,7 @@ describe('profile-bound isolated content bridge', () => {
     boundary.messages.mockResolvedValue({ status: 'transitioned' });
     await report({ sessionIndex: 0, dataSyncId: 'profile-b||' });
     expect(latestBridge()).toMatchObject({ settingsAccountId: 'profile-b||', settings: { enabled: false } });
-    expect(latestBridge().videos).toEqual([]);
+    expect(latestBridge().videos.map(video => video.id)).toEqual(['saved-b']);
     expect(boundary.messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'OPPORTUNISTIC_SYNC' }));
     expect(boundary.toast.show).not.toHaveBeenCalled();
   });
@@ -99,7 +101,7 @@ describe('profile-bound isolated content bridge', () => {
     expect(reply).toHaveBeenCalledWith(null);
     await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     expect(boundary.messages).toHaveBeenCalledWith({
-      type: 'REPORT_SESSION', storageSchemaVersion: 1, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+      type: 'REPORT_SESSION', storageSchemaVersion: 2, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     });
   });
 
@@ -155,6 +157,7 @@ describe('profile-bound isolated content bridge', () => {
     boundary.messages.mockClear();
     await report({ sessionIndex: 1, dataSyncId: 'profile-b||' });
     expect(latestBridge().settingsAccountId).toBe('profile-b||');
+    expect(latestBridge().videos.map(video => video.id)).toEqual(['saved-b']);
     expect(boundary.messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'REPORT_SESSION' }));
   });
 
@@ -172,7 +175,7 @@ describe('profile-bound isolated content bridge', () => {
     await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-b||', playlistId: 'WL' });
     expect(boundary.messages).not.toHaveBeenCalled();
     await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
-    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 1, videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
+    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 2, videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
   });
 
   it('ignores a delayed report completion after the tab has selected another profile', async () => {
@@ -180,7 +183,7 @@ describe('profile-bound isolated content bridge', () => {
     boundary.messages.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     const first = report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     await vi.waitFor(() => expect(boundary.messages).toHaveBeenCalledWith({
-      type: 'REPORT_SESSION', storageSchemaVersion: 1, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+      type: 'REPORT_SESSION', storageSchemaVersion: 2, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     }));
     // Existing preferences/cache reach MAIN while the worker's transition is pending.
     expect(latestBridge().settingsAccountId).toBe('profile-a||');

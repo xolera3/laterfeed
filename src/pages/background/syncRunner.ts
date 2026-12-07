@@ -1,11 +1,13 @@
 /** Sync execution pipeline: guard checks, quick/full performers, in-flight lock. */
 
-import { syncWatchLaterFull, syncWatchLaterQuick } from './sync';
+import { syncWatchLaterFull, syncWatchLaterQuick, type SyncOptions } from './sync';
 import {
   clearSyncProgress,
+  loadLastOpportunisticAttemptTime,
   loadSessionInfo,
   loadSettings,
   loadSyncMeta,
+  saveLastOpportunisticAttemptTime,
   saveSyncMeta,
   saveSyncProgress,
 } from '../../shared/storage';
@@ -24,11 +26,12 @@ import { runAccountOperation } from './accountOperations';
 import { logger } from '../../shared/logger';
 
 const log = logger.withContext('Sync');
+const OPPORTUNISTIC_COOLDOWN_MS = 5 * 60_000;
 
 interface ActiveSync {
   id: string;
   type: SyncType;
-  dataSyncId: string | undefined;
+  dataSyncId: string;
   controller: AbortController;
   finishing: boolean;
   result: Promise<SyncResult>;
@@ -72,24 +75,20 @@ function logSyncOutcome(trigger: string, syncType: SyncType, videoCount: number)
   bgLogger.info('Sync', `${trigger}: ${syncType} synced ${videoCount} videos`);
 }
 
-/** Pure guard: returns a reason string if sync cannot proceed, null if it can. No side effects. */
-async function canRunSync(syncType: SyncType, trigger: string, dataSyncId?: string): Promise<string | null> {
-  const settings = await loadSettings();
-  if (!settings.enabled) return 'Extension is disabled';
-
-  const sessionInfo = await loadSessionInfo();
-  if (dataSyncId !== undefined && dataSyncId !== sessionInfo.dataSyncId) {
-    return 'Sync skipped: Switch to this YouTube account first';
-  }
-  const sessionBlockReason = getSessionSyncBlockReason(sessionInfo);
-  if (sessionBlockReason) {
-    return `Sync aborted: ${sessionBlockReason}`;
-  }
-
+/** Check source and freshness under the same queue that claims a run. */
+async function checkSyncStart(syncType: SyncType, trigger: string, { session, settings }: SyncOptions): Promise<string | null> {
   if (syncType === 'quick') {
-    const meta = await loadSyncMeta();
+    const meta = await loadSyncMeta(session.dataSyncId, settings.playlistId);
     if (settings.playlistId !== meta.syncedPlaylistId) {
       return 'Sync skipped: Playlist changed, full sync required';
+    }
+    if (trigger === 'tab-activation') {
+      const now = Date.now();
+      const lastSuccess = Math.max(meta.lastQuickSyncTime ?? 0, meta.lastFullSyncTime ?? 0);
+      if (now - lastSuccess < Number(settings.syncInterval) * 60_000) return 'Sync cache is fresh';
+      const lastAttempt = await loadLastOpportunisticAttemptTime(session.dataSyncId);
+      if (lastAttempt !== null && now - lastAttempt < OPPORTUNISTIC_COOLDOWN_MS) return 'Sync cooldown is active';
+      await saveLastOpportunisticAttemptTime(now, session.dataSyncId);
     }
   }
 
@@ -120,14 +119,23 @@ async function canRunSync(syncType: SyncType, trigger: string, dataSyncId?: stri
 }
 
 // Quick sync reports failures without scheduling retries.
-async function performQuickSync(trigger: string, signal: AbortSignal, reportProgress: (progress: SyncProgress) => Promise<void>): Promise<SyncResult> {
+async function performQuickSync(trigger: string, options: SyncOptions, reportProgress: (progress: SyncProgress) => Promise<void>): Promise<SyncResult> {
+  const { signal, settings, session } = options;
   try {
     if (signal.aborted) {
       return abortedSync('quick', signal, 'Sync superseded');
     }
-    const outcome = await syncWatchLaterQuick(reportProgress, { signal });
+    const outcome = await syncWatchLaterQuick(reportProgress, options);
     if (signal.aborted) {
       return abortedSync('quick', signal, 'Sync superseded');
+    }
+    if (trigger === 'tab-activation') {
+      try {
+        const meta = await loadSyncMeta(session.dataSyncId, settings.playlistId);
+        await setupQuickSyncAlarm(session.dataSyncId, settings, meta);
+      } catch (error) {
+        bgLogger.error('Alarms', 'Could not reschedule Quick Sync after tab activation', error);
+      }
     }
     logSyncOutcome(trigger, 'quick', outcome.totalCached);
     return { ok: true, syncType: 'quick', freshCount: outcome.freshCount, totalCached: outcome.totalCached };
@@ -140,8 +148,8 @@ async function performQuickSync(trigger: string, signal: AbortSignal, reportProg
   }
 }
 
-async function recordFullSyncFailure(isTransient: boolean): Promise<void> {
-  const meta = await loadSyncMeta();
+async function recordFullSyncFailure(isTransient: boolean, dataSyncId: string, playlistId: string): Promise<void> {
+  const meta = await loadSyncMeta(dataSyncId, playlistId);
 
   if (!isTransient) {
     // Type 3 (Fatal): Abort any pending retry sequence and reset failure count
@@ -149,9 +157,9 @@ async function recordFullSyncFailure(isTransient: boolean): Promise<void> {
       await saveSyncMeta({
         ...meta,
         fullSyncFailureCount: 0,
-      });
+      }, dataSyncId);
     }
-    await clearFullSyncRetryAlarm();
+    await clearFullSyncRetryAlarm(dataSyncId);
     return;
   }
 
@@ -162,8 +170,8 @@ async function recordFullSyncFailure(isTransient: boolean): Promise<void> {
     await saveSyncMeta({
       ...meta,
       fullSyncFailureCount: 0,
-    });
-    await clearFullSyncRetryAlarm();
+    }, dataSyncId);
+    await clearFullSyncRetryAlarm(dataSyncId);
     bgLogger.info('Sync', 'Transient retry budget exhausted. Waiting for next scheduled full sync cycle.');
     return;
   }
@@ -171,27 +179,25 @@ async function recordFullSyncFailure(isTransient: boolean): Promise<void> {
   await saveSyncMeta({
     ...meta,
     fullSyncFailureCount: newCount,
-  });
-  await scheduleFullSyncRetry(newCount);
+  }, dataSyncId);
+  await scheduleFullSyncRetry(dataSyncId, newCount);
 }
 
-async function performFullSync(trigger: string, signal: AbortSignal, reportProgress: (progress: SyncProgress) => Promise<void>): Promise<SyncResult> {
+async function performFullSync(trigger: string, options: SyncOptions, reportProgress: (progress: SyncProgress) => Promise<void>): Promise<SyncResult> {
+  const { signal, settings, session } = options;
   try {
     if (signal.aborted) {
       return abortedSync('full', signal, 'Sync superseded');
     }
-    const settings = await loadSettings();
-    const outcome = await syncWatchLaterFull(settings.maxVideos, reportProgress, { signal });
+    const outcome = await syncWatchLaterFull(settings.maxVideos, reportProgress, options);
     if (signal.aborted) {
       return abortedSync('full', signal, 'Sync superseded');
     }
     try {
-      await setupFullSyncAlarm();
-    } catch (error) {
-      bgLogger.error('Alarms', 'Could not schedule the next full sync after a successful full sync', error);
-    }
-    try {
-      await setupQuickSyncAlarm({ immediate: false });
+      const meta = await loadSyncMeta(session.dataSyncId, settings.playlistId);
+      try { await setupFullSyncAlarm(session.dataSyncId, settings, meta); }
+      catch (error) { bgLogger.error('Alarms', 'Could not schedule the next full sync after a successful full sync', error); }
+      await setupQuickSyncAlarm(session.dataSyncId, settings, meta);
     } catch (error) {
       bgLogger.error('Alarms', 'Could not schedule the next quick sync after a successful full sync', error);
     }
@@ -203,7 +209,7 @@ async function performFullSync(trigger: string, signal: AbortSignal, reportProgr
     }
     const isTransient = isTransientSyncError(error);
     const message = syncFailureMessage(error);
-    await recordFullSyncFailure(isTransient).catch((err) =>
+    await recordFullSyncFailure(isTransient, session.dataSyncId, settings.playlistId).catch((err) =>
       bgLogger.error('Sync', 'Failed to record full sync failure', err),
     );
     bgLogger.error(
@@ -231,10 +237,19 @@ export async function startSync(
   trigger: string,
   dataSyncId?: string,
   runId: string = crypto.randomUUID(),
-): Promise<{ result: Promise<SyncResult> }> {
+): Promise<{ result: Promise<SyncResult>; started?: true }> {
   const session = await loadSessionInfo();
   if (dataSyncId !== undefined && dataSyncId !== session.dataSyncId) {
     return { result: Promise.resolve({ ok: false, syncType, error: 'Sync skipped: Switch to this YouTube account first' }) };
+  }
+  const settings = await loadSettings();
+  if (!settings.enabled) {
+    return { result: Promise.resolve({ ok: false, syncType, error: 'Extension is disabled' }) };
+  }
+  const sessionBlockReason = getSessionSyncBlockReason(session);
+  if (sessionBlockReason || !session.dataSyncId) {
+    const reason = sessionBlockReason ?? 'Please open or refresh YouTube to identify this account.';
+    return { result: Promise.resolve({ ok: false, syncType, error: `Sync aborted: ${reason}` }) };
   }
   if (activeSync) {
     // Full sync is a superset of quick sync — preempt the in-flight quick sync
@@ -249,25 +264,21 @@ export async function startSync(
   }
 
   const controller = new AbortController();
+  const options = { signal: controller.signal, session: { ...session, dataSyncId: session.dataSyncId }, settings };
+  const blockedReason = await checkSyncStart(syncType, trigger, options);
+  if (blockedReason) {
+    bgLogger.debug('Sync', `Sync skipped (${trigger}): ${blockedReason}`);
+    return { result: Promise.resolve({ ok: false, syncType, error: blockedReason }) };
+  }
   const reportProgress = (progress: SyncProgress) => {
     if (progress.phase === 'saving') run.finishing = true;
     return saveSyncProgress({ ...progress, runId, dataSyncId: session.dataSyncId });
   };
 
-  const runningSync = (async (): Promise<SyncResult> => {
-    const blockedReason = await canRunSync(syncType, trigger, dataSyncId);
-    if (blockedReason) {
-      bgLogger.info('Sync', `Sync aborted (${trigger}): ${blockedReason}`);
-      return { ok: false, syncType, error: blockedReason };
-    }
-
-    if (controller.signal.aborted) return abortedSync(syncType, controller.signal, 'Sync superseded');
-
-    log.event('sync-started', { type: syncType, trigger });
-    return syncType === 'quick'
-      ? performQuickSync(trigger, controller.signal, reportProgress)
-      : performFullSync(trigger, controller.signal, reportProgress);
-  })().then(outcome => {
+  log.event('sync-started', { type: syncType, trigger });
+  const runningSync = Promise.resolve().then(() => syncType === 'quick'
+    ? performQuickSync(trigger, options, reportProgress)
+    : performFullSync(trigger, options, reportProgress)).then(outcome => {
     log.event('sync-finished', { type: syncType, trigger, ok: outcome.ok, ...(outcome.ok ? {} : { reason: outcome.error }) });
     return outcome;
   }).finally(async () => {
@@ -279,5 +290,5 @@ export async function startSync(
 
   const run: ActiveSync = { id: runId, type: syncType, dataSyncId: session.dataSyncId, controller, finishing: false, result: runningSync };
   activeSync = run;
-  return { result: runningSync };
+  return { result: runningSync, started: true };
 }

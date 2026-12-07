@@ -6,9 +6,10 @@ import { isSessionAnonymous } from '../../../shared/session';
 import type { AppSettings, SessionInfo } from '../../../shared/schemas';
 import type { SyncProgress, SyncMeta, SyncResult, SyncType } from '../../../shared/types';
 import {
-  accountSettingsKey, loadAccountSettings, loadAccountSnapshot,
-  loadSyncProgress, DEFAULT_SYNC_META,
+  accountSettingsKey, loadAccountSettings, loadSessionInfo,
+  loadSyncMeta, loadSyncProgress, DEFAULT_SYNC_META,
 } from '../../../shared/storage';
+import { profileSyncMetaKey } from '../../../shared/storageSchemas/v2';
 import { logger } from '../../../shared/logger';
 import { StorageAccessError, requestStorageReady, withStorageVersion } from '../../../shared/storageAccess';
 import type { StorageErrorCode } from '../../../shared/storageAccess';
@@ -104,11 +105,10 @@ export class SettingsStore {
     const revision = ++this.loadRevision;
     const editRevision = this.editRevision;
     try {
-      const [accountSettings, snapshot, progress] = await Promise.all([
-        loadAccountSettings(), loadAccountSnapshot(undefined, { includeVideos: false }), loadSyncProgress(),
+      const [accountSettings, session, progress] = await Promise.all([
+        loadAccountSettings(), loadSessionInfo(), loadSyncProgress(),
       ]);
       if (revision !== this.loadRevision || this.destroyed) return;
-      const { sessionInfo: session, syncMeta } = snapshot;
 
       // Preview the last saved profile before waiting for this document's identity.
       // Keep its display owner stable across retries; it never becomes a save target.
@@ -120,6 +120,9 @@ export class SettingsStore {
         }
       }
       const initialSession = this.boundAccount ? null : await resolveInitialSession(session);
+      const selectedId = initialSession?.state === 'resolved' ? initialSession.session.dataSyncId : this.selectedAccountId ?? undefined;
+      const selectedSettings = selectedId ? accountSettings.profiles[accountSettingsKey(selectedId)]?.settings : undefined;
+      const syncMeta = selectedId ? await loadSyncMeta(selectedId, selectedSettings?.playlistId) : { ...DEFAULT_SYNC_META };
       if (revision !== this.loadRevision || this.destroyed) return;
 
       this.activeAccountId = session.dataSyncId ?? null;
@@ -143,7 +146,7 @@ export class SettingsStore {
       if (editRevision === this.editRevision && (!this.selectedAccountId || !this.pendingSaves[accountSettingsKey(this.selectedAccountId)])) {
         this.settings = { ...(profile?.settings ?? DEFAULT_SETTINGS) };
       }
-      this.syncMeta = this.selectedAccountIsActive ? syncMeta : { ...DEFAULT_SYNC_META };
+      this.syncMeta = syncMeta;
       this.syncProgress = this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null;
       this.loaded = true;
       this.storageError = null;
@@ -339,7 +342,8 @@ export class SettingsStore {
       if (changes.storageSchemaVersion || changes.storageMigration) {
         this.loaded = false;
         void this.loadAll();
-      } else if (changes.accountSettings || changes.sessionInfo || changes.syncMeta) void this.loadAll();
+      } else if (changes.accountSettings || changes.sessionInfo
+        || (this.selectedAccountId && changes[profileSyncMetaKey(this.selectedAccountId)])) void this.loadAll();
     };
 
     chrome.storage?.session?.onChanged?.addListener(onSessionChange);
