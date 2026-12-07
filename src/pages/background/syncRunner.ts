@@ -120,7 +120,7 @@ async function checkSyncStart(syncType: SyncType, trigger: string, { session, se
 
 // Quick sync reports failures without scheduling retries.
 async function performQuickSync(trigger: string, options: SyncOptions, reportProgress: (progress: SyncProgress) => Promise<void>): Promise<SyncResult> {
-  const { signal, settings, session } = options;
+  const { signal } = options;
   try {
     if (signal.aborted) {
       return abortedSync('quick', signal, 'Sync superseded');
@@ -128,14 +128,6 @@ async function performQuickSync(trigger: string, options: SyncOptions, reportPro
     const outcome = await syncWatchLaterQuick(reportProgress, options);
     if (signal.aborted) {
       return abortedSync('quick', signal, 'Sync superseded');
-    }
-    if (trigger === 'tab-activation') {
-      try {
-        const meta = await loadSyncMeta(session.dataSyncId, settings.playlistId);
-        await setupQuickSyncAlarm(session.dataSyncId, settings, meta);
-      } catch (error) {
-        bgLogger.error('Alarms', 'Could not reschedule Quick Sync after tab activation', error);
-      }
     }
     logSyncOutcome(trigger, 'quick', outcome.totalCached);
     return { ok: true, syncType: 'quick', freshCount: outcome.freshCount, totalCached: outcome.totalCached };
@@ -193,14 +185,9 @@ async function performFullSync(trigger: string, options: SyncOptions, reportProg
     if (signal.aborted) {
       return abortedSync('full', signal, 'Sync superseded');
     }
-    try {
-      const meta = await loadSyncMeta(session.dataSyncId, settings.playlistId);
-      try { await setupFullSyncAlarm(session.dataSyncId, settings, meta); }
-      catch (error) { bgLogger.error('Alarms', 'Could not schedule the next full sync after a successful full sync', error); }
-      await setupQuickSyncAlarm(session.dataSyncId, settings, meta);
-    } catch (error) {
-      bgLogger.error('Alarms', 'Could not schedule the next quick sync after a successful full sync', error);
-    }
+    await clearFullSyncRetryAlarm(session.dataSyncId).catch(error => {
+      bgLogger.error('Alarms', 'Could not clear the retry alarm after a successful full sync', error);
+    });
     logSyncOutcome(trigger, 'full', outcome.videoCount);
     return { ok: true, syncType: 'full', videoCount: outcome.videoCount };
   } catch (error) {
@@ -219,6 +206,21 @@ async function performFullSync(trigger: string, options: SyncOptions, reportProg
     );
     return { ok: false, syncType: 'full', error: message };
   }
+}
+
+async function rescheduleAfterSync(syncType: SyncType, dataSyncId: string, playlistId: string): Promise<void> {
+  const session = await loadSessionInfo();
+  if (session.dataSyncId !== dataSyncId) return;
+  const settings = await loadSettings();
+  if (!settings.enabled || settings.playlistId !== playlistId) return;
+
+  const meta = await loadSyncMeta(dataSyncId, playlistId);
+  if (syncType === 'full') {
+    await setupFullSyncAlarm(dataSyncId, settings, meta, true).catch(error => {
+      bgLogger.error('Alarms', 'Could not schedule the next full sync after a successful full sync', error);
+    });
+  }
+  await setupQuickSyncAlarm(dataSyncId, settings, meta);
 }
 
 export async function runSingleSync(
@@ -290,5 +292,15 @@ export async function startSync(
 
   const run: ActiveSync = { id: runId, type: syncType, dataSyncId: session.dataSyncId, controller, finishing: false, result: runningSync };
   activeSync = run;
-  return { result: runningSync, started: true };
+
+  // Account operations can await the run itself. Queue alarm updates only from caller-facing completion.
+  const result = runningSync.then(async outcome => {
+    if (outcome.ok && (syncType === 'full' || trigger === 'tab-activation')) {
+      await runAccountOperation(() => rescheduleAfterSync(syncType, run.dataSyncId, settings.playlistId)).catch(error => {
+        bgLogger.error('Alarms', 'Could not reconcile periodic alarms after sync', error);
+      });
+    }
+    return outcome;
+  });
+  return { result, started: true };
 }

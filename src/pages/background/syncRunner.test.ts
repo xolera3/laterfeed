@@ -3,6 +3,7 @@ import type { AppSettings, SessionInfo } from '../../shared/types';
 import * as storage from '../../shared/storage';
 import * as sync from './sync';
 import * as alarms from './alarms';
+import { runAccountOperation } from './accountOperations';
 import { bgLogger } from './backgroundLogger';
 import { cancelActiveSync, cancelRequestedSync, runSingleSync } from './syncRunner';
 
@@ -134,6 +135,29 @@ describe('syncRunner cancellation', () => {
     await expect(cancelRequestedSync('account-a||', runId)).resolves.toBe(false);
     commit.resolve({ videoCount: 20 });
     await expect(result).resolves.toMatchObject({ ok: true, videoCount: 20 });
+  });
+
+  it('lets a queued account switch drain a saving sync without recreating that profile’s alarms', async () => {
+    const commit = Promise.withResolvers<{ videoCount: number }>();
+    const switchStarted = Promise.withResolvers<void>();
+    vi.mocked(sync.syncWatchLaterFull).mockImplementationOnce(async (_limit, progress) => {
+      await progress?.({ type: 'full', phase: 'saving', fetched: 20, total: 500, page: 1, startedAt: 1000 });
+      return commit.promise;
+    });
+    const result = runSingleSync('full', 'manual', signedInSession.dataSyncId);
+    await vi.waitFor(() => expect(storage.saveSyncProgress).toHaveBeenCalledWith(expect.objectContaining({ phase: 'saving' })));
+    const switched = runAccountOperation(async () => {
+      switchStarted.resolve();
+      await cancelActiveSync();
+      vi.mocked(storage.loadSessionInfo).mockResolvedValue({ sessionIndex: 1, dataSyncId: 'account-b||' });
+    });
+    await switchStarted.promise;
+    commit.resolve({ videoCount: 20 });
+
+    await switched;
+    await expect(result).resolves.toMatchObject({ ok: true, videoCount: 20 });
+    expect(alarms.setupFullSyncAlarm).not.toHaveBeenCalled();
+    expect(alarms.setupQuickSyncAlarm).not.toHaveBeenCalled();
   });
 
   it('aborts sync with tab-required message when sessionIndex is undefined', async () => {
@@ -332,14 +356,19 @@ describe('syncRunner full sync error classification and retry handling', () => {
     expect(alarms.scheduleFullSyncRetry).not.toHaveBeenCalled();
   });
 
-  it('reschedules full and quick sync alarms when full sync succeeds', async () => {
-    vi.mocked(sync.syncWatchLaterFull).mockResolvedValue({ videoCount: 50 });
+  it('reschedules full and quick alarms with intervals saved during Full Sync', async () => {
+    const fetch = Promise.withResolvers<{ videoCount: number }>();
+    vi.mocked(sync.syncWatchLaterFull).mockReturnValueOnce(fetch.promise);
+    const result = runSingleSync('full', 'manual');
+    await vi.waitFor(() => expect(sync.syncWatchLaterFull).toHaveBeenCalledOnce());
+    const updatedSettings = { ...settings, syncInterval: '5', fullSyncInterval: '720' };
+    await runAccountOperation(async () => { vi.mocked(storage.loadSettings).mockResolvedValue(updatedSettings); });
+    fetch.resolve({ videoCount: 50 });
 
-    const result = await runSingleSync('full', 'manual');
-
-    expect(result).toEqual({ ok: true, syncType: 'full', videoCount: 50 });
-    expect(alarms.setupFullSyncAlarm).toHaveBeenCalled();
-    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledWith(signedInSession.dataSyncId, settings, expect.any(Object));
+    await expect(result).resolves.toEqual({ ok: true, syncType: 'full', videoCount: 50 });
+    expect(alarms.setupFullSyncAlarm).toHaveBeenCalledExactlyOnceWith(signedInSession.dataSyncId, updatedSettings, expect.any(Object), true);
+    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledExactlyOnceWith(signedInSession.dataSyncId, updatedSettings, expect.any(Object));
+    expect(alarms.clearFullSyncRetryAlarm).toHaveBeenCalledExactlyOnceWith(signedInSession.dataSyncId);
   });
 
   it('keeps a committed full sync successful when alarm rescheduling fails', async () => {
@@ -407,6 +436,19 @@ describe('opportunistic Quick Sync by profile', () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it('reschedules the quick alarm with the interval saved during tab-activation sync', async () => {
+    const fetch = Promise.withResolvers<{ freshCount: number; totalCached: number }>();
+    vi.mocked(sync.syncWatchLaterQuick).mockReturnValueOnce(fetch.promise);
+    const result = runSingleSync('quick', 'tab-activation', signedInSession.dataSyncId);
+    await vi.waitFor(() => expect(sync.syncWatchLaterQuick).toHaveBeenCalledOnce());
+    const updatedSettings = { ...settings, syncInterval: '5' };
+    await runAccountOperation(async () => { vi.mocked(storage.loadSettings).mockResolvedValue(updatedSettings); });
+    fetch.resolve({ freshCount: 1, totalCached: 1 });
+
+    await expect(result).resolves.toMatchObject({ ok: true });
+    expect(alarms.setupQuickSyncAlarm).toHaveBeenCalledExactlyOnceWith(signedInSession.dataSyncId, updatedSettings, expect.any(Object));
+  });
 
   it('keeps fresh caches usable on A → B → A without fetching or spending an attempt', async () => {
     cacheByProfile.set('account-a||', now - 60_000);
