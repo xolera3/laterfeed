@@ -250,16 +250,19 @@ function dispatchDomainMessage(
   }
 
   if (validMessage.type === 'REMOVE_CACHED_VIDEO') {
+    // The isolated content script binds the removal to its document's YouTube profile.
+    if (sender.frameId !== 0 || !sender.url?.startsWith('https://www.youtube.com/')) {
+      sendResponse({ ok: false });
+      return;
+    }
     runAccountOperation(async () => {
-      const [session, settings] = await Promise.all([loadSessionInfo(), loadSettings()]);
-      if (session.dataSyncId !== validMessage.dataSyncId || !settings.enabled
-        || settings.playlistId !== validMessage.playlistId) {
-        return { ok: false };
-      }
-      const meta = await loadSyncMeta(validMessage.dataSyncId, settings.playlistId);
-      if (meta.syncedPlaylistId !== validMessage.playlistId) return { ok: false };
-      await cancelActiveSync();
-      return { ok: await removeCachedVideo(validMessage.videoId, validMessage.dataSyncId) };
+      const { dataSyncId, playlistId, videoId } = validMessage;
+      const settings = await loadSettings(dataSyncId);
+      if (!settings.enabled || settings.playlistId !== playlistId) return { ok: false };
+      const meta = await loadSyncMeta(dataSyncId, playlistId);
+      if (meta.syncedPlaylistId !== playlistId) return { ok: false };
+      await cancelActiveSync(dataSyncId);
+      return { ok: await removeCachedVideo(videoId, dataSyncId) };
     }).then(sendResponse).catch((error: unknown) => {
       bgLogger.error('Cache', 'Failed to remove cached video', error);
       sendResponse({ ok: false });

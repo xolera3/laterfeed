@@ -233,7 +233,8 @@ const CachedRemovalSchema = v.object({
 function listenForVideoRemovals(): void {
   on(REMOVE_CACHED_VIDEO_EVENT, async (rawData) => {
     const result = v.safeParse(CachedRemovalSchema, rawData);
-    if (!result.success || result.output.dataSyncId !== getRoutedPageSession()?.dataSyncId) return;
+    const session = getRoutedPageSession();
+    if (!result.success || session?.sessionIndex == null || result.output.dataSyncId !== session.dataSyncId) return;
     try {
       await chrome.runtime.sendMessage(withStorageVersion({ type: 'REMOVE_CACHED_VIDEO', ...result.output }));
     } catch (err) {

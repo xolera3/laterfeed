@@ -334,24 +334,36 @@ describe('background service worker', () => {
       expect(sessionCoordinator.saveAccountSettings).not.toHaveBeenCalled();
     });
 
-    it('ignores a removal from an obsolete account or playlist', async () => {
-      for (const payload of [
-        { dataSyncId: 'account-b||', playlistId: 'WL' },
-        { dataSyncId: 'account-a||', playlistId: 'another-playlist' },
-      ]) {
-        const sendResponse = vi.fn();
-        messageListener({ type: 'REMOVE_CACHED_VIDEO', videoId: 'v1', ...payload }, {}, sendResponse);
-        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
-      }
+    const youtubeTab = { id: 'laterfeed', tab: { id: 4 }, frameId: 0, url: 'https://www.youtube.com/' };
+    const removal = { type: 'REMOVE_CACHED_VIDEO', dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'v1' };
+
+    it('rejects a removal for a stale playlist or cache source', async () => {
+      const stalePlaylistResponse = vi.fn();
+      messageListener({ ...removal, playlistId: 'another-playlist' }, youtubeTab, stalePlaylistResponse);
+      await vi.waitFor(() => expect(stalePlaylistResponse).toHaveBeenCalledWith({ ok: false }));
+
+      vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({ ...defaultSyncMeta, syncedPlaylistId: 'another-playlist' });
+      const staleCacheResponse = vi.fn();
+      messageListener(removal, youtubeTab, staleCacheResponse);
+      await vi.waitFor(() => expect(staleCacheResponse).toHaveBeenCalledWith({ ok: false }));
+
       expect(storage.removeCachedVideo).not.toHaveBeenCalled();
       expect(syncRunner.cancelActiveSync).not.toHaveBeenCalled();
     });
 
-    it('cancels current fetching before committing a matching removal', async () => {
+    it('rejects a removal from an options tab', async () => {
       const sendResponse = vi.fn();
-      messageListener({ type: 'REMOVE_CACHED_VIDEO', dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'v1' }, {}, sendResponse);
+      messageListener(removal, { ...youtubeTab, url: chrome.runtime.getURL('src/pages/options/index.html') }, sendResponse);
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: false }));
+      expect(storage.removeCachedVideo).not.toHaveBeenCalled();
+      expect(syncRunner.cancelActiveSync).not.toHaveBeenCalled();
+    });
+
+    it('drains sync for the matching profile before committing a removal', async () => {
+      const sendResponse = vi.fn();
+      messageListener(removal, youtubeTab, sendResponse);
       await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-      expect(syncRunner.cancelActiveSync).toHaveBeenCalledOnce();
+      expect(syncRunner.cancelActiveSync).toHaveBeenCalledExactlyOnceWith('account-a||');
       expect(storage.removeCachedVideo).toHaveBeenCalledWith('v1', 'account-a||');
       expect(vi.mocked(syncRunner.cancelActiveSync).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(storage.removeCachedVideo).mock.invocationCallOrder[0]);
     });

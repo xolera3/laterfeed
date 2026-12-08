@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Switching between YouTube accounts reuses each account’s saved playlist cache and only refreshes it when due. Existing cached videos and sync history carry over when updating from 1.0.0.
+- Removing a video updates the cache for the profile in that tab, even if another YouTube profile is active for background sync.
 
 ## [1.0.0] - 2026-12-06
 

@@ -39,10 +39,10 @@ interface ActiveSync {
 
 let activeSync: ActiveSync | null = null;
 
-/** Cancels the active sync and waits for its cleanup before an account reset. */
-export async function cancelActiveSync(): Promise<void> {
+/** Drain the active run before a mutation, optionally limited to a specific profile. */
+export async function cancelActiveSync(dataSyncId?: string): Promise<void> {
   const sync = activeSync;
-  if (!sync) return;
+  if (!sync || (dataSyncId !== undefined && sync.dataSyncId !== dataSyncId)) return;
   if (!sync.finishing) sync.controller.abort();
   await sync.result;
 }

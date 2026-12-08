@@ -168,14 +168,15 @@ describe('profile-bound isolated content bridge', () => {
     expect(reply).toHaveBeenCalledWith({ sessionIndex: 1, dataSyncId: 'profile-b||' });
   });
 
-  it('forwards removals with the owning profile and playlist, rejecting foreign events', async () => {
-    await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+  it('forwards removals only for the tab profile while another profile is active', async () => {
+    settings.set('profile-b||', DEFAULT_SETTINGS);
+    await report({ sessionIndex: 1, dataSyncId: 'profile-b||' });
     boundary.messages.mockClear();
     const remove = boundary.events.get('YTWL_REMOVE_CACHED_VIDEO');
-    await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-b||', playlistId: 'WL' });
-    expect(boundary.messages).not.toHaveBeenCalled();
     await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
-    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 2, videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
+    expect(boundary.messages).not.toHaveBeenCalled();
+    await remove?.({ videoId: 'saved-b', dataSyncId: 'profile-b||', playlistId: 'WL' });
+    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 2, videoId: 'saved-b', dataSyncId: 'profile-b||', playlistId: 'WL' });
   });
 
   it('ignores a delayed report completion after the tab has selected another profile', async () => {

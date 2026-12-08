@@ -106,6 +106,17 @@ describe('syncRunner cancellation', () => {
     expect(receivedSignal!.aborted).toBe(true);
   });
 
+  it('keeps another profile’s sync running during cache removal', async () => {
+    const fetch = Promise.withResolvers<{ freshCount: number; totalCached: number }>();
+    vi.mocked(sync.syncWatchLaterQuick).mockReturnValueOnce(fetch.promise);
+    const result = runSingleSync('quick', 'manual', signedInSession.dataSyncId);
+    await vi.waitFor(() => expect(sync.syncWatchLaterQuick).toHaveBeenCalledOnce());
+
+    await cancelActiveSync('account-b||');
+    fetch.resolve({ freshCount: 1, totalCached: 1 });
+    await expect(result).resolves.toMatchObject({ ok: true });
+  });
+
   it('cancels only the displayed run for the matching account without scheduling a retry', async () => {
     const runId = crypto.randomUUID();
     vi.mocked(sync.syncWatchLaterFull).mockImplementationOnce(async (_limit, _progress, { signal }) => {

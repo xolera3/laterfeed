@@ -134,6 +134,34 @@ describe('background storage and alarm lifecycle integration', () => {
     expect(stored.lastDismissedAnnouncementId).toBe('new-incident');
   });
 
+  it('updates the tab profile cache after another profile becomes active', async () => {
+    const video = { id: 'shared-video', title: 'Shared video', thumbnailUrl: 'https://example.com/thumb.jpg' };
+    const meta = { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastFullSyncTime: initialTime };
+    stored['cachedVideos:yt:profile-a||'] = [video];
+    stored['syncMeta:yt:profile-a||'] = meta;
+    stored['cachedVideos:yt:profile-b||'] = [video];
+    stored['syncMeta:yt:profile-b||'] = meta;
+    stored.accountSettings = { version: 1, profiles: {
+      'yt:profile-a||': { settings: DEFAULT_SETTINGS },
+      'yt:profile-b||': { settings: DEFAULT_SETTINGS },
+    } };
+    stored.sessionInfo = { sessionIndex: 1, dataSyncId: 'profile-b||' };
+    await activateWorker();
+
+    const response = await new Promise<unknown>(resolve => {
+      messageListener({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 2,
+        dataSyncId: 'profile-a||', playlistId: 'WL', videoId: video.id,
+      }, { id: 'test', frameId: 0, url: 'https://www.youtube.com/' }, resolve);
+    });
+
+    expect(response).toEqual({ ok: true });
+    expect(stored['cachedVideos:yt:profile-a||']).toEqual([]);
+    expect(stored['syncMeta:yt:profile-a||']).toEqual({ ...meta, cachedVideoCount: 0 });
+    expect(stored['cachedVideos:yt:profile-b||']).toEqual([video]);
+    expect(stored['syncMeta:yt:profile-b||']).toEqual(meta);
+    expect(stored.sessionInfo).toEqual({ sessionIndex: 1, dataSyncId: 'profile-b||' });
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
