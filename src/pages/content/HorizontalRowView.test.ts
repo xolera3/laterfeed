@@ -33,7 +33,8 @@ function mountRow(scrollTopRowWithWheel: boolean, searchEnabled = false): void {
     authorName: index === 4999 ? 'Tail Channel' : undefined,
   }));
   row = new HorizontalRowView(contents, videos, {}, scrollTopRowWithWheel, failure, searchEnabled
-    ? { playlistVideos: videos, currentOrder: videos, canIncludeWatched: false }
+    ? { playlistVideos: videos, currentOrder: videos, canIncludeWatched: false, canChoosePlaylistOrder: false,
+      visible: true, onVisibilityChange: vi.fn() }
     : undefined);
   row.mount();
   const element = row.root.querySelector('.ytwl-horizontal-viewport');
@@ -83,26 +84,34 @@ afterEach(() => {
 describe('custom viewport observable behavior', () => {
   it('updates the visible results in place and restores the original position when hidden', async () => {
     row.dispose();
+    const contents = document.getElementById('contents');
+    if (!contents) throw new Error('Missing native contents');
+    contents.style.paddingTop = '24px';
     mountRow(true, true);
     await tick();
     const root = row.root;
     const track = root.querySelector<HTMLElement>('.ytwl-horizontal-track');
     const trigger = root.querySelector<HTMLButtonElement>('.ytwl-search-trigger');
+    const hide = root.querySelector<HTMLButtonElement>('.ytwl-search-hide');
     const field = root.querySelector<HTMLInputElement>('input[type=search]');
-    if (!track || !trigger || !field) throw new Error('Missing search fixture');
+    if (!track || !trigger || !hide || !field) throw new Error('Missing search fixture');
+    expect(root.style.getPropertyValue('--ytwl-row-native-top-padding')).toBe('24px');
+    expect(viewport.style.padding).toBe('12px');
     const height = track.style.height;
     const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
     viewport.scrollLeft = 100 * 436;
     viewport.dispatchEvent(new Event('scroll'));
     await tick();
 
-    trigger.click();
+    field.focus();
     field.value = 'no matches';
     field.dispatchEvent(new Event('input'));
     await tick();
     expect(renderedIds()).toEqual([]);
     expect(track.style.height).toBe(height);
+    expect(viewport.style.padding).toBe('12px');
     expect(root.querySelector('.ytwl-horizontal-next')).toHaveProperty('hidden', true);
+    expect(root.querySelector('.ytwl-search-empty')).toHaveProperty('hidden', false);
     expect(document.activeElement).toBe(field);
 
     field.value = 'Tail Channel';
@@ -111,8 +120,9 @@ describe('custom viewport observable behavior', () => {
     expect(renderedIds()).toEqual(['video4999']);
     expect(viewport.scrollLeft).toBe(0);
     expect(track.style.height).toBe(height);
+    expect(root.querySelector('.ytwl-search-empty')).toHaveProperty('hidden', true);
 
-    trigger.click();
+    hide.click();
     await tick();
     expect(row.root).toBe(root);
     expect(viewport.scrollLeft).toBe(100 * 436);
@@ -129,10 +139,8 @@ describe('custom viewport observable behavior', () => {
     mountRow(true, true);
     await tick();
     const first = row.root.querySelector('[data-video-id="video0"]');
-    const trigger = row.root.querySelector<HTMLButtonElement>('.ytwl-search-trigger');
     const field = row.root.querySelector<HTMLInputElement>('input[type=search]');
-    if (!first || !trigger || !field) throw new Error('Missing search fixture');
-    trigger.click();
+    if (!first || !field) throw new Error('Missing search fixture');
     field.value = 'Saved';
     field.dispatchEvent(new Event('input'));
     await tick();
@@ -143,10 +151,9 @@ describe('custom viewport observable behavior', () => {
     row.dispose();
     mountRow(true, true);
     await tick();
-    const trigger = row.root.querySelector<HTMLButtonElement>('.ytwl-search-trigger');
-    const filters = row.root.querySelector<HTMLButtonElement>('.ytwl-search-filters-toggle');
-    const duration = row.root.querySelector<HTMLSelectElement>('select');
-    if (!trigger || !filters || !duration) throw new Error('Missing filter controls');
+    const hide = row.root.querySelector<HTMLButtonElement>('.ytwl-search-hide');
+    const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-presets [aria-label="Up to 10 minutes"]');
+    if (!hide || !duration) throw new Error('Missing filter controls');
     const pitch = 436;
     const initialOffset = 3 * pitch + 32;
     viewport.scrollLeft = initialOffset;
@@ -155,17 +162,13 @@ describe('custom viewport observable behavior', () => {
     const firstVisible = row.root.querySelector<HTMLElement>('[data-video-id="video3"]');
     expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);
 
-    trigger.click();
-    filters.click();
-    await tick();
-    duration.value = '10';
-    duration.dispatchEvent(new Event('change', { bubbles: true }));
+    duration.click();
     await tick();
     expect(viewport.scrollLeft).toBe(pitch + 32);
     expect(row.root.querySelector('[data-video-id="video3"]')).toBe(firstVisible);
     expect(firstVisible?.style.left).toBe(`${pitch}px`);
 
-    trigger.click();
+    hide.click();
     await tick();
     expect(viewport.scrollLeft).toBe(initialOffset);
     expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);

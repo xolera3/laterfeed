@@ -3,6 +3,7 @@ import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './feedLogging';
 import { isActivePage } from '../../shared/pageRouter';
+import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
 import { HorizontalRowView } from './HorizontalRowView';
 import { logger } from '../../shared/logger';
@@ -36,6 +37,7 @@ export class CustomHorizontalRow {
   private navigating = false;
   private waitingFailureReason: HorizontalRowFailureReason | undefined;
   private selection: CapturedSelection | null = null;
+  private searchPanelVisible: boolean | undefined;
 
   constructor(private readonly context: () => ModifyContext) {}
 
@@ -158,8 +160,9 @@ export class CustomHorizontalRow {
       return;
     }
     this.stopWaiting();
+    const shuffled = bridge.settings.videoOrder === 'shuffle';
     let order = bridge.videos;
-    if (bridge.settings.videoOrder === 'shuffle') {
+    if (shuffled) {
       const ordered = [...order];
       for (let index = ordered.length - 1; index > 0; index--) {
         const next = Math.floor(Math.random() * (index + 1));
@@ -181,6 +184,11 @@ export class CustomHorizontalRow {
       }, bridge.settings.scrollTopRowWithWheel,
       (reason, error) => this.fail(reason, error), {
         playlistVideos: bridge.videos, currentOrder: order, canIncludeWatched: bridge.settings.filterWatched,
+        canChoosePlaylistOrder: shuffled, visible: this.searchPanelVisible ?? bridge.searchPanelVisible ?? true,
+        onVisibilityChange: visible => {
+          this.searchPanelVisible = visible;
+          emit(SET_SEARCH_PANEL_VISIBILITY_EVENT, { visible });
+        },
       });
     this.mounted = { view, selection, home, grid, contents };
     view.mount();

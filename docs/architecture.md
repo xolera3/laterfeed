@@ -287,6 +287,7 @@ interface StorageSchema {
   [key: `syncMeta:yt:${string}`]: SyncMeta;
   remoteConfig?: RemoteConfigState;
   lastDismissedAnnouncementId?: string;
+  searchPanelVisible?: boolean;
 }
 
 interface RemoteConfig {
@@ -306,6 +307,8 @@ interface RemoteConfigState {
 Profile settings and video caches have no TTL; new profiles receive standard defaults, and `sessionInfo` stores the routing and profile identity fields. The global `storageSchemaVersion` is independent of the per-document `accountSettings.version`. See [storage migrations](storage-migrations.md) for readiness, recovery and migration behavior, and [ADR 0006](decisions.md#0006-profile-settings-by-full-youtube-datasync-identity) for the profile identity decision.
 
 The options UI binds YouTube settings to the active YouTube tab; it does not expose a selector for stored YouTube profiles. Before tab identity resolves, it can preview the last stored profile but cannot edit or sync it. An unreadable active YouTube tab never selects another profile as an editable fallback. The separate LaterFeed account panel displays the email returned by its API and uses the server-issued subject as its account identity; see [the client integration contract](extension-identity.md). Settings writes include the selected YouTube profile ID, and sync progress and controls apply only to the active sync profile. Existing per-document feed settings take effect on reload; switching document identity resets replay state and horizontal-row resources.
+
+The Scrollable Top Row toolbar preference applies to the installation. The isolated script reads `searchPanelVisible` with the account snapshot and includes it in `BridgePayload`. Showing or hiding the toolbar emits `YTWL_SET_SEARCH_PANEL_VISIBILITY` with a boolean `visible` field. The isolated script validates the field and the background accepts the write through versioned IPC from the top-level YouTube frame. The toggle updates the mounted row immediately. New documents read the persisted choice, with the toolbar visible by default.
 
 On popup mount, the options page makes one anonymous `GET /v1/extension/announcement` to its configured LaterFeed API origin with a three-second deadline. A valid active announcement appears below system warnings on the settings screen when its ID differs from `lastDismissedAnnouncementId`. YouTube session state does not gate the announcement. The close button hides the banner immediately and sends `DISMISS_ANNOUNCEMENT` to the background, which validates the sender and replaces the saved ID. Closing the popup does not save a dismissal. A failed request omits the banner. If dismissal storage is unavailable, a valid announcement can appear again on the next popup opening.
 
@@ -336,6 +339,7 @@ type CacheStatus = 'awaiting-session' | 'pending-sync' | 'synced-empty' | 'ready
 interface BridgePayload {
   videos: CachedVideo[];
   settings: AppSettings;
+  searchPanelVisible?: boolean;
   settingsAccountId?: string;
   cacheOwnerDataSyncId?: string;
   cacheStatus: CacheStatus;
@@ -347,6 +351,7 @@ type ExtensionMessage = { storageSchemaVersion: number } & (
   | { type: 'GET_STORAGE_STATUS' }
   | { type: 'RETRY_STORAGE_INITIALIZATION' }
   | { type: 'DISMISS_ANNOUNCEMENT'; id: string }
+  | { type: 'SET_SEARCH_PANEL_VISIBILITY'; payload: { visible: boolean } }
   | { type: 'MANUAL_SYNC'; dataSyncId?: string; runId?: string }
   | { type: 'FULL_SYNC'; dataSyncId?: string; runId?: string }
   | { type: 'CANCEL_SYNC'; dataSyncId: string; runId: string }

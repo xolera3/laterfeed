@@ -39,6 +39,8 @@ export const RemoteConfigSchema = v.object({
   }),
 });
 
+export const SearchPanelVisibilitySchema = v.object({ visible: v.boolean() });
+
 /** Internal message contract for chrome.runtime.sendMessage. */
 export const ExtensionMessageSchema = v.variant('type', [
   ...LaterFeedAccountMessageSchema.options,
@@ -47,6 +49,7 @@ export const ExtensionMessageSchema = v.variant('type', [
   v.object({ type: v.literal('GET_STORAGE_STATUS') }),
   v.object({ type: v.literal('RETRY_STORAGE_INITIALIZATION') }),
   v.object({ type: v.literal('DISMISS_ANNOUNCEMENT'), id: AnnouncementIdSchema }),
+  v.object({ type: v.literal('SET_SEARCH_PANEL_VISIBILITY'), payload: SearchPanelVisibilitySchema }),
   v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema), runId: v.optional(v.pipe(v.string(), v.uuid())) }),
   v.object({ type: v.literal('FULL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema), runId: v.optional(v.pipe(v.string(), v.uuid())) }),
   v.object({ type: v.literal('CANCEL_SYNC'), dataSyncId: DataSyncIdSchema, runId: v.pipe(v.string(), v.uuid()) }),

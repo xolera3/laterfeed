@@ -50,7 +50,7 @@ export function positionHorizontalSearchTrigger(root: HTMLElement, trigger: HTML
   const top = clipRect.top + (clipRect.height - height) / 2;
   if (width <= 0 || height <= 0 || rootRect.width <= 0 || clipRect.width <= 0
     || left < barRect.left - PLACEMENT_TOLERANCE || top < barRect.top
-    || top + height > barRect.bottom || barRect.bottom > rootRect.top) {
+    || top + height > barRect.bottom || barRect.bottom > rootRect.top + PLACEMENT_TOLERANCE) {
     reset();
     return;
   }

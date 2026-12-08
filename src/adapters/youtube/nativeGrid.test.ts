@@ -27,7 +27,9 @@ function fixture() {
 describe('native grid geometry boundary', () => {
   it('skips ads and measures one regular reference regardless of recommendation count', () => {
     const { contents, measureAd, measurements } = fixture();
-    expect(readNativeGridGeometry(contents)).toMatchObject({ width: 420, height: 336, gap: 16, columns: 4, rowWidth: 1728 });
+    contents.style.paddingTop = '24px';
+    expect(readNativeGridGeometry(contents)).toMatchObject({ width: 420, height: 336, gap: 16, columns: 4, rowWidth: 1728,
+      topPadding: 24 });
     expect(measureAd).not.toHaveBeenCalled();
     expect(measurements[0]).toHaveBeenCalledTimes(1);
     for (const measure of measurements.slice(1)) expect(measure).not.toHaveBeenCalled();

@@ -112,6 +112,7 @@ export interface StorageSchema {
   [key: ProfileSyncMetaKey]: SyncMeta;
   remoteConfig?: RemoteConfigState;
   lastDismissedAnnouncementId?: string;
+  searchPanelVisible?: boolean;
 }
 
 export interface SessionStorageSchema {
@@ -125,6 +126,7 @@ export interface BridgePayload {
   diagnosticDispatch?: number;
   videos: CachedVideo[];
   settings: AppSettings;
+  searchPanelVisible?: boolean;
   /** Source of the offered cache. Card commands use this playlist while settings define the next sync target. */
   cachePlaylistId: string | null;
   /** Whether the synced source playlist is known to be editable (undefined when unknown/empty). */

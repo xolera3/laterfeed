@@ -14,7 +14,7 @@ export function readNativeGridGeometry(contents: HTMLElement) {
     const rowWidth = Math.min(contents.clientWidth - gap, columns * (bounds.width + gap) - gap);
     if (rowWidth <= 0) return null;
     return { reference: card, width: bounds.width, height: bounds.height, gap, columns, rowWidth,
-      direction: style.direction };
+      direction: style.direction, topPadding: Number.parseFloat(style.paddingTop) || 0 };
   }
   return null;
 }

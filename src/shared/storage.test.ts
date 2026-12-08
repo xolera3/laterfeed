@@ -279,15 +279,25 @@ describe('per-account settings', () => {
 
     expect(chrome.storage.local.get).toHaveBeenCalledWith([
       'accountSettings', 'sessionInfo', 'cachedVideos:yt:account-a||', 'syncMeta:yt:account-a||',
+      'searchPanelVisible',
     ]);
   });
 
   it('uses disabled native defaults for an unresolved profile without reading settings', async () => {
     const snapshot = await loadAccountSnapshot(null);
 
-    expect(chrome.storage.local.get).not.toHaveBeenCalled();
+    expect(chrome.storage.local.get).toHaveBeenCalledExactlyOnceWith(['searchPanelVisible']);
     expect(snapshot.settings).toEqual({ ...DEFAULT_SETTINGS, enabled: false });
     expect(snapshot.videos).toEqual([]);
+  });
+
+  it('defaults the toolbar to visible and reads an explicit choice regardless of profile', async () => {
+    expect((await loadAccountSnapshot(null)).searchPanelVisible).toBe(true);
+    store.searchPanelVisible = 'false';
+    expect((await loadAccountSnapshot(accountA.dataSyncId)).searchPanelVisible).toBe(true);
+    store.searchPanelVisible = false;
+    expect((await loadAccountSnapshot(accountB.dataSyncId)).searchPanelVisible).toBe(false);
+    expect((await loadAccountSnapshot(null)).searchPanelVisible).toBe(false);
   });
 
   it('keeps the cache and its owner together when storage changes before a read settles', async () => {

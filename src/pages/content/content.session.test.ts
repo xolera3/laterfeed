@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../../shared/schemas';
 
 vi.mock('../../shared/storage', () => ({
   loadAccountSnapshot: vi.fn().mockResolvedValue({
+    searchPanelVisible: true,
     settings: { ...DEFAULT_SETTINGS, enabled: false },
     sessionInfo: {},
     syncMeta: { cachedVideoCount: 0 },

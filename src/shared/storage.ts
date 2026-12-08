@@ -96,6 +96,10 @@ export async function saveSettings(settings: AppSettings, dataSyncId?: string): 
   });
 }
 
+export function saveSearchPanelVisibility(visible: boolean): Promise<void> {
+  return set({ searchPanelVisible: visible });
+}
+
 // ---------------------------------------------------------------------------
 // Cached Videos
 // ---------------------------------------------------------------------------
@@ -273,23 +277,30 @@ function readSessionInfo(result: StorageResult): SessionInfo {
 
 export const DEFAULT_SYNC_META: SyncMeta = { cachedVideoCount: 0, syncedPlaylistId: DEFAULT_PLAYLIST_ID };
 
-/** Read the requested profile's preferences and cache in one storage snapshot. */
+/** Read the requested profile's settings, cache and toolbar preference in one snapshot. */
 export async function loadAccountSnapshot(dataSyncId: string | null): Promise<{
+  searchPanelVisible: boolean;
   settings: AppSettings;
   sessionInfo: SessionInfo;
   syncMeta: SyncMeta;
   videos: CachedVideo[];
 }> {
   if (dataSyncId === null) {
-    // Keep readiness gating for clients awaiting a document identity.
-    await ensureStorageAccess();
-    return { settings: readSettings({}, null), sessionInfo: {}, syncMeta: { ...DEFAULT_SYNC_META }, videos: [] };
+    const result = await get(['searchPanelVisible']);
+    return {
+      searchPanelVisible: result.searchPanelVisible !== false,
+      settings: readSettings({}, null),
+      sessionInfo: {},
+      syncMeta: { ...DEFAULT_SYNC_META },
+      videos: [],
+    };
   }
   const videosKey = profileVideosKey(dataSyncId);
   const metaKey = profileSyncMetaKey(dataSyncId);
-  const result = await get(['accountSettings', 'sessionInfo', videosKey, metaKey]);
+  const result = await get(['accountSettings', 'sessionInfo', videosKey, metaKey, 'searchPanelVisible']);
   const settings = readSettings(result, dataSyncId);
   return {
+    searchPanelVisible: result.searchPanelVisible !== false,
     settings,
     sessionInfo: readSessionInfo(result),
     syncMeta: result[metaKey] ?? { ...DEFAULT_SYNC_META, syncedPlaylistId: settings.playlistId },

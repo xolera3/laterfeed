@@ -138,6 +138,28 @@ describe('background storage and alarm lifecycle integration', () => {
     expect(stored.lastDismissedAnnouncementId).toBe('new-incident');
   });
 
+  it('persists toolbar visibility from the top YouTube frame as a standalone preference', async () => {
+    await activateWorker();
+    const initial = structuredClone(stored);
+    const sender = { id: 'test', frameId: 0, url: 'https://www.youtube.com/' };
+    const message = { type: 'SET_SEARCH_PANEL_VISIBILITY', storageSchemaVersion: 2, payload: { visible: false } };
+    const invalidReply = vi.fn();
+    expect(messageListener({ ...message, payload: { visible: 'false' } }, sender, invalidReply)).toBe(false);
+    expect(invalidReply).not.toHaveBeenCalled();
+
+    const reject = await new Promise<unknown>(resolve => {
+      messageListener(message, { ...sender, frameId: 1 }, resolve);
+    });
+    expect(reject).toEqual({ ok: false });
+    expect(stored).toEqual(initial);
+
+    const response = await new Promise<unknown>(resolve => {
+      messageListener(message, sender, resolve);
+    });
+    expect(response).toEqual({ ok: true });
+    expect(stored).toEqual({ ...initial, searchPanelVisible: false });
+  });
+
   it('updates the tab profile cache after another profile becomes active', async () => {
     const video = { id: 'shared-video', title: 'Shared video', thumbnailUrl: 'https://example.com/thumb.jpg' };
     const meta = { cachedVideoCount: 1, syncedPlaylistId: 'WL', lastFullSyncTime: initialTime };

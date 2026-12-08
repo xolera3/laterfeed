@@ -4,7 +4,7 @@ import { isAtSearchTriggerEdge, positionHorizontalSearchTrigger } from '../../ad
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
-import { createRowSearch, type RowSearchQuery } from './horizontalRowSearch';
+import { createRowSearch, DEFAULT_ROW_SEARCH_QUERY, type RowSearchQuery } from './horizontalRowSearch';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
 import { createHorizontalArrow, closeNativePopup, type HorizontalArrow } from '../../adapters/youtube/horizontalControls';
 import type { HorizontalRowFailureReason } from './feedLogging';
@@ -17,10 +17,19 @@ interface SearchSource {
   playlistVideos: readonly CachedVideo[];
   currentOrder: readonly CachedVideo[];
   canIncludeWatched: boolean;
+  canChoosePlaylistOrder: boolean;
+  visible: boolean;
+  onVisibilityChange: (visible: boolean) => void;
 }
 
 const STYLE = `
-.ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
+.ytwl-horizontal-row { position:relative; display:flow-root; flex:none; margin:0 auto 12px; visibility:hidden; }
+.ytwl-horizontal-carousel {
+  position:relative;
+  display:flow-root;
+  margin-block-start:max(var(--ytwl-row-native-top-padding, 0px), var(--ytwl-row-trigger-lane, 0px),
+    calc(var(--ytwl-row-card-outset, 0px) + 12px));
+}
 .ytwl-horizontal-viewport { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; direction:ltr; }
 .ytwl-horizontal-viewport::-webkit-scrollbar { display:none; }
 .ytwl-horizontal-track { position:relative; }
@@ -60,6 +69,8 @@ export class HorizontalRowView {
   private columns = 1;
   private rowWidth = 0;
   private rowHeight = 0;
+  private nativeTopPadding = 0;
+  private cardOutset = 0;
   private nativeReference: Element | null = null;
   private menuMayBeOpen = false;
   private ready = false;
@@ -89,10 +100,18 @@ export class HorizontalRowView {
     const style = document.createElement('style');
     style.textContent = STYLE;
     this.viewport.append(this.track);
-    this.root.append(style, this.viewport, this.previous.element, this.next.element);
-    this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, searchSource.canIncludeWatched, {
+    const carousel = document.createElement('div');
+    carousel.className = 'ytwl-horizontal-carousel';
+    carousel.append(this.viewport, this.previous.element, this.next.element);
+    this.root.append(style, carousel);
+    if (searchSource?.visible) this.appliedSearch = DEFAULT_ROW_SEARCH_QUERY;
+    this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, searchSource, {
       changed: query => this.updateSearch(query),
-      opened: (open, query) => this.updateSearch(open ? query : null),
+      opened: (open, query) => {
+        this.needsTriggerPosition ||= !open;
+        this.updateSearch(open ? query : null);
+        searchSource.onVisibilityChange(open);
+      },
     }) : null;
     const signal = this.abort.signal;
     if (this.searchPanel) {
@@ -187,6 +206,7 @@ export class HorizontalRowView {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     if (!active) {
+      this.searchPanel?.closeMenu();
       this.resize.disconnect();
       this.probe?.disconnect();
       clearTimeout(this.probeTimer);
@@ -233,15 +253,20 @@ export class HorizontalRowView {
   private measure(): boolean {
     const geometry = readNativeGridGeometry(this.contents);
     if (!geometry) return false;
-    const { reference: native, width, height, gap, columns, rowWidth } = geometry;
+    const { reference: native, width, height, gap, columns, rowWidth, topPadding } = geometry;
     if (this.nativeReference !== native) {
       if (this.nativeReference) this.resize.unobserve(this.nativeReference);
       this.nativeReference = native;
       this.resize.observe(native);
     }
     if (geometry.direction === 'rtl') throw new Error('RTL layout not supported by the saved row');
+    if (this.nativeTopPadding !== topPadding) {
+      this.nativeTopPadding = topPadding;
+      this.root.style.setProperty('--ytwl-row-native-top-padding', `${topPadding}px`);
+    }
     const previousPitch = this.width + this.gap;
     if (this.width === width && this.gap === gap && this.columns === columns && this.rowWidth === rowWidth) return true;
+    this.searchPanel?.resize(rowWidth);
     const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
     if (previousPitch > 0 && this.ordinaryOffset !== null) this.ordinaryOffset *= (width + gap) / previousPitch;
     this.width = width;
@@ -249,6 +274,7 @@ export class HorizontalRowView {
     this.columns = columns;
     this.rowWidth = rowWidth;
     this.rowHeight = 0;
+    this.cardOutset = 0;
     this.root.style.width = `${this.rowWidth}px`;
     this.sizeTrack();
     // Reserve space while the first saved card renders. Once ready, its own
@@ -325,7 +351,7 @@ export class HorizontalRowView {
         if (this.ready) {
           if (this.needsTriggerPosition && this.searchPanel) {
             this.needsTriggerPosition = false;
-            positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
+            if (!this.searchPanel.visible) positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
           }
           this.applySearch();
           this.renderWindow();
@@ -357,7 +383,7 @@ export class HorizontalRowView {
       this.runSearch ??= createRowSearch(source.playlistVideos, source.currentOrder, this.ordinaryVideos);
       const { videos, total } = this.runSearch(query);
       this.replaceVideos(videos, preservePosition ? this.filteredOffset(videos) : 0);
-      this.searchPanel?.setCount(videos.length, total);
+      this.searchPanel?.setCount(videos.length, total, Boolean(text) || query.maxMinutes !== null || query.includeWatched);
       return;
     }
 
@@ -365,7 +391,7 @@ export class HorizontalRowView {
       : this.ordinaryOffset ?? this.viewport.scrollLeft;
     this.replaceVideos(this.ordinaryVideos, offset);
     this.ordinaryOffset = null;
-    if (query) this.searchPanel?.setCount(this.videos.length, this.videos.length);
+    if (query) this.searchPanel?.setCount(this.videos.length, this.videos.length, false);
   }
 
   private filteredOffset(videos: readonly CachedVideo[]): number {
@@ -454,7 +480,7 @@ export class HorizontalRowView {
     const thumbnailTop = thumbnailBounds
       ? thumbnailBounds.top - this.track.getBoundingClientRect().top + thumbnailBounds.height / 2
       : null;
-    const inset = Math.ceil(Math.max(0, ...cards.map(({ bounds, scrollWidth, scrollHeight }) => Math.max(
+    const inset = Math.ceil(Math.max(this.cardOutset, ...cards.map(({ bounds, scrollWidth, scrollHeight }) => Math.max(
       scrollWidth - bounds.width, scrollHeight - bounds.height,
     ))));
     if (cards.length) this.track.style.height = `${this.rowHeight}px`;
@@ -463,6 +489,8 @@ export class HorizontalRowView {
     }
     // Native feedback extends outside the card's layout box. Reserve its measured
     // overflow in our viewport instead of clipping or changing YouTube's internals.
+    this.cardOutset = inset;
+    this.root.style.setProperty('--ytwl-row-card-outset', `${inset}px`);
     this.viewport.style.padding = `${inset}px`;
     this.viewport.style.margin = `${-inset}px`;
     this.setArrowDisabled(this.previous, this.viewport.scrollLeft <= 1);

@@ -1,7 +1,7 @@
 import { loadAccountSnapshot } from '../../shared/storage';
 import { profileSyncMetaKey, profileVideosKey } from '../../shared/storageSchemas/v2';
 import * as v from 'valibot';
-import { DataSyncIdSchema, DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
+import { DataSyncIdSchema, DEFAULT_PLAYLIST_ID, SearchPanelVisibilitySchema } from '../../shared/schemas';
 import { PageSessionInfoSchema, type PageSessionInfo } from '../../shared/pageSession';
 import {
   SESSION_INFO_EVENT,
@@ -12,6 +12,7 @@ import {
   REMOVE_CACHED_VIDEO_EVENT,
   MOVE_PLAYLIST_VIDEO_EVENT,
   MOVE_PLAYLIST_VIDEO_RESULT_EVENT,
+  SET_SEARCH_PANEL_VISIBILITY_EVENT,
   dispatchDataViaPostMessage,
   emit,
   on,
@@ -88,7 +89,7 @@ document.addEventListener(MAIN_WORLD_READY_EVENT, () => {
 async function dispatchBridgeData(): Promise<void> {
   const dispatchId = ++currentDispatchId;
   try {
-    const { videos, settings, syncMeta, sessionInfo } = await loadAccountSnapshot(pageSession?.dataSyncId ?? null);
+    const { videos, settings, searchPanelVisible, syncMeta, sessionInfo } = await loadAccountSnapshot(pageSession?.dataSyncId ?? null);
 
     if (dispatchId !== currentDispatchId) {
       log.event('bridge-superseded', { dispatch: dispatchId });
@@ -111,6 +112,7 @@ async function dispatchBridgeData(): Promise<void> {
     const payload: BridgePayload = {
       videos: ownVideos,
       settings,
+      searchPanelVisible,
       cachePlaylistId: canOfferCache ? syncMeta.syncedPlaylistId : null,
       cachePlaylistEditable: canOfferCache ? syncMeta.syncedPlaylistEditable : undefined,
       cacheStatus,
@@ -366,6 +368,11 @@ listenForSessionInfo();
 listenForLogs();
 listenForVideoRemovals();
 listenForPlaylistVideoMoves();
+on(SET_SEARCH_PANEL_VISIBILITY_EVENT, async rawData => {
+  const result = v.safeParse(SearchPanelVisibilitySchema, rawData);
+  if (!result.success) return;
+  await chrome.runtime.sendMessage(withStorageVersion({ type: 'SET_SEARCH_PANEL_VISIBILITY', payload: result.output }));
+});
 initStorageBridgeSync();
 listenForTabMessages();
 // MAIN may have published before the isolated script could subscribe.

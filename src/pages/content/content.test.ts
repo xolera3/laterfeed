@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type AppSettings, type BridgePayload, type SessionInfo } from '../../shared/types';
 import { SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
+import { SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import * as storage from '../../shared/storage';
 
 const boundary = vi.hoisted(() => ({
@@ -27,6 +28,7 @@ vi.mock('./toast', () => ({ createToastNotifier: () => boundary.toast }));
 
 let settings: Map<string, AppSettings>;
 let syncedPlaylistId: string;
+let searchPanelVisible: boolean;
 let tabMessage: (message: { type: string }, sender: unknown, reply: (value: unknown) => void) => boolean;
 
 beforeEach(async () => {
@@ -36,9 +38,11 @@ beforeEach(async () => {
   settings = new Map([['profile-a||', { ...DEFAULT_SETTINGS, displayMode: 'mixed' }],
     ['profile-b||', { ...DEFAULT_SETTINGS, enabled: false }]]);
   syncedPlaylistId = 'WL';
+  searchPanelVisible = true;
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   document.documentElement.dataset.ytwlMainReady = 'true';
   vi.mocked(storage.loadAccountSnapshot).mockImplementation(async id => ({
+    searchPanelVisible,
     settings: id ? settings.get(id) ?? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, enabled: false },
     sessionInfo: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     syncMeta: { syncedPlaylistId, cachedVideoCount: 1, lastQuickSyncTime: 1000 },
@@ -79,6 +83,25 @@ describe('profile-bound isolated content bridge', () => {
     expect(latestBridge().videos.map(video => video.id)).toEqual(['saved-a']);
   });
 
+  it('includes the saved toolbar visibility when offering the row', async () => {
+    searchPanelVisible = false;
+    await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+    expect(latestBridge().searchPanelVisible).toBe(false);
+  });
+
+  it('relays only boolean toolbar visibility requests and leaves the bridge payload alone', async () => {
+    const changeVisibility = boundary.events.get(SET_SEARCH_PANEL_VISIBILITY_EVENT);
+    expect(changeVisibility).toBeTypeOf('function');
+    boundary.dispatch.mockClear();
+    await changeVisibility?.({ visible: 'false' });
+    expect(boundary.messages).not.toHaveBeenCalled();
+    await changeVisibility?.({ visible: false });
+    expect(boundary.messages).toHaveBeenCalledExactlyOnceWith({
+      type: 'SET_SEARCH_PANEL_VISIBILITY', storageSchemaVersion: 2, payload: { visible: false },
+    });
+    expect(boundary.dispatch).not.toHaveBeenCalled();
+  });
+
   it('does not pair another profile cache with this tab settings or sync a disabled profile', async () => {
     boundary.messages.mockClear();
     boundary.messages.mockResolvedValue({ status: 'transitioned' });
@@ -117,6 +140,7 @@ describe('profile-bound isolated content bridge', () => {
     const customSettings = { ...DEFAULT_SETTINGS, playlistId: 'PLcustom' };
     settings.set(session.dataSyncId, customSettings);
     vi.mocked(storage.loadAccountSnapshot).mockResolvedValueOnce({
+      searchPanelVisible,
       settings: customSettings, sessionInfo: session,
       syncMeta: { syncedPlaylistId: 'PLcustom', cachedVideoCount: 0 },
       videos: [],
@@ -141,6 +165,7 @@ describe('profile-bound isolated content bridge', () => {
     });
 
     vi.mocked(storage.loadAccountSnapshot).mockResolvedValue({
+      searchPanelVisible,
       settings: DEFAULT_SETTINGS, sessionInfo: session,
       syncMeta: { syncedPlaylistId: 'WL', cachedVideoCount: 1, lastFullSyncTime: 2000 },
       videos: [{ id: 'watch-later', title: 'Watch Later', thumbnailUrl: 'https://example.com/wl.jpg' }],

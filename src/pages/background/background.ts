@@ -13,6 +13,7 @@ import {
   removeCachedVideo,
   resetFullSyncFailureCount,
   saveLastDismissedAnnouncementId,
+  saveSearchPanelVisibility,
 } from '../../shared/storage';
 import type { AppSettings, LogEntry, SyncResult, SyncType } from '../../shared/types';
 import * as v from 'valibot';
@@ -198,6 +199,16 @@ function dispatchDomainMessage(
     void saveLastDismissedAnnouncementId(validMessage.id).then(() => sendResponse({ ok: true }))
       .catch((error: unknown) => {
         bgLogger.error('Announcements', 'Failed to save announcement dismissal', error);
+        sendResponse({ ok: false });
+      });
+    return;
+  }
+
+  if (validMessage.type === 'SET_SEARCH_PANEL_VISIBILITY') {
+    if (!isYouTubeTopFrame(sender)) { sendResponse({ ok: false }); return; }
+    void saveSearchPanelVisibility(validMessage.payload.visible).then(() => sendResponse({ ok: true }))
+      .catch((error: unknown) => {
+        logger.error('Failed to save search panel visibility:', error);
         sendResponse({ ok: false });
       });
     return;

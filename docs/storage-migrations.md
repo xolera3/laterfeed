@@ -71,6 +71,8 @@ Profile-setting additions are normalized through `AppSettingsSchema` before use 
 
 `lastDismissedAnnouncementId` is an optional local string at global version 1. A missing or invalid ID means there is no saved dismissal. The background replaces only this key on an explicit close-button action. Storage initialization, account changes and extension updates preserve it. Existing installations need no conversion or default write.
 
+`searchPanelVisible` is an optional installation-wide boolean in local storage. Account snapshots treat missing or invalid values as visible. The background writes this key when the user explicitly shows or hides the Scrollable Top Row toolbar. Existing settings, profile and cache formats are preserved, and initialization and upgrades preserve any saved value. Existing installations need no schema version change, migration or default write.
+
 Before editing persisted data, inventory every reader/writer and classify the change as initialization, a compatible extension, or a breaking migration.
 
 1. **Initialization:** define defaults for missing current-schema keys only. Confirm existing values are validated without being overwritten or deleted. Do not create a migration step for initial schema creation.

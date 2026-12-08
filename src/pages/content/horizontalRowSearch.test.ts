@@ -27,7 +27,6 @@ describe('horizontal row search', () => {
   it('keeps current ordering for blank conditions and supports explicit orders', () => {
     expect(search(DEFAULT_ROW_SEARCH_QUERY).videos).toEqual([first, third, fourth]);
     expect(search({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'playlist' }).videos).toEqual([first, third, fourth]);
-    expect(search({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'reverse' }).videos).toEqual([fourth, third, first]);
   });
 
   it('sorts known durations, leaves unknown durations last, and excludes them from duration presets', () => {

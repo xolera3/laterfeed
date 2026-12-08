@@ -3,7 +3,7 @@ import { BADGE_STYLE_LIVE, type CachedVideo } from '../../shared/types';
 export interface RowSearchQuery {
   text: string;
   maxMinutes: 10 | 30 | null;
-  order: 'current' | 'playlist' | 'reverse' | 'shortest' | 'longest';
+  order: 'current' | 'playlist' | 'shortest' | 'longest';
   includeWatched: boolean;
 }
 
@@ -64,7 +64,6 @@ export function createRowSearch(
       return words.every(word => entry.title.includes(word) || entry.author.includes(word));
     });
 
-    if (query.order === 'reverse') matches.reverse();
     if (query.order === 'shortest' || query.order === 'longest') {
       const direction = query.order === 'shortest' ? 1 : -1;
       matches.sort((a, b) => {

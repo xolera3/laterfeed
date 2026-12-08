@@ -17,11 +17,14 @@ export const REMOVE_CACHED_VIDEO_EVENT = 'YTWL_REMOVE_CACHED_VIDEO';
 /** Relay channel: MAIN world ↔ isolated content script move to archive playlist. */
 export const MOVE_PLAYLIST_VIDEO_EVENT = 'YTWL_MOVE_PLAYLIST_VIDEO';
 export const MOVE_PLAYLIST_VIDEO_RESULT_EVENT = 'YTWL_MOVE_PLAYLIST_VIDEO_RESULT';
+export const SET_SEARCH_PANEL_VISIBILITY_EVENT = 'YTWL_SET_SEARCH_PANEL_VISIBILITY';
 
 function isValidBridgePayload(data: unknown): data is BridgePayload {
   if (!data || typeof data !== 'object') return false;
   const payload = data as Record<string, unknown>;
-  return Array.isArray(payload.videos) && (payload.cachePlaylistId === null || typeof payload.cachePlaylistId === 'string');
+  return Array.isArray(payload.videos)
+    && (payload.cachePlaylistId === null || typeof payload.cachePlaylistId === 'string')
+    && (payload.searchPanelVisible === undefined || typeof payload.searchPanelVisible === 'boolean');
 }
 
 /**
