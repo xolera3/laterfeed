@@ -1,7 +1,10 @@
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
+import { isAtSearchTriggerEdge, positionHorizontalSearchTrigger } from '../../adapters/youtube/horizontalSearchTrigger';
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
+import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
+import { createRowSearch, type RowSearchQuery } from './horizontalRowSearch';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
 import { createHorizontalArrow, closeNativePopup, type HorizontalArrow } from '../../adapters/youtube/horizontalControls';
 import type { HorizontalRowFailureReason } from './feedLogging';
@@ -9,6 +12,12 @@ import { logger } from '../../shared/logger';
 
 const log = logger.withContext('Row');
 const GEOMETRY_WAIT_TIMEOUT_MS = 15_000;
+
+interface SearchSource {
+  playlistVideos: readonly CachedVideo[];
+  currentOrder: readonly CachedVideo[];
+  canIncludeWatched: boolean;
+}
 
 const STYLE = `
 .ytwl-horizontal-row { position:relative; flex:none; margin:24px auto 12px; visibility:hidden; }
@@ -34,6 +43,13 @@ export class HorizontalRowView {
   private readonly abort = new AbortController();
   private readonly cards = new Map<number, HTMLElement>();
   private readonly resize: ResizeObserver;
+  private readonly searchPanel: HorizontalRowSearchPanel | null;
+  private videos: readonly CachedVideo[];
+  private runSearch?: ReturnType<typeof createRowSearch>;
+  private searchUpdate: RowSearchQuery | null | undefined;
+  private appliedSearch: RowSearchQuery | null = null;
+  private ordinaryOffset: number | null = null;
+  private needsTriggerPosition = true;
   private probe: MutationObserver | null = null;
   private probeTimer: ReturnType<typeof setTimeout> | undefined;
   private geometryObserver: MutationObserver | null = null;
@@ -55,11 +71,13 @@ export class HorizontalRowView {
 
   constructor(
     private readonly contents: HTMLElement,
-    private readonly videos: CachedVideo[],
+    private readonly ordinaryVideos: readonly CachedVideo[],
     private readonly options: CreateCardOptions,
     scrollTopRowWithWheel: boolean,
     private readonly onFailure: (reason: HorizontalRowFailureReason, error?: unknown) => void,
+    private readonly searchSource?: SearchSource,
   ) {
+    this.videos = ordinaryVideos;
     this.root.className = 'ytwl-horizontal-row';
     this.root.setAttribute('aria-label', 'Saved videos');
     this.viewport.className = 'ytwl-horizontal-viewport';
@@ -72,7 +90,21 @@ export class HorizontalRowView {
     style.textContent = STYLE;
     this.viewport.append(this.track);
     this.root.append(style, this.viewport, this.previous.element, this.next.element);
+    this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, searchSource.canIncludeWatched, {
+      changed: query => this.updateSearch(query),
+      opened: (open, query) => this.updateSearch(open ? query : null),
+    }) : null;
     const signal = this.abort.signal;
+    if (this.searchPanel) {
+      let atTop = isAtSearchTriggerEdge();
+      window.addEventListener('scroll', () => {
+        const next = isAtSearchTriggerEdge();
+        if (next === atTop) return;
+        atTop = next;
+        this.needsTriggerPosition = true;
+        this.schedule();
+      }, { passive: true, signal });
+    }
     this.viewport.addEventListener('scroll', () => {
       if (!this.active) return;
       this.offset = this.viewport.scrollLeft;
@@ -211,13 +243,14 @@ export class HorizontalRowView {
     const previousPitch = this.width + this.gap;
     if (this.width === width && this.gap === gap && this.columns === columns && this.rowWidth === rowWidth) return true;
     const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
+    if (previousPitch > 0 && this.ordinaryOffset !== null) this.ordinaryOffset *= (width + gap) / previousPitch;
     this.width = width;
     this.gap = gap;
     this.columns = columns;
     this.rowWidth = rowWidth;
     this.rowHeight = 0;
     this.root.style.width = `${this.rowWidth}px`;
-    this.track.style.width = `${this.videos.length * (width + gap) - gap}px`;
+    this.sizeTrack();
     // Reserve space while the first saved card renders. Once ready, its own
     // content supplies the height; unrelated native titles cannot size our row.
     this.track.style.height = `${Math.ceil(height)}px`;
@@ -280,6 +313,7 @@ export class HorizontalRowView {
       this.frame = 0;
       try {
         if (!this.root.isConnected) throw new Error('YouTube removed the custom row');
+        this.needsTriggerPosition ||= this.needsMeasure;
         if (this.needsMeasure) {
           if (!this.measure()) {
             this.waitForGeometry();
@@ -288,15 +322,117 @@ export class HorizontalRowView {
           this.needsMeasure = false;
           this.stopGeometryWait();
         }
-        if (this.ready) this.renderWindow();
+        if (this.ready) {
+          if (this.needsTriggerPosition && this.searchPanel) {
+            this.needsTriggerPosition = false;
+            positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
+          }
+          this.applySearch();
+          this.renderWindow();
+        }
       } catch (error) {
         this.onFailure('row-render-failed', error);
       }
     });
   }
 
+  private updateSearch(query: RowSearchQuery | null): void {
+    this.searchUpdate = query;
+    this.schedule();
+  }
+
+  private applySearch(): void {
+    const query = this.searchUpdate;
+    const source = this.searchSource;
+    if (query === undefined || !source) return;
+    this.searchUpdate = undefined;
+    const text = query?.text.trim();
+    const previous = this.appliedSearch;
+    const preservePosition = query !== null && previous !== null &&
+      text === previous.text.trim() && query.order === previous.order;
+    this.appliedSearch = query;
+
+    if (query && (text || query.maxMinutes !== null || query.order !== 'current' || query.includeWatched)) {
+      this.ordinaryOffset ??= this.viewport.scrollLeft;
+      this.runSearch ??= createRowSearch(source.playlistVideos, source.currentOrder, this.ordinaryVideos);
+      const { videos, total } = this.runSearch(query);
+      this.replaceVideos(videos, preservePosition ? this.filteredOffset(videos) : 0);
+      this.searchPanel?.setCount(videos.length, total);
+      return;
+    }
+
+    const offset = preservePosition ? this.filteredOffset(this.ordinaryVideos)
+      : this.ordinaryOffset ?? this.viewport.scrollLeft;
+    this.replaceVideos(this.ordinaryVideos, offset);
+    this.ordinaryOffset = null;
+    if (query) this.searchPanel?.setCount(this.videos.length, this.videos.length);
+  }
+
+  private filteredOffset(videos: readonly CachedVideo[]): number {
+    const offset = this.viewport.scrollLeft;
+    if (offset === 0) return 0;
+
+    const pitch = this.width + this.gap;
+    // Skip the card to the left when the viewport starts in the gap after it.
+    const first = Math.floor((offset + this.gap) / pitch);
+    const end = Math.min(this.videos.length, Math.ceil((offset + this.rowWidth) / pitch));
+    for (let index = first; index < end; index++) {
+      const match = videos.indexOf(this.videos[index]);
+      if (match === -1) continue;
+      const inset = index === first ? offset - first * pitch : 0;
+      return Math.max(0, match * pitch + inset);
+    }
+    return 0;
+  }
+
+  private replaceVideos(videos: readonly CachedVideo[], offset: number): void {
+    if (videos === this.videos && offset === this.viewport.scrollLeft) return;
+
+    const previousVideos = this.videos;
+    this.videos = videos;
+    this.sizeTrack();
+    this.scrolling = false;
+    this.viewport.scrollLeft = Math.min(offset, this.maximumOffset());
+    this.offset = this.viewport.scrollLeft;
+
+    if (videos === previousVideos) return;
+    if (this.menuMayBeOpen) {
+      this.menuMayBeOpen = false;
+      closeNativePopup(this.root);
+    }
+
+    // Match only live cards. A record's identity within a mounted snapshot
+    // survives sorting and allows repeated video IDs in a playlist.
+    const focus = document.activeElement;
+    const hadCardFocus = focus instanceof HTMLElement && this.track.contains(focus);
+    const reusable = [...this.cards].map(([index, card]) => ({ video: previousVideos[index], card }));
+    this.cards.clear();
+    const { start, end } = this.cardWindow();
+    let before = this.track.firstElementChild;
+    for (let index = start; index < end; index++) {
+      const match = reusable.findIndex(({ video }) => video === videos[index]);
+      if (match === -1) continue;
+      const [{ card }] = reusable.splice(match, 1);
+      this.position(card, index);
+      if (card !== before) this.track.insertBefore(card, before);
+      before = card.nextElementSibling;
+      this.cards.set(index, card);
+    }
+    for (const { card } of reusable) {
+      this.resize.unobserve(card);
+      card.remove();
+    }
+    if (hadCardFocus && focus !== document.activeElement) {
+      (this.track.contains(focus) ? focus : this.viewport).focus({ preventScroll: true });
+    }
+  }
+
+  private cardWindow() {
+    return horizontalWindow(this.videos.length, this.viewport.scrollLeft, this.width + this.gap, this.columns);
+  }
+
   private renderWindow(): void {
-    const { start, end } = horizontalWindow(this.videos.length, this.viewport.scrollLeft, this.width + this.gap, this.columns);
+    const { start, end } = this.cardWindow();
     for (const [index, card] of this.cards) {
       if (index >= start && index < end || card.contains(document.activeElement)) continue;
       card.remove();
@@ -321,7 +457,7 @@ export class HorizontalRowView {
     const inset = Math.ceil(Math.max(0, ...cards.map(({ bounds, scrollWidth, scrollHeight }) => Math.max(
       scrollWidth - bounds.width, scrollHeight - bounds.height,
     ))));
-    this.track.style.height = `${this.rowHeight}px`;
+    if (cards.length) this.track.style.height = `${this.rowHeight}px`;
     if (thumbnailTop !== null) {
       this.previous.element.style.top = this.next.element.style.top = `${thumbnailTop}px`;
     }
@@ -342,7 +478,15 @@ export class HorizontalRowView {
   }
 
   private maximumOffset(): number {
-    return Math.max(0, this.videos.length * (this.width + this.gap) - this.gap - this.rowWidth);
+    return Math.max(0, this.trackWidth - this.rowWidth);
+  }
+
+  private get trackWidth(): number {
+    return Math.max(0, this.videos.length * (this.width + this.gap) - this.gap);
+  }
+
+  private sizeTrack(): void {
+    this.track.style.width = `${this.trackWidth}px`;
   }
 
   private move(amount: number, smooth = true): void {
@@ -360,6 +504,7 @@ export class HorizontalRowView {
   dispose(): void {
     this.disposed = true;
     this.abort.abort();
+    this.searchPanel?.dispose();
     this.resize.disconnect();
     this.probe?.disconnect();
     clearTimeout(this.probeTimer);

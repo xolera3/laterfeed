@@ -24,12 +24,17 @@ let native: Element;
 let availableWidth: number;
 const tick = async () => { await vi.advanceTimersByTimeAsync(20); };
 
-function mountRow(scrollTopRowWithWheel: boolean): void {
+function mountRow(scrollTopRowWithWheel: boolean, searchEnabled = false): void {
   const contents = document.getElementById('contents');
   if (!contents) throw new Error('Missing fixture contents');
-  row = new HorizontalRowView(contents, Array.from({ length: 5000 }, (_, index) => ({
+  const videos = Array.from({ length: 5000 }, (_, index) => ({
     id: `video${index}`, title: 'Saved', thumbnailUrl: 'https://example.com/image.jpg',
-  })), {}, scrollTopRowWithWheel, failure);
+    durationText: index % 12 < 2 ? '15:00' : '5:00',
+    authorName: index === 4999 ? 'Tail Channel' : undefined,
+  }));
+  row = new HorizontalRowView(contents, videos, {}, scrollTopRowWithWheel, failure, searchEnabled
+    ? { playlistVideos: videos, currentOrder: videos, canIncludeWatched: false }
+    : undefined);
   row.mount();
   const element = row.root.querySelector('.ytwl-horizontal-viewport');
   if (!(element instanceof HTMLElement)) throw new Error('Missing viewport');
@@ -76,6 +81,97 @@ afterEach(() => {
 });
 
 describe('custom viewport observable behavior', () => {
+  it('updates the visible results in place and restores the original position when hidden', async () => {
+    row.dispose();
+    mountRow(true, true);
+    await tick();
+    const root = row.root;
+    const track = root.querySelector<HTMLElement>('.ytwl-horizontal-track');
+    const trigger = root.querySelector<HTMLButtonElement>('.ytwl-search-trigger');
+    const field = root.querySelector<HTMLInputElement>('input[type=search]');
+    if (!track || !trigger || !field) throw new Error('Missing search fixture');
+    const height = track.style.height;
+    const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
+    viewport.scrollLeft = 100 * 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+
+    trigger.click();
+    field.value = 'no matches';
+    field.dispatchEvent(new Event('input'));
+    await tick();
+    expect(renderedIds()).toEqual([]);
+    expect(track.style.height).toBe(height);
+    expect(root.querySelector('.ytwl-horizontal-next')).toHaveProperty('hidden', true);
+    expect(document.activeElement).toBe(field);
+
+    field.value = 'Tail Channel';
+    field.dispatchEvent(new Event('input'));
+    await tick();
+    expect(renderedIds()).toEqual(['video4999']);
+    expect(viewport.scrollLeft).toBe(0);
+    expect(track.style.height).toBe(height);
+
+    trigger.click();
+    await tick();
+    expect(row.root).toBe(root);
+    expect(viewport.scrollLeft).toBe(100 * 436);
+    expect(renderedIds()).toContain('video100');
+    expect(field.value).toBe('Tail Channel');
+    trigger.click();
+    await tick();
+    expect(renderedIds()).toEqual(['video4999']);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('reuses live cards across queries that keep the same results', async () => {
+    row.dispose();
+    mountRow(true, true);
+    await tick();
+    const first = row.root.querySelector('[data-video-id="video0"]');
+    const trigger = row.root.querySelector<HTMLButtonElement>('.ytwl-search-trigger');
+    const field = row.root.querySelector<HTMLInputElement>('input[type=search]');
+    if (!first || !trigger || !field) throw new Error('Missing search fixture');
+    trigger.click();
+    field.value = 'Saved';
+    field.dispatchEvent(new Event('input'));
+    await tick();
+    expect(row.root.querySelector('[data-video-id="video0"]')).toBe(first);
+  });
+
+  it('keeps visible matching cards in place when a duration filter removes earlier cards', async () => {
+    row.dispose();
+    mountRow(true, true);
+    await tick();
+    const trigger = row.root.querySelector<HTMLButtonElement>('.ytwl-search-trigger');
+    const filters = row.root.querySelector<HTMLButtonElement>('.ytwl-search-filters-toggle');
+    const duration = row.root.querySelector<HTMLSelectElement>('select');
+    if (!trigger || !filters || !duration) throw new Error('Missing filter controls');
+    const pitch = 436;
+    const initialOffset = 3 * pitch + 32;
+    viewport.scrollLeft = initialOffset;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    const firstVisible = row.root.querySelector<HTMLElement>('[data-video-id="video3"]');
+    expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);
+
+    trigger.click();
+    filters.click();
+    await tick();
+    duration.value = '10';
+    duration.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(viewport.scrollLeft).toBe(pitch + 32);
+    expect(row.root.querySelector('[data-video-id="video3"]')).toBe(firstVisible);
+    expect(firstVisible?.style.left).toBe(`${pitch}px`);
+
+    trigger.click();
+    await tick();
+    expect(viewport.scrollLeft).toBe(initialOffset);
+    expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
   it.each(['prev', 'next'])('keeps focus in the row when the %s arrow is hidden at the edge', async direction => {
     await tick();
     viewport.scrollLeft = 436;

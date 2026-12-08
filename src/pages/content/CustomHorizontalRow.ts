@@ -158,21 +158,30 @@ export class CustomHorizontalRow {
       return;
     }
     this.stopWaiting();
-    const ordered = [...videos];
+    let order = bridge.videos;
     if (bridge.settings.videoOrder === 'shuffle') {
+      const ordered = [...order];
       for (let index = ordered.length - 1; index > 0; index--) {
         const next = Math.floor(Math.random() * (index + 1));
         [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
       }
+      order = ordered;
     }
-    const view = new HorizontalRowView(contents, ordered,
+    let visible = videos;
+    if (order !== bridge.videos) {
+      const eligible = new Set(videos);
+      visible = order.filter(video => eligible.has(video));
+    }
+    const view = new HorizontalRowView(contents, visible,
       {
         ...selection.options,
         playlistId: bridge.cachePlaylistId,
         archivePlaylistId: bridge.cachePlaylistEditable === false ? '' : bridge.settings.archivePlaylistId,
-        movedVideoIds: this.context().movedVideoIds,
+        movedVideoIds: context.movedVideoIds,
       }, bridge.settings.scrollTopRowWithWheel,
-      (reason, error) => this.fail(reason, error));
+      (reason, error) => this.fail(reason, error), {
+        playlistVideos: bridge.videos, currentOrder: order, canIncludeWatched: bridge.settings.filterWatched,
+      });
     this.mounted = { view, selection, home, grid, contents };
     view.mount();
     this.removal = new MutationObserver(() => {

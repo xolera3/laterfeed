@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - One-click **Move to playlist** action on injected card overlays and 3-dots menus when a destination playlist is configured in settings.
+- Search saved videos by title or channel in Scrollable Top Row, with duration filters and sorting. Hide the controls to return to the original row.
 
 ### Fixed
 - Switching between YouTube accounts reuses each account’s saved playlist cache and only refreshes it when due. Existing cached videos and sync history carry over when updating from 1.0.0.
