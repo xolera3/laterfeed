@@ -1,6 +1,7 @@
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import { isAtSearchTriggerEdge, positionHorizontalSearchTrigger } from '../../adapters/youtube/horizontalSearchTrigger';
+import { hasRenderedHomeMasthead, hasSettledVisibleRecommendation, readVisibleHomeChips } from '../../adapters/youtube/homeReadiness';
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
@@ -12,6 +13,16 @@ import { logger } from '../../shared/logger';
 
 const log = logger.withContext('Row');
 const GEOMETRY_WAIT_TIMEOUT_MS = 15_000;
+const NATIVE_CONTROL_MUTATIONS: MutationObserverInit = {
+  childList: true, subtree: true, characterData: true,
+  attributes: true, attributeFilter: ['class', 'hidden', 'role', 'style'],
+};
+
+function hasRenderedCard(card: HTMLElement | undefined): boolean {
+  const lockup = card?.querySelector('yt-lockup-view-model');
+  const title = lockup?.querySelector('h3 a[href]');
+  return Boolean(title?.textContent && lockup?.querySelector('yt-thumbnail-view-model img') && lockup.querySelector('button'));
+}
 
 interface SearchSource {
   playlistVideos: readonly CachedVideo[];
@@ -79,6 +90,9 @@ export class HorizontalRowView {
   private scrolling = false;
   private active = true;
   private offset = 0;
+  private readonly onProbeImageSettled = (event: Event): void => {
+    if (event.target instanceof HTMLImageElement && this.nativeReference?.contains(event.target)) this.schedule();
+  };
 
   constructor(
     private readonly contents: HTMLElement,
@@ -181,6 +195,7 @@ export class HorizontalRowView {
     if (!this.measure()) throw new Error('Native card geometry unavailable');
     const card = this.addCard(0);
     this.startProbe(card);
+    this.renderFrame();
   }
 
   get isAttached(): boolean {
@@ -208,8 +223,7 @@ export class HorizontalRowView {
     if (!active) {
       this.searchPanel?.closeMenu();
       this.resize.disconnect();
-      this.probe?.disconnect();
-      clearTimeout(this.probeTimer);
+      this.stopProbe();
       this.stopGeometryWait();
       return;
     }
@@ -218,6 +232,7 @@ export class HorizontalRowView {
     for (const card of this.cards.values()) this.resize.observe(card);
     this.viewport.scrollLeft = this.offset;
     this.needsMeasure = true;
+    this.needsTriggerPosition = true;
     if (!this.ready) {
       const card = this.cards.get(0);
       if (card) this.startProbe(card);
@@ -226,28 +241,47 @@ export class HorizontalRowView {
   }
 
   private startProbe(card: HTMLElement): void {
-    this.probe?.disconnect();
-    clearTimeout(this.probeTimer);
-    this.probe = new MutationObserver(() => this.checkProbe(card));
+    this.stopProbe();
+    this.probe = new MutationObserver(() => this.schedule());
     this.probe.observe(card, { childList: true, subtree: true });
+    const grid = this.contents.parentElement;
+    if (this.searchPanel && grid) {
+      this.probe.observe(grid, { childList: true });
+      this.contents.addEventListener('load', this.onProbeImageSettled, true);
+      this.contents.addEventListener('error', this.onProbeImageSettled, true);
+    }
     this.probeTimer = setTimeout(() => {
-      if (!this.ready) this.onFailure('card-readiness-timeout');
+      this.stopProbe();
+      if (!hasRenderedCard(card)) {
+        this.onFailure('card-readiness-timeout');
+        return;
+      }
+      // The chip bar is optional after the probe budget. The main Home UI still has to be ready.
+      this.schedule();
     }, 3000);
-    this.checkProbe(card);
   }
 
-  private checkProbe(card: HTMLElement): void {
-    if (this.disposed || !this.active || this.ready) return;
-    const lockup = card.querySelector('yt-lockup-view-model');
-    const link = lockup?.querySelector('h3 a[href]');
-    const image = lockup?.querySelector('yt-thumbnail-view-model img');
-    if (!link?.textContent || !image || !lockup?.querySelector('button')) return;
-    this.ready = true;
+  private canRevealSearchControls(): boolean {
+    if (!this.searchPanel) return true;
+    const masthead = document.getElementById('masthead-container');
+    const header = this.contents.parentElement?.querySelector(':scope > #header');
+    const reference = this.nativeReference;
+    if (masthead) this.probe?.observe(masthead, NATIVE_CONTROL_MUTATIONS);
+    if (header) this.probe?.observe(header, NATIVE_CONTROL_MUTATIONS);
+    if (reference) this.probe?.observe(reference, { childList: true, subtree: true });
+    if (!masthead || !reference || !hasRenderedHomeMasthead(masthead) || !hasSettledVisibleRecommendation(reference)) {
+      if (!this.probe) this.onFailure('native-home-readiness-timeout');
+      return false;
+    }
+    return !this.probe || Boolean(header && readVisibleHomeChips(header));
+  }
+
+  private stopProbe(): void {
     this.probe?.disconnect();
+    this.probe = null;
     clearTimeout(this.probeTimer);
-    this.root.style.visibility = 'visible';
-    log.event('row-ready-for-display', { cardCount: this.cards.size, videoCount: this.videos.length }, 'info');
-    this.schedule();
+    this.contents.removeEventListener('load', this.onProbeImageSettled, true);
+    this.contents.removeEventListener('error', this.onProbeImageSettled, true);
   }
 
   private measure(): boolean {
@@ -266,6 +300,7 @@ export class HorizontalRowView {
     }
     const previousPitch = this.width + this.gap;
     if (this.width === width && this.gap === gap && this.columns === columns && this.rowWidth === rowWidth) return true;
+    this.needsTriggerPosition = true;
     this.searchPanel?.resize(rowWidth);
     const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
     if (previousPitch > 0 && this.ordinaryOffset !== null) this.ordinaryOffset *= (width + gap) / previousPitch;
@@ -338,28 +373,43 @@ export class HorizontalRowView {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       try {
-        if (!this.root.isConnected) throw new Error('YouTube removed the custom row');
-        this.needsTriggerPosition ||= this.needsMeasure;
-        if (this.needsMeasure) {
-          if (!this.measure()) {
-            this.waitForGeometry();
-            return;
-          }
-          this.needsMeasure = false;
-          this.stopGeometryWait();
-        }
-        if (this.ready) {
-          if (this.needsTriggerPosition && this.searchPanel) {
-            this.needsTriggerPosition = false;
-            if (!this.searchPanel.visible) positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
-          }
-          this.applySearch();
-          this.renderWindow();
-        }
+        this.renderFrame();
       } catch (error) {
         this.onFailure('row-render-failed', error);
       }
     });
+  }
+
+  private renderFrame(): void {
+    if (!this.root.isConnected) throw new Error('YouTube removed the custom row');
+    if (this.needsMeasure) {
+      if (!this.measure()) {
+        this.waitForGeometry();
+        return;
+      }
+      this.needsMeasure = false;
+      this.stopGeometryWait();
+    }
+
+    const revealing = !this.ready;
+    if (revealing && !hasRenderedCard(this.cards.get(0))) return;
+    this.applySearch();
+    this.renderWindow();
+    if (revealing) {
+      if (!this.canRevealSearchControls()) return;
+      // Make the button hit-testable and resolve its position before this frame paints.
+      this.root.style.visibility = 'visible';
+    }
+    if (this.needsTriggerPosition && this.searchPanel) {
+      this.needsTriggerPosition = false;
+      if (!this.searchPanel.visible) positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
+    }
+    if (revealing) {
+      this.ready = true;
+      this.root.dataset.ytwlReady = 'true';
+      this.stopProbe();
+      log.event('row-ready-for-display', { cardCount: this.cards.size, videoCount: this.videos.length }, 'info');
+    }
   }
 
   private updateSearch(query: RowSearchQuery | null): void {
@@ -495,7 +545,6 @@ export class HorizontalRowView {
     this.viewport.style.margin = `${-inset}px`;
     this.setArrowDisabled(this.previous, this.viewport.scrollLeft <= 1);
     this.setArrowDisabled(this.next, this.viewport.scrollLeft >= this.maximumOffset() - 1);
-    this.root.dataset.ytwlReady = 'true';
   }
 
   private setArrowDisabled(arrow: HorizontalArrow, disabled: boolean): void {
@@ -534,8 +583,7 @@ export class HorizontalRowView {
     this.abort.abort();
     this.searchPanel?.dispose();
     this.resize.disconnect();
-    this.probe?.disconnect();
-    clearTimeout(this.probeTimer);
+    this.stopProbe();
     this.stopGeometryWait();
     cancelAnimationFrame(this.frame);
     this.root.remove();

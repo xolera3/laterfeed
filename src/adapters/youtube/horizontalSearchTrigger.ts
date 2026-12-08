@@ -1,3 +1,5 @@
+import { readVisibleHomeChips } from './homeReadiness';
+
 const CONTROL = 'button, a[href], input, select, [role="button"], [role="link"], [role="tab"]';
 const PLACEMENT_TOLERANCE = 1;
 
@@ -34,17 +36,16 @@ export function positionHorizontalSearchTrigger(root: HTMLElement, trigger: HTML
     reset();
     return;
   }
-  const bar = root.parentElement?.querySelector('ytd-feed-filter-chip-bar-renderer');
-  const tablist = bar?.querySelector('[role="tablist"]');
-  const clip = tablist?.parentElement;
-  if (!bar || !clip || getComputedStyle(clip).overflowX !== 'hidden') {
+  const chips = root.parentElement && readVisibleHomeChips(root.parentElement);
+  const clip = chips?.tablist.parentElement;
+  if (!chips || !clip || getComputedStyle(clip).overflowX !== 'hidden') {
     reset();
     return;
   }
 
   const rootRect = root.getBoundingClientRect();
   const clipRect = clip.getBoundingClientRect();
-  const barRect = bar.getBoundingClientRect();
+  const barRect = chips.bar.getBoundingClientRect();
   const { width, height } = trigger.getBoundingClientRect();
   const left = clipRect.left - width;
   const top = clipRect.top + (clipRect.height - height) / 2;

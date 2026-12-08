@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { HorizontalRowView } from './HorizontalRowView';
 import type { CachedVideo } from '../../shared/types';
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
+import * as searchTrigger from '../../adapters/youtube/horizontalSearchTrigger';
 
 // Simulate the native boundary, not YouTube's implementation. Browser verification
 // is still required to establish that real native cards satisfy this contract.
@@ -24,7 +25,7 @@ let native: Element;
 let availableWidth: number;
 const tick = async () => { await vi.advanceTimersByTimeAsync(20); };
 
-function mountRow(scrollTopRowWithWheel: boolean, searchEnabled = false): void {
+function mountRow(scrollTopRowWithWheel: boolean, searchPanelVisible?: boolean): void {
   const contents = document.getElementById('contents');
   if (!contents) throw new Error('Missing fixture contents');
   const videos = Array.from({ length: 5000 }, (_, index) => ({
@@ -32,9 +33,9 @@ function mountRow(scrollTopRowWithWheel: boolean, searchEnabled = false): void {
     durationText: index % 12 < 2 ? '15:00' : '5:00',
     authorName: index === 4999 ? 'Tail Channel' : undefined,
   }));
-  row = new HorizontalRowView(contents, videos, {}, scrollTopRowWithWheel, failure, searchEnabled
+  row = new HorizontalRowView(contents, videos, {}, scrollTopRowWithWheel, failure, searchPanelVisible !== undefined
     ? { playlistVideos: videos, currentOrder: videos, canIncludeWatched: false, canChoosePlaylistOrder: false,
-      visible: true, onVisibilityChange: vi.fn() }
+      visible: searchPanelVisible, onVisibilityChange: vi.fn() }
     : undefined);
   row.mount();
   const element = row.root.querySelector('.ytwl-horizontal-viewport');
@@ -46,6 +47,35 @@ function mountRow(scrollTopRowWithWheel: boolean, searchEnabled = false): void {
     viewport.scrollLeft = options.left ?? 0;
     viewport.dispatchEvent(new Event('scroll'));
   });
+}
+
+function addHomeChips(grid: Element): HTMLButtonElement {
+  const header = document.createElement('div');
+  header.id = 'header';
+  header.innerHTML = '<ytd-feed-filter-chip-bar-renderer><div role="tablist"><button role="tab">All</button></div></ytd-feed-filter-chip-bar-renderer>';
+  const tab = header.querySelector('button');
+  if (!tab) throw new Error('Missing native chip fixture');
+  tab.style.visibility = 'visible';
+  vi.spyOn(tab, 'checkVisibility').mockImplementation(() => tab.style.visibility === 'visible');
+  vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(new DOMRect(264, 68, 40, 32));
+  grid.prepend(header);
+  return tab;
+}
+
+function addMasthead(): HTMLButtonElement {
+  const container = document.createElement('div');
+  container.id = 'masthead-container';
+  container.innerHTML = '<ytd-masthead><ytd-topbar-logo-renderer><a href="/">YouTube</a></ytd-topbar-logo-renderer>'
+    + '<yt-searchbox role="search"><input role="combobox"></yt-searchbox>'
+    + '<div id="end"><div id="buttons"><button>Account</button></div></div></ytd-masthead>';
+  for (const control of container.querySelectorAll<HTMLElement>('a, input, button')) {
+    vi.spyOn(control, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 32, 32));
+    vi.spyOn(control, 'checkVisibility').mockImplementation(() => !control.hidden);
+  }
+  const action = container.querySelector('button');
+  if (!action) throw new Error('Missing masthead action fixture');
+  document.body.prepend(container);
+  return action;
 }
 
 beforeEach(() => {
@@ -61,8 +91,18 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="grid"><div id="contents" style="--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:4"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></div>';
   const contents = document.getElementById('contents');
   const reference = contents?.firstElementChild;
-  if (!contents || !reference) throw new Error('Missing fixture');
+  const grid = contents?.parentElement;
+  if (!grid || !contents || !reference) throw new Error('Missing fixture');
+  addHomeChips(grid);
+  addMasthead();
   native = reference;
+  const lockup = native.querySelector('yt-lockup-view-model');
+  if (!lockup) throw new Error('Missing native lockup fixture');
+  lockup.insertAdjacentHTML('afterbegin', '<yt-thumbnail-view-model><img></yt-thumbnail-view-model>');
+  const nativeImage = lockup.querySelector('img');
+  if (!nativeImage) throw new Error('Missing native thumbnail fixture');
+  vi.spyOn(nativeImage, 'currentSrc', 'get').mockReturnValue('https://example.com/image.jpg');
+  vi.spyOn(nativeImage, 'complete', 'get').mockReturnValue(true);
   vi.spyOn(native, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 336));
   const ad = document.createElement('ytd-rich-item-renderer');
   ad.innerHTML = '<div id="content"><ytd-ad-slot-renderer><yt-lockup-view-model></yt-lockup-view-model></ytd-ad-slot-renderer></div>';
@@ -82,6 +122,83 @@ afterEach(() => {
 });
 
 describe('custom viewport observable behavior', () => {
+  it('keeps the controls hidden when chips are ready but the masthead or thumbnail is still loading', async () => {
+    row.dispose();
+    const action = document.querySelector<HTMLElement>('#masthead-container #buttons button');
+    const image = native.querySelector('img');
+    if (!action || !image) throw new Error('Missing Home startup fixtures');
+    action.hidden = true;
+    vi.spyOn(image, 'complete', 'get').mockReturnValue(false);
+    mountRow(true, true);
+    await tick();
+    expect(row.getDiagnostics().ready).toBe(false);
+
+    action.hidden = false;
+    await tick();
+    expect(row.getDiagnostics().ready).toBe(false);
+
+    vi.spyOn(image, 'complete', 'get').mockReturnValue(true);
+    image.dispatchEvent(new Event('load'));
+    await tick();
+    expect(row.getDiagnostics().ready).toBe(true);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('ends the attempt when the masthead stays in its loading state', async () => {
+    row.dispose();
+    document.querySelector('#masthead-container #buttons')?.replaceChildren();
+    mountRow(true, false);
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(row.getDiagnostics().ready).toBe(false);
+    expect(failure).toHaveBeenCalledWith('native-home-readiness-timeout');
+  });
+
+  it.each([true, false])('waits for visible Home chips before the first paint with search open = %s', async open => {
+    row.dispose();
+    const grid = document.getElementById('grid');
+    if (!grid) throw new Error('Missing grid fixture');
+    grid.querySelector('#header')?.remove();
+    const place = vi.spyOn(searchTrigger, 'positionHorizontalSearchTrigger').mockImplementation(root => {
+      root.style.setProperty('--ytwl-search-trigger-left', '-24px');
+    });
+    vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 300));
+    mountRow(true, open);
+    const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
+    expect(track?.style.height).toBe('336px');
+    await tick();
+    expect(row.getDiagnostics().ready).toBe(false);
+    expect(getComputedStyle(row.root).visibility).toBe('hidden');
+    expect(place).not.toHaveBeenCalled();
+
+    const chip = addHomeChips(grid);
+    chip.style.visibility = 'hidden';
+    await tick();
+    expect(row.getDiagnostics().ready).toBe(false);
+
+    chip.style.visibility = 'visible';
+    await tick();
+    expect(getComputedStyle(row.root).visibility).toBe('visible');
+    expect(row.getDiagnostics().ready).toBe(true);
+    expect(row.root.querySelector('.ytwl-search-shell')?.getAttribute('data-collapsed')).toBe(String(!open));
+    expect(row.root.querySelector('.ytwl-search-shell')?.hasAttribute('data-animate')).toBe(false);
+    expect(track?.style.height).toBe('336px');
+    expect(place).toHaveBeenCalledTimes(open ? 0 : 1);
+    expect(row.root.style.getPropertyValue('--ytwl-search-trigger-left')).toBe(open ? '' : '-24px');
+  });
+
+  it('uses the row edge after the existing deadline if Home has no visible chips', async () => {
+    row.dispose();
+    document.getElementById('header')?.remove();
+    mountRow(true, false);
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(row.getDiagnostics().ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(row.getDiagnostics().ready).toBe(true);
+    expect(getComputedStyle(row.root).visibility).toBe('visible');
+    expect(row.root.style.getPropertyValue('--ytwl-search-trigger-left')).toBe('');
+    expect(failure).not.toHaveBeenCalled();
+  });
+
   it('updates the visible results in place and restores the original position when hidden', async () => {
     row.dispose();
     const contents = document.getElementById('contents');

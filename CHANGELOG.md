@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Search saved videos by title or channel in Scrollable Top Row using the toolbar above the cards. Apply duration filters, choose a sort order, or hide the toolbar and have LaterFeed remember your choice.
 
 ### Fixed
+- The Scrollable Top Row toolbar waits for the YouTube Home controls and feed during startup. The collapsed button appears in position without jumping into place.
 - Switching between YouTube accounts reuses each account’s saved playlist cache and only refreshes it when due. Existing cached videos and sync history carry over when updating from 1.0.0.
 - Removing a video updates the cache for the profile in that tab, even if another YouTube profile is active for background sync.
 
