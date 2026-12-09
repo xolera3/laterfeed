@@ -167,7 +167,7 @@ Tests cover initialization, readiness and the generic journal engine with test-o
 
 ### Decision
 
-When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, Scrollable Top Row to off, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. The extension is unpublished, so there is no legacy/grandfathered grant or migration. Do not archive the former paid settings or restore them automatically when access returns. Scrollable Top Row is included among paid features; its existing boolean storage shape is unchanged.
+When access ends, reset only paid values in every stored YouTube profile: Full Feed to the default Top Row, Scrollable Top Row to off, custom playlist to `WL`, and Full Sync limits above 500 to 500. Keep free values, other preferences and cache data. Because the extension had not yet shipped when this decision was made, no legacy/grandfathered grant or migration was needed. Do not archive the former paid settings or restore them automatically when access returns. Scrollable Top Row is included among paid features; its existing boolean storage shape is unchanged.
 
 Change the selected playlist immediately and preserve the cache's real `syncedPlaylistId` until Full Sync commits new data. Use the serialized background account operation and active-sync cancellation. The common Quick Sync guard rejects a source mismatch for every trigger, and Full Sync replaces the previous playlist's cache. Access loss keeps the existing Full Sync schedule and feed-settings-on-reload behavior. A manual playlist save starts Full Sync immediately for the active, enabled profile. A service error does not itself create access or imply a refund.
 
