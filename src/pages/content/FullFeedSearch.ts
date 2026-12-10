@@ -5,7 +5,7 @@ import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { isActivePage } from '../../shared/pageRouter';
 import type { CachedVideo } from '../../shared/types';
 import { isCacheOwnerValid, replaceFullFeedItems, type ModifyContext } from './feedModifier';
-import { createRowSearch, type RowSearchQuery } from './horizontalRowSearch';
+import { createRowSearch, resolvePanelPresentation, type PanelFeedSettings, type RowSearchQuery } from './horizontalRowSearch';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
 
 const HOME = 'ytd-browse[page-subtype="home"]';
@@ -41,7 +41,7 @@ interface MountedSearch {
 }
 
 function isNonDefaultQuery(query: RowSearchQuery): boolean {
-  return Boolean(query.text.trim()) || query.maxMinutes !== null || query.order !== 'current' || query.includeWatched;
+  return Boolean(query.text.trim()) || query.maxMinutes !== null || query.order !== 'current';
 }
 
 /** Mounted search/filter/sort toolbar for Full Feed, reusing YouTube's grid reload action. */
@@ -54,6 +54,7 @@ export class FullFeedSearch {
   private failed = false;
   private navigating = false;
   private needsUnfilteredReload = false;
+  private hasSettingsOverride = false;
   private searchPanelVisible: boolean | undefined;
 
   constructor(private readonly context: () => ModifyContext) {}
@@ -61,6 +62,7 @@ export class FullFeedSearch {
   resetAccount(): void {
     this.failed = false;
     this.needsUnfilteredReload = false;
+    this.hasSettingsOverride = false;
     this.clear();
     this.navigating = false;
   }
@@ -68,12 +70,13 @@ export class FullFeedSearch {
   beginFeed(): void {
     this.failed = false;
     this.needsUnfilteredReload = false;
+    this.hasSettingsOverride = false;
     this.clear();
   }
 
   nativeChipChanged(topic: boolean): void {
     if (topic) {
-      this.needsUnfilteredReload ||= Boolean(this.mounted?.isModifiedFeed);
+      this.needsUnfilteredReload ||= Boolean(this.mounted?.isModifiedFeed || this.hasSettingsOverride);
       this.clear();
       return;
     }
@@ -156,10 +159,10 @@ export class FullFeedSearch {
 
     this.stopWaiting();
     this.mountPanel(home, grid, contents, geometry.rowWidth, geometry.direction !== 'rtl',
-      bridge.searchPanelVisible ?? true, source.canIncludeWatched, source.canChoosePlaylistOrder);
+      bridge.searchPanelVisible ?? true, source.settings);
     if (this.needsUnfilteredReload && this.mounted) {
       this.needsUnfilteredReload = false;
-      this.dispatchReload(this.mounted, context, source.eligibleVideos);
+      this.dispatchReload(this.mounted, context, source.currentOrder);
     }
   }
 
@@ -170,8 +173,7 @@ export class FullFeedSearch {
     rowWidth: number,
     ltr: boolean,
     persistedVisibility: boolean,
-    canIncludeWatched: boolean,
-    canChoosePlaylistOrder: boolean,
+    settings: PanelFeedSettings,
   ): void {
     const root = document.createElement('section');
     root.className = 'ytwl-full-feed-search';
@@ -184,10 +186,10 @@ export class FullFeedSearch {
     const visible = this.searchPanelVisible ?? persistedVisibility;
     const panel = new HorizontalRowSearchPanel(root, root, {
       visible,
-      canIncludeWatched,
-      canChoosePlaylistOrder,
+      settings,
     }, {
       changed: query => this.handleQueryChange(query),
+      settingsChanged: (nextSettings, query) => this.handleSettingsChange(nextSettings, query),
       opened: (open, query) => this.handleVisibilityChange(open, query),
     });
 
@@ -355,6 +357,31 @@ export class FullFeedSearch {
     this.applyQuery(query);
   }
 
+  private handleSettingsChange(settings: PanelFeedSettings, query: RowSearchQuery): void {
+    const mount = this.mounted;
+    if (!mount || !mount.active || this.navigating || !this.isMountAttached(mount)) return;
+    const context = this.context();
+    const source = context.feedSession.fullFeedSource;
+    if (!source) return;
+
+    clearTimeout(mount.debounceTimer);
+    mount.debounceTimer = undefined;
+    mount.lastText = query.text;
+
+    const { currentOrder } = resolvePanelPresentation(source.baseVideos, settings, {
+      currentOrder: source.currentOrder,
+      videoOrder: source.settings.videoOrder,
+    });
+    context.feedSession.fullFeedSource = {
+      ...source,
+      currentOrder,
+      settings,
+    };
+    mount.runSearch = undefined;
+    this.hasSettingsOverride = true;
+    this.applyQuery(query, true);
+  }
+
   private handleVisibilityChange(open: boolean, query: RowSearchQuery): void {
     this.searchPanelVisible = open;
     emit(SET_SEARCH_PANEL_VISIBILITY_EVENT, { visible: open });
@@ -367,7 +394,7 @@ export class FullFeedSearch {
     this.applyQuery(open ? query : null);
   }
 
-  private applyQuery(query: RowSearchQuery | null): void {
+  private applyQuery(query: RowSearchQuery | null, forceReload = false): void {
     const mount = this.mounted;
     if (!mount || !mount.active || this.navigating || !this.isMountAttached(mount)) return;
     const context = this.context();
@@ -379,18 +406,18 @@ export class FullFeedSearch {
     let countArgs: [number, number, boolean] | null = null;
 
     if (query && isNonDefaultQuery(query)) {
-      mount.runSearch ??= createRowSearch(source.playlistVideos, source.currentOrder, source.eligibleVideos);
+      mount.runSearch ??= createRowSearch(source.currentOrder);
       const { videos, total } = mount.runSearch(query);
       nextVideos = videos;
       nextModified = true;
-      countArgs = [videos.length, total, Boolean(query.text.trim()) || query.maxMinutes !== null || query.includeWatched];
+      countArgs = [videos.length, total, Boolean(query.text.trim()) || query.maxMinutes !== null];
     } else {
-      nextVideos = source.eligibleVideos;
+      nextVideos = source.currentOrder;
       nextModified = false;
       if (query) countArgs = [nextVideos.length, nextVideos.length, false];
     }
 
-    if (nextModified || mount.isModifiedFeed) {
+    if (forceReload || nextModified || mount.isModifiedFeed) {
       if (!this.dispatchReload(mount, context, nextVideos)) return;
     }
     mount.isModifiedFeed = nextModified;

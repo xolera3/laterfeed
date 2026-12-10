@@ -1,11 +1,10 @@
 import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
+import type { PanelFeedSettings } from './horizontalRowSearch';
 
 export interface FullFeedSource {
-  playlistVideos: readonly CachedVideo[];
+  baseVideos: readonly CachedVideo[];
   currentOrder: readonly CachedVideo[];
-  eligibleVideos: readonly CachedVideo[];
-  canIncludeWatched: boolean;
-  canChoosePlaylistOrder: boolean;
+  settings: PanelFeedSettings;
 }
 
 export interface ResetFullFeedOptions {
@@ -128,9 +127,8 @@ export class FeedSessionManager {
       const keep = (video: CachedVideo) => video.id !== videoId;
       this.fullFeedSource = {
         ...this.fullFeedSource,
-        playlistVideos: this.fullFeedSource.playlistVideos.filter(keep),
+        baseVideos: this.fullFeedSource.baseVideos.filter(keep),
         currentOrder: this.fullFeedSource.currentOrder.filter(keep),
-        eligibleVideos: this.fullFeedSource.eligibleVideos.filter(keep),
       };
     }
     const index = this.fullFeedVideos.findIndex((v) => v.id === videoId);
@@ -180,9 +178,8 @@ export class FeedSessionManager {
     this.fullFeedMenuLabels = snapshot.menuLabels;
     this.fullFeedSource = snapshot.source ? {
       ...snapshot.source,
-      playlistVideos: snapshot.source.playlistVideos.filter(video => !removedSinceSnapshot(video)),
+      baseVideos: snapshot.source.baseVideos.filter(video => !removedSinceSnapshot(video)),
       currentOrder: snapshot.source.currentOrder.filter(video => !removedSinceSnapshot(video)),
-      eligibleVideos: snapshot.source.eligibleVideos.filter(video => !removedSinceSnapshot(video)),
     } : undefined;
     this.isNativeChipActive = snapshot.isNativeChipActive;
   }

@@ -340,4 +340,59 @@ describe('FullFeedSearch', () => {
     await tick();
     expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();
   });
+
+  it('dynamically shuffles, restores default order, re-shuffles, and keeps shuffle across chips', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    const shuffle = host.querySelector<HTMLButtonElement>('.ytwl-search-shuffle')!;
+    expect(shuffle.getAttribute('aria-pressed')).toBe('false');
+
+    const idsFromReload = (index: number) =>
+      (reloadActions[index].continuationItems ?? []).map(item =>
+        ((item as { richItemRenderer?: { content?: { lockupViewModel?: { contentId?: string } } } })
+          .richItemRenderer?.content?.lockupViewModel?.contentId));
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    shuffle.click();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(reloadActions).toHaveLength(1);
+    expect(idsFromReload(0)).toEqual(['v1', 'v3', 'v0']);
+
+    // Switching to native chip and back keeps session shuffle state and reloads shuffled feed
+    context.feedSession.setNativeChipActive(true);
+    search.nativeChipChanged(true);
+    await tick();
+    context.feedSession.setNativeChipActive(false);
+    search.nativeChipChanged(false);
+    await tick();
+    expect(reloadActions).toHaveLength(2);
+    expect(idsFromReload(1)).toEqual(['v1', 'v3', 'v0']);
+
+    const remountedShuffle = grid.querySelector<HTMLButtonElement>('.ytwl-full-feed-search .ytwl-search-shuffle')!;
+    expect(remountedShuffle.getAttribute('aria-pressed')).toBe('true');
+
+    // Toggling Shuffle OFF restores original playlist order immediately
+    remountedShuffle.click();
+    expect(remountedShuffle.getAttribute('aria-pressed')).toBe('false');
+    expect(reloadActions).toHaveLength(3);
+    expect(idsFromReload(2)).toEqual(['v0', 'v1', 'v3']);
+
+    // Re-shuffling produces a random order again and respects active search query without debounce
+    const input = grid.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]')!;
+    input.value = 'React';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(reloadActions).toHaveLength(4);
+    expect(idsFromReload(3)).toEqual(['v1', 'v3']);
+
+    randomSpy.mockReset();
+    randomSpy.mockReturnValueOnce(0).mockReturnValue(0.99);
+    remountedShuffle.click();
+    expect(remountedShuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(reloadActions).toHaveLength(5);
+    expect(idsFromReload(4)).toEqual(['v3', 'v1']);
+  });
 });

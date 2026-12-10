@@ -21,6 +21,12 @@ import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, D
 import { reportFeedIssue, traceFeed } from './feedLogging';
 import { logger } from '../../shared/logger';
 import type { FeedSessionManager, FullFeedSource, HorizontalFeedSelection, ResetFullFeedOptions } from './FeedSessionManager';
+import {
+  filterEligibleVideos,
+  pickPanelFeedSettings,
+  resolvePanelPresentation,
+  shuffleVideos,
+} from './horizontalRowSearch';
 
 const log = logger.withContext('Feed');
 
@@ -43,15 +49,6 @@ export interface ModifyResult {
 
 export function usesHorizontalTopRow(settings: AppSettings): boolean {
   return settings.horizontalTopRow && (settings.displayMode === 'first-row' || settings.displayMode === 'first-row-and-mixed');
-}
-
-function shuffleArray<T>(arr: T[]): T[] {
-  const result = [...arr];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
 }
 
 /** Resets pagination state. Must be called on cold load and SPA navigation. */
@@ -210,8 +207,8 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
     }
 
     if (!context.feedSession.fullFeedSource && context.feedSession.fullFeedVideos.length === 0) {
-      const { eligibleVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
-      resetFullFeedState(context, eligibleVideos, {
+      const { orderedVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
+      resetFullFeedState(context, orderedVideos, {
         targetId: payload.targetId ?? context.feedSession.targetId,
         themedPalette: context.feedSession.fullFeedThemedPalette,
         menuLabels: context.feedSession.fullFeedMenuLabels,
@@ -361,12 +358,12 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       // new owner even when targetId is reused; replay keeps its latest cursor.
       if (!isContinuation && (isNewFeed || (!context.feedSession.fullFeedSource && !context.feedSession.fullFeedVideos.length))) {
         const targetId = updateActiveFeedTarget(data, context);
-        const { eligibleVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
-        resetFullFeedState(context, eligibleVideos, { targetId, themedPalette, menuLabels, source });
+        const { orderedVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
+        resetFullFeedState(context, orderedVideos, { targetId, themedPalette, menuLabels, source });
       } else if (!context.feedSession.fullFeedSource && context.feedSession.fullFeedVideos.length === 0 && videos.length > 0) {
         // Safety net: continuation arrived before any non-continuation render.
-        const { eligibleVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
-        resetFullFeedState(context, eligibleVideos, {
+        const { orderedVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
+        resetFullFeedState(context, orderedVideos, {
           targetId: context.feedSession.targetId,
           themedPalette: context.feedSession.fullFeedThemedPalette,
           menuLabels: context.feedSession.fullFeedMenuLabels,
@@ -399,7 +396,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       return context.feedSession.fullFeedOffset !== previousOffset;
     }
     case 'mixed': {
-      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleVideos(videos) : videos;
       return injectMixed(feedItems, orderedVideos, {
         interval: DEFAULT_MIXED_INTERVAL,
         isContinuation,
@@ -411,7 +408,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       }) > 0;
     }
     case 'first-row-and-mixed': {
-      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleVideos(videos) : videos;
       if (horizontal) {
         return injectMixed(feedItems, orderedVideos, {
           interval: DEFAULT_MIXED_INTERVAL,
@@ -434,7 +431,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       }) > 0;
     }
     default: {
-      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleVideos(videos) : videos;
       return injectFirstRow(feedItems, orderedVideos, cols(), {
         themedPalette,
         menuLabels,
@@ -503,33 +500,25 @@ export function replaceFullFeedItems(context: ModifyContext, videos: readonly Ca
   return page.items;
 }
 
-function resolveFullFeedOrder(bridgeData: BridgePayload, eligible: CachedVideo[]): {
-  eligibleVideos: CachedVideo[];
+function resolveFullFeedOrder(bridgeData: BridgePayload, baseVideos: CachedVideo[]): {
+  orderedVideos: CachedVideo[];
   source: FullFeedSource;
 } {
-  const shuffled = bridgeData.settings.videoOrder === 'shuffle';
-  const currentOrder = shuffled ? shuffleArray(bridgeData.videos) : bridgeData.videos;
-  let eligibleVideos = eligible;
-  if (currentOrder !== bridgeData.videos) {
-    const allowed = new Set(eligible);
-    eligibleVideos = currentOrder.filter(video => allowed.has(video));
-  }
+  const settings = pickPanelFeedSettings(bridgeData.settings);
+  const { currentOrder } = resolvePanelPresentation(baseVideos, settings);
+  const orderedVideos = [...currentOrder];
   return {
-    eligibleVideos,
+    orderedVideos,
     source: {
-      playlistVideos: bridgeData.videos,
-      currentOrder,
-      eligibleVideos,
-      canIncludeWatched: bridgeData.settings.filterWatched,
-      canChoosePlaylistOrder: shuffled,
+      baseVideos,
+      currentOrder: orderedVideos,
+      settings,
     },
   };
 }
 
 export function getInjectableVideos(bridgeData: BridgePayload): CachedVideo[] {
-  const { videos, settings } = bridgeData;
-  if (!settings.filterWatched) return videos;
-  return videos.filter(v => (v.percentDurationWatched ?? 0) < settings.filterWatchedThreshold);
+  return filterEligibleVideos(bridgeData.videos, bridgeData.settings);
 }
 
 function isFullFeedMode(mode: DisplayMode): boolean {

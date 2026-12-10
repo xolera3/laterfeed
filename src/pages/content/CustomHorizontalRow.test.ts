@@ -8,13 +8,27 @@ import type { ModifyContext } from './feedModifier';
 
 const fake = vi.hoisted(() => ({
   mounts: vi.fn(), disposals: vi.fn(), activity: vi.fn(),
+  searchSources: [] as Array<{
+    baseVideos: readonly CachedVideo[];
+    currentOrder: readonly CachedVideo[];
+    settings: { videoOrder: 'default' | 'shuffle' };
+    onSettingsChange?: (settings: { videoOrder: 'default' | 'shuffle' }, currentOrder: readonly CachedVideo[]) => void;
+  } | undefined>,
   fail: null as ((reason: unknown) => void) | null,
 }));
 vi.mock('./HorizontalRowView', () => ({
   HorizontalRowView: class {
     root = document.createElement('section');
-    constructor(private contents: HTMLElement, videos: CachedVideo[], options: unknown, scrollTopRowWithWheel: boolean, onFailure: (reason: unknown) => void) {
+    constructor(
+      private contents: HTMLElement,
+      videos: CachedVideo[],
+      options: unknown,
+      scrollTopRowWithWheel: boolean,
+      onFailure: (reason: unknown) => void,
+      searchSource?: typeof fake.searchSources[number],
+    ) {
       fake.mounts(videos, options, scrollTopRowWithWheel);
+      fake.searchSources.push(searchSource);
       fake.fail = onFailure;
     }
     mount() { this.contents.before(this.root); }
@@ -46,6 +60,7 @@ beforeEach(() => {
   fake.mounts.mockClear();
   fake.disposals.mockClear();
   fake.activity.mockClear();
+  fake.searchSources.length = 0;
   document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents" style="--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:4"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
   if (!customElements.get('ytd-rich-item-renderer')) customElements.define('ytd-rich-item-renderer', class extends HTMLElement {});
   const element = document.querySelector('ytd-rich-grid-renderer');
@@ -339,6 +354,26 @@ describe('custom row lifecycle and degradation', () => {
     await tick();
     expect(context.feedSession.isNativeChipActive).toBe(false);
     expect(fake.mounts).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves session Shuffle setting and shuffled order across native chip switching', async () => {
+    row.refresh();
+    await tick();
+    const initialSource = fake.searchSources[0]!;
+    expect(initialSource.settings.videoOrder).toBe('default');
+
+    const customOrder = [...bridge.videos].reverse();
+    initialSource.onSettingsChange?.({ videoOrder: 'shuffle' }, customOrder);
+
+    context.feedSession.setNativeChipActive(true);
+    row.nativeChipChanged(true);
+    context.feedSession.setNativeChipActive(false);
+    row.nativeChipChanged(false);
+    await tick();
+
+    const remountedSource = fake.searchSources[1]!;
+    expect(remountedSource.settings.videoOrder).toBe('shuffle');
+    expect(remountedSource.currentOrder.map(v => v.id)).toEqual(customOrder.map(v => v.id));
   });
 
   it('does not fight YouTube removing the row; a new navigation permits a new attempt', async () => {

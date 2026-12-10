@@ -1,5 +1,5 @@
 import styleText from './horizontalRowSearch.css?inline';
-import { DEFAULT_ROW_SEARCH_QUERY, type RowSearchQuery } from './horizontalRowSearch';
+import { DEFAULT_ROW_SEARCH_QUERY, type PanelFeedSettings, type RowSearchQuery } from './horizontalRowSearch';
 
 const COUNT_ANNOUNCEMENT_DELAY_MS = 220;
 const NUMBER_FORMAT = new Intl.NumberFormat('en');
@@ -8,16 +8,16 @@ const DURATIONS: ReadonlyArray<readonly [RowSearchQuery['maxMinutes'], string]> 
   [null, 'Any length'], [10, '≤ 10 min'], [30, '≤ 30 min'],
 ];
 const ORDERS: ReadonlyArray<readonly [RowSearchQuery['order'], string]> = [
-  ['current', 'Current order'], ['playlist', 'Playlist order'],
-  ['shortest', 'Shortest first'], ['longest', 'Longest first'],
+  ['current', 'Current order'],
+  ['shortest', 'Shortest first'],
+  ['longest', 'Longest first'],
 ];
 
 type MenuKind = 'duration' | 'sort' | 'more';
 
-interface SearchPanelOptions {
+export interface SearchPanelOptions {
   visible: boolean;
-  canIncludeWatched: boolean;
-  canChoosePlaylistOrder: boolean;
+  settings: PanelFeedSettings;
 }
 
 let nextPanelId = 0;
@@ -61,6 +61,30 @@ function searchIcon(): SVGSVGElement {
   return glyph;
 }
 
+function shuffleIcon(): SVGSVGElement {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const glyph = document.createElementNS(namespace, 'svg');
+  glyph.setAttribute('class', 'ytwl-search-icon ytwl-search-icon-shuffle');
+  glyph.setAttribute('aria-hidden', 'true');
+  glyph.setAttribute('viewBox', '0 0 16 16');
+  glyph.setAttribute('fill', 'none');
+  glyph.setAttribute('stroke', 'currentColor');
+  glyph.setAttribute('stroke-width', '1.4');
+  glyph.setAttribute('stroke-linecap', 'round');
+  glyph.setAttribute('stroke-linejoin', 'round');
+  for (const d of [
+    'M2 4.5h2.2l7.6 7H14',
+    'M11.8 9.3L14 11.5l-2.2 2.2',
+    'M2 11.5h2.2l2.6-2.4m2.4-2.2l2.6-2.4H14',
+    'M11.8 2.3L14 4.5l-2.2 2.2',
+  ]) {
+    const path = document.createElementNS(namespace, 'path');
+    path.setAttribute('d', d);
+    glyph.append(path);
+  }
+  return glyph;
+}
+
 /** Search controls share the mounted row's lifetime and sit before its scroll viewport. */
 export class HorizontalRowSearchPanel {
   readonly trigger = button('ytwl-search-trigger', '');
@@ -73,10 +97,11 @@ export class HorizontalRowSearchPanel {
   private readonly durationLabel = element('span', 'ytwl-search-duration-label');
   private readonly sort = button('ytwl-search-chip ytwl-search-sort', 'Sort');
   private readonly more = button('ytwl-search-chip ytwl-search-more', '');
+  private readonly shuffle = button('ytwl-search-chip ytwl-search-shuffle', '');
+  private readonly shuffleLabel = element('span', 'ytwl-search-shuffle-label');
   private readonly sortStatus = element('span', 'ytwl-search-sr-only');
   private readonly durationMenu = element('div', 'ytwl-search-menu ytwl-search-duration-menu');
   private readonly orderMenu = element('div', 'ytwl-search-menu ytwl-search-order-menu');
-  private readonly watched = document.createElement('input');
   private readonly visibleCount = element('span', 'ytwl-search-count');
   private readonly status = element('span', 'ytwl-search-sr-only');
   private readonly empty = element('div', 'ytwl-search-empty');
@@ -84,6 +109,7 @@ export class HorizontalRowSearchPanel {
   private readonly durationChoices: Array<{ value: RowSearchQuery['maxMinutes']; control: HTMLButtonElement }> = [];
   private readonly orderChoices: Array<{ value: RowSearchQuery['order']; control: HTMLButtonElement }> = [];
   private readonly menuTriggers = { duration: this.duration, sort: this.sort, more: this.more };
+  private feedSettings: PanelFeedSettings;
   private activeMenu: MenuKind | null = null;
   private maxMinutes: RowSearchQuery['maxMinutes'] = null;
   private order: RowSearchQuery['order'] = 'current';
@@ -95,9 +121,11 @@ export class HorizontalRowSearchPanel {
     options: SearchPanelOptions,
     private readonly callbacks: {
       changed(query: RowSearchQuery): void;
+      settingsChanged(settings: PanelFeedSettings, query: RowSearchQuery): void;
       opened(open: boolean, query: RowSearchQuery): void;
     },
   ) {
+    this.feedSettings = { ...options.settings };
     const id = `ytwl-row-search-${++nextPanelId}`;
     const signal = this.abort.signal;
     this.style.textContent = styleText;
@@ -146,7 +174,6 @@ export class HorizontalRowSearchPanel {
     orderLabel.textContent = 'Sort';
     orderOptions.append(orderLabel);
     for (const [value, label] of ORDERS) {
-      if (value === 'playlist' && !options.canChoosePlaylistOrder) continue;
       const control = button('ytwl-search-option', label);
       this.orderChoices.push({ value, control });
       control.addEventListener('click', () => {
@@ -157,22 +184,29 @@ export class HorizontalRowSearchPanel {
       orderOptions.append(control);
     }
     this.orderMenu.append(orderOptions);
-    if (options.canIncludeWatched) {
-      const watchedOption = element('label', 'ytwl-search-watched');
-      this.watched.type = 'checkbox';
-      watchedOption.append(this.watched, 'Include watched');
-      this.watched.addEventListener('change', () => this.notifyChanged(), { signal });
-      this.orderMenu.append(watchedOption);
-      orderHost.dataset.watched = '';
-    }
     orderHost.append(this.sort, this.more, this.sortStatus, this.orderMenu);
+
+    const settingsGroup = element('div', 'ytwl-search-settings');
+    settingsGroup.setAttribute('role', 'group');
+    settingsGroup.setAttribute('aria-label', 'Feed settings');
+    this.shuffleLabel.textContent = 'Shuffle';
+    this.shuffle.append(shuffleIcon(), this.shuffleLabel);
+    this.shuffle.setAttribute('aria-label', 'Shuffle saved videos');
+    this.shuffle.title = 'Shuffle saved videos';
+    this.shuffle.addEventListener('click', () => {
+      this.updateFeedSettings(
+        { videoOrder: this.feedSettings.videoOrder === 'shuffle' ? 'default' : 'shuffle' },
+        { resetOrder: true },
+      );
+    }, { signal });
+    settingsGroup.append(this.shuffle);
 
     this.visibleCount.setAttribute('aria-hidden', 'true');
     this.status.setAttribute('role', 'status');
     this.hide.setAttribute('aria-label', 'Hide saved video controls');
     this.hide.title = 'Hide saved video controls';
     this.hide.append(icon('ytwl-search-icon-up'));
-    this.toolbar.append(search, presets, durationHost, orderHost, this.visibleCount, this.status, this.hide);
+    this.toolbar.append(search, presets, durationHost, orderHost, settingsGroup, this.visibleCount, this.status, this.hide);
     const clip = element('div', 'ytwl-search-clip');
     clip.append(this.toolbar);
     this.shell.append(clip);
@@ -284,7 +318,7 @@ export class HorizontalRowSearchPanel {
   }
 
   private currentQuery(): RowSearchQuery {
-    return { text: this.input.value, maxMinutes: this.maxMinutes, order: this.order, includeWatched: this.watched.checked };
+    return { text: this.input.value, maxMinutes: this.maxMinutes, order: this.order };
   }
 
   private notifyChanged(): void {
@@ -292,9 +326,18 @@ export class HorizontalRowSearchPanel {
     this.callbacks.changed(this.currentQuery());
   }
 
+  private updateFeedSettings(patch: Partial<PanelFeedSettings>, options: { resetOrder?: boolean } = {}): void {
+    this.closeMenu();
+    this.feedSettings = { ...this.feedSettings, ...patch };
+    if (options.resetOrder) this.order = 'current';
+    this.renderSelection();
+    this.callbacks.settingsChanged({ ...this.feedSettings }, this.currentQuery());
+  }
+
   private renderSelection(): void {
     for (const { control, value } of this.durationChoices) control.setAttribute('aria-pressed', String(value === this.maxMinutes));
     for (const { control, value } of this.orderChoices) control.setAttribute('aria-pressed', String(value === this.order));
+    this.shuffle.setAttribute('aria-pressed', String(this.feedSettings.videoOrder === 'shuffle'));
     const durationText = this.maxMinutes === null ? 'Duration' : `Up to ${this.maxMinutes} minutes`;
     this.durationLabel.textContent = this.maxMinutes === null ? 'Duration' : `≤ ${this.maxMinutes} min`;
     this.duration.title = durationText;
@@ -305,14 +348,12 @@ export class HorizontalRowSearchPanel {
     this.sort.title = orderLabel;
     this.sort.dataset.active = String(this.order !== 'current');
     this.more.dataset.sorted = String(this.order !== 'current');
-    this.more.dataset.watched = String(this.watched.checked);
   }
 
   private reset(): void {
     this.input.value = DEFAULT_ROW_SEARCH_QUERY.text;
     this.maxMinutes = DEFAULT_ROW_SEARCH_QUERY.maxMinutes;
     this.order = DEFAULT_ROW_SEARCH_QUERY.order;
-    this.watched.checked = DEFAULT_ROW_SEARCH_QUERY.includeWatched;
     this.notifyChanged();
     this.input.focus({ preventScroll: true });
   }

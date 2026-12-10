@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { HorizontalRowView } from './HorizontalRowView';
-import type { CachedVideo } from '../../shared/types';
+import { DEFAULT_SETTINGS, type CachedVideo } from '../../shared/types';
+import { pickPanelFeedSettings } from './horizontalRowSearch';
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
 import * as searchTrigger from '../../adapters/youtube/horizontalSearchTrigger';
 
@@ -34,7 +35,7 @@ function mountRow(scrollTopRowWithWheel: boolean, searchPanelVisible?: boolean):
     authorName: index === 4999 ? 'Tail Channel' : undefined,
   }));
   row = new HorizontalRowView(contents, videos, {}, scrollTopRowWithWheel, failure, searchPanelVisible !== undefined
-    ? { playlistVideos: videos, currentOrder: videos, canIncludeWatched: false, canChoosePlaylistOrder: false,
+    ? { baseVideos: videos, currentOrder: videos, settings: pickPanelFeedSettings(DEFAULT_SETTINGS),
       visible: searchPanelVisible, onVisibilityChange: vi.fn() }
     : undefined);
   row.mount();
@@ -289,6 +290,49 @@ describe('custom viewport observable behavior', () => {
     await tick();
     expect(viewport.scrollLeft).toBe(initialOffset);
     expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('dynamically shuffles cards, restores playlist order, re-shuffles, and keeps active filters', async () => {
+    row.dispose();
+    mountRow(true, true);
+    await tick();
+    const shuffle = row.root.querySelector<HTMLButtonElement>('.ytwl-search-shuffle');
+    const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-presets [aria-label="Up to 10 minutes"]');
+    const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
+    if (!shuffle || !duration || !track) throw new Error('Missing shuffle fixture');
+    const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
+    const initialIds = renderedIds();
+    expect(initialIds.slice(0, 4)).toEqual(['video0', 'video1', 'video2', 'video3']);
+
+    viewport.scrollLeft = 2 * 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    shuffle.click();
+    await tick();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(viewport.scrollLeft).toBe(0);
+    const firstShuffleTop = renderedIds()[0];
+    expect(firstShuffleTop).toBe('video1');
+    expect(renderedIds().slice(0, 4)).not.toEqual(['video0', 'video1', 'video2', 'video3']);
+
+    shuffle.click();
+    await tick();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('false');
+    expect(renderedIds().slice(0, 4)).toEqual(['video0', 'video1', 'video2', 'video3']);
+
+    // Re-shuffle with a duration filter active produces a different shuffle over filtered results
+    duration.click();
+    await tick();
+    randomSpy.mockReset();
+    randomSpy.mockReturnValue(0.5);
+    shuffle.click();
+    await tick();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(renderedIds()[0]).not.toBe(firstShuffleTop);
+    expect(renderedIds().every(id => Number(id?.replace('video', '')) % 12 >= 2)).toBe(true);
     expect(failure).not.toHaveBeenCalled();
   });
 

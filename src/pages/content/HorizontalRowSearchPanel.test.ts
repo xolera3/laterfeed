@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
-import { DEFAULT_ROW_SEARCH_QUERY } from './horizontalRowSearch';
+import { HorizontalRowSearchPanel, type SearchPanelOptions } from './HorizontalRowSearchPanel';
+import { DEFAULT_ROW_SEARCH_QUERY, pickPanelFeedSettings } from './horizontalRowSearch';
+import { DEFAULT_SETTINGS } from '../../shared/types';
 
 let root: HTMLElement;
 let panel: HorizontalRowSearchPanel;
 
-const callbacks = { changed: vi.fn(), opened: vi.fn() };
+const callbacks = { changed: vi.fn(), settingsChanged: vi.fn(), opened: vi.fn() };
 
 function find<E extends Element>(selector: string): E {
   const element = root.querySelector<E>(selector);
@@ -13,11 +14,12 @@ function find<E extends Element>(selector: string): E {
   return element;
 }
 
-function mount(options: Partial<ConstructorParameters<typeof HorizontalRowSearchPanel>[2]> = {}): void {
+function mount(options: { visible?: boolean; settings?: Partial<SearchPanelOptions['settings']> } = {}): void {
   const carousel = document.createElement('div');
   root.append(carousel);
   panel = new HorizontalRowSearchPanel(root, carousel, {
-    visible: true, canIncludeWatched: false, canChoosePlaylistOrder: false, ...options,
+    visible: options.visible ?? true,
+    settings: { ...pickPanelFeedSettings(DEFAULT_SETTINGS), ...options.settings },
   }, callbacks);
 }
 
@@ -105,13 +107,43 @@ describe('saved-video search controls', () => {
     expect(panel.visible).toBe(true);
   });
 
-  it('offers playlist order and watched override only in their applicable modes', () => {
-    mount({ canChoosePlaylistOrder: true, canIncludeWatched: true });
-    find<HTMLButtonElement>('.ytwl-search-more').click();
-    const menu = find<HTMLElement>('.ytwl-search-order-menu');
-    expect([...menu.querySelectorAll('button')].some(control => control.textContent === 'Playlist order')).toBe(true);
-    find<HTMLInputElement>('input[type="checkbox"]').click();
-    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, includeWatched: true });
+  it('toggles Shuffle settings cleanly, resets Sort to current order, and omits Include watched', () => {
+    mount({ settings: { videoOrder: 'shuffle' } });
+    const shuffle = find<HTMLButtonElement>('.ytwl-search-shuffle');
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+
+    // Select a duration sort first, then toggle Shuffle OFF -> Sort resets to current order
+    find<HTMLButtonElement>('.ytwl-search-sort').click();
+    [...find<HTMLElement>('.ytwl-search-order-menu').querySelectorAll('button')]
+      .find(control => control.textContent === 'Shortest first')?.click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'shortest' });
+
+    shuffle.click();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('false');
+    expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
+      { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'default' },
+      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'current' },
+    );
+
+    shuffle.click();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
+      { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'shuffle' },
+      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'current' },
+    );
+  });
+
+  it('keeps Shuffle state when clearing search and filters', () => {
+    mount({ settings: { videoOrder: 'default' } });
+    const shuffle = find<HTMLButtonElement>('.ytwl-search-shuffle');
+    const input = find<HTMLInputElement>('input[type="search"]');
+    shuffle.click();
+    input.value = 'No match';
+    input.dispatchEvent(new Event('input'));
+    find<HTMLButtonElement>('.ytwl-search-reset').click();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
   });
 
   it('shows the count immediately, announces the latest count once and lets users recover from empty results', () => {

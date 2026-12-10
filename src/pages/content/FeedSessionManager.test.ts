@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { FeedSessionManager } from './FeedSessionManager';
 import type { CachedVideo } from '../../shared/types';
+import type { PanelFeedSettings } from './horizontalRowSearch';
+
+const DEFAULT_PANEL_SETTINGS: PanelFeedSettings = {
+  videoOrder: 'default',
+};
 
 describe('FeedSessionManager', () => {
   let manager: FeedSessionManager;
@@ -181,19 +186,16 @@ describe('FeedSessionManager', () => {
       manager.resetFullFeed([v2], {
         targetId: 'first',
         source: {
-          playlistVideos: [v1, v2],
+          baseVideos: [v1, v2],
           currentOrder: [v1, v2],
-          eligibleVideos: [v2],
-          canIncludeWatched: true,
-          canChoosePlaylistOrder: false,
+          settings: DEFAULT_PANEL_SETTINGS,
         },
       });
       manager.activateFeed({});
       manager.removeVideo('v2');
       manager.activateFeed(firstGrid);
-      expect(manager.fullFeedSource?.playlistVideos.map(v => v.id)).toEqual(['v1']);
+      expect(manager.fullFeedSource?.baseVideos.map(v => v.id)).toEqual(['v1']);
       expect(manager.fullFeedSource?.currentOrder.map(v => v.id)).toEqual(['v1']);
-      expect(manager.fullFeedSource?.eligibleVideos).toEqual([]);
     });
   });
 

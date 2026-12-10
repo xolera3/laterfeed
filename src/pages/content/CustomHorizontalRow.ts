@@ -5,10 +5,30 @@ import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './f
 import { isActivePage } from '../../shared/pageRouter';
 import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { getInjectableVideos, isCacheOwnerValid, usesHorizontalTopRow, type ModifyContext } from './feedModifier';
+import { pickPanelFeedSettings, resolvePanelPresentation, type PanelFeedSettings } from './horizontalRowSearch';
 import { HorizontalRowView } from './HorizontalRowView';
 import { logger } from '../../shared/logger';
 import type { RowDiagnostics } from '../../shared/tabDiagnostics';
+import type { CachedVideo } from '../../shared/types';
 import type { HorizontalFeedSelection } from './FeedSessionManager';
+
+function reconcileOrder(previousOrder: readonly CachedVideo[], currentVideos: readonly CachedVideo[]): CachedVideo[] {
+  const byId = new Map<string, CachedVideo[]>();
+  for (const video of currentVideos) {
+    const queue = byId.get(video.id);
+    if (queue) queue.push(video);
+    else byId.set(video.id, [video]);
+  }
+  const surviving: CachedVideo[] = [];
+  for (const video of previousOrder) {
+    const match = byId.get(video.id)?.shift();
+    if (match) surviving.push(match);
+  }
+  for (const remaining of byId.values()) {
+    surviving.push(...remaining);
+  }
+  return surviving;
+}
 
 const log = logger.withContext('Row');
 const HOME = 'ytd-browse[page-subtype="home"]';
@@ -38,6 +58,7 @@ export class CustomHorizontalRow {
   private waitingFailureReason: HorizontalRowFailureReason | undefined;
   private selection: CapturedSelection | null = null;
   private searchPanelVisible: boolean | undefined;
+  private sessionPresentation: { settings: PanelFeedSettings; currentOrder: readonly CachedVideo[] } | null = null;
 
   constructor(private readonly context: () => ModifyContext) {}
 
@@ -55,6 +76,7 @@ export class CustomHorizontalRow {
   resetAccount(): void {
     this.clear('account-reset');
     this.selection = null;
+    this.sessionPresentation = null;
     this.failed = false;
     this.navigating = false;
   }
@@ -160,22 +182,16 @@ export class CustomHorizontalRow {
       return;
     }
     this.stopWaiting();
-    const shuffled = bridge.settings.videoOrder === 'shuffle';
-    let order = bridge.videos;
-    if (shuffled) {
-      const ordered = [...order];
-      for (let index = ordered.length - 1; index > 0; index--) {
-        const next = Math.floor(Math.random() * (index + 1));
-        [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
-      }
-      order = ordered;
-    }
-    let visible = videos;
-    if (order !== bridge.videos) {
-      const eligible = new Set(videos);
-      visible = order.filter(video => eligible.has(video));
-    }
-    const view = new HorizontalRowView(contents, visible,
+    const panelSettings = this.sessionPresentation?.settings ?? pickPanelFeedSettings(bridge.settings);
+    const previous = this.sessionPresentation
+      ? {
+          currentOrder: reconcileOrder(this.sessionPresentation.currentOrder, videos),
+          videoOrder: this.sessionPresentation.settings.videoOrder,
+        }
+      : undefined;
+    const { currentOrder } = resolvePanelPresentation(videos, panelSettings, previous);
+    this.sessionPresentation = { settings: panelSettings, currentOrder };
+    const view = new HorizontalRowView(contents, currentOrder,
       {
         ...selection.options,
         playlistId: bridge.cachePlaylistId,
@@ -183,11 +199,16 @@ export class CustomHorizontalRow {
         movedVideoIds: context.movedVideoIds,
       }, bridge.settings.scrollTopRowWithWheel,
       (reason, error) => this.fail(reason, error), {
-        playlistVideos: bridge.videos, currentOrder: order, canIncludeWatched: bridge.settings.filterWatched,
-        canChoosePlaylistOrder: shuffled, visible: this.searchPanelVisible ?? bridge.searchPanelVisible ?? true,
+        baseVideos: videos,
+        currentOrder,
+        settings: panelSettings,
+        visible: this.searchPanelVisible ?? bridge.searchPanelVisible ?? true,
         onVisibilityChange: visible => {
           this.searchPanelVisible = visible;
           emit(SET_SEARCH_PANEL_VISIBILITY_EVENT, { visible });
+        },
+        onSettingsChange: (settings, nextOrder) => {
+          this.sessionPresentation = { settings, currentOrder: nextOrder };
         },
       });
     this.mounted = { view, selection, home, grid, contents };

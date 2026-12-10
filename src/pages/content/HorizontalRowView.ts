@@ -5,7 +5,13 @@ import { hasRenderedHomeMasthead, hasSettledVisibleRecommendation, readVisibleHo
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
-import { createRowSearch, DEFAULT_ROW_SEARCH_QUERY, type RowSearchQuery } from './horizontalRowSearch';
+import {
+  createRowSearch,
+  DEFAULT_ROW_SEARCH_QUERY,
+  resolvePanelPresentation,
+  type PanelFeedSettings,
+  type RowSearchQuery,
+} from './horizontalRowSearch';
 import { horizontalWheelDelta, horizontalWindow } from './horizontalWindow';
 import { createHorizontalArrow, closeNativePopup, type HorizontalArrow } from '../../adapters/youtube/horizontalControls';
 import type { HorizontalRowFailureReason } from './feedLogging';
@@ -25,12 +31,12 @@ function hasRenderedCard(card: HTMLElement | undefined): boolean {
 }
 
 interface SearchSource {
-  playlistVideos: readonly CachedVideo[];
+  baseVideos: readonly CachedVideo[];
   currentOrder: readonly CachedVideo[];
-  canIncludeWatched: boolean;
-  canChoosePlaylistOrder: boolean;
+  settings: PanelFeedSettings;
   visible: boolean;
   onVisibilityChange: (visible: boolean) => void;
+  onSettingsChange?: (settings: PanelFeedSettings, currentOrder: readonly CachedVideo[]) => void;
 }
 
 const STYLE = `
@@ -70,6 +76,7 @@ export class HorizontalRowView {
   private runSearch?: ReturnType<typeof createRowSearch>;
   private searchUpdate: RowSearchQuery | null | undefined;
   private appliedSearch: RowSearchQuery | null = null;
+  private searchReordered = false;
   private ordinaryOffset: number | null = null;
   private needsTriggerPosition = true;
   private probe: MutationObserver | null = null;
@@ -98,11 +105,11 @@ export class HorizontalRowView {
 
   constructor(
     private readonly contents: HTMLElement,
-    private readonly ordinaryVideos: readonly CachedVideo[],
+    private ordinaryVideos: readonly CachedVideo[],
     private readonly options: CreateCardOptions,
     scrollTopRowWithWheel: boolean,
     private readonly onFailure: (reason: HorizontalRowFailureReason, error?: unknown) => void,
-    private readonly searchSource?: SearchSource,
+    private searchSource?: SearchSource,
   ) {
     this.videos = ordinaryVideos;
     // Let YouTube lay out a wrapped title and both metadata rows at the same
@@ -134,8 +141,12 @@ export class HorizontalRowView {
     carousel.append(this.viewport, sizingCard, this.previous.element, this.next.element);
     this.root.append(style, carousel);
     if (searchSource?.visible) this.appliedSearch = DEFAULT_ROW_SEARCH_QUERY;
-    this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, searchSource, {
+    this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, {
+      visible: searchSource.visible,
+      settings: searchSource.settings,
+    }, {
       changed: query => this.updateSearch(query),
+      settingsChanged: (settings, query) => this.updateSettings(settings, query),
       opened: (open, query) => {
         this.needsTriggerPosition ||= !open;
         this.updateSearch(open ? query : null);
@@ -436,27 +447,51 @@ export class HorizontalRowView {
     this.schedule();
   }
 
+  private updateSettings(settings: PanelFeedSettings, query: RowSearchQuery): void {
+    const source = this.searchSource;
+    if (!source) return;
+    const previousVideoOrder = source.settings.videoOrder;
+    const orderChanged = settings.videoOrder !== previousVideoOrder;
+    const { currentOrder } = resolvePanelPresentation(source.baseVideos, settings, {
+      currentOrder: source.currentOrder,
+      videoOrder: previousVideoOrder,
+    });
+    this.searchSource = { ...source, currentOrder, settings };
+    this.ordinaryVideos = currentOrder;
+    this.runSearch = undefined;
+    if (orderChanged) {
+      this.ordinaryOffset = null;
+      this.searchReordered = true;
+    }
+    source.onSettingsChange?.(settings, currentOrder);
+    this.searchUpdate = this.searchPanel?.visible ? query : null;
+    this.schedule();
+  }
+
   private applySearch(): void {
     const query = this.searchUpdate;
     const source = this.searchSource;
     if (query === undefined || !source) return;
     this.searchUpdate = undefined;
+    const reordered = this.searchReordered;
+    this.searchReordered = false;
     const text = query?.text.trim();
     const previous = this.appliedSearch;
-    const preservePosition = query !== null && previous !== null &&
+    const preservePosition = !reordered && query !== null && previous !== null &&
       text === previous.text.trim() && query.order === previous.order;
     this.appliedSearch = query;
 
-    if (query && (text || query.maxMinutes !== null || query.order !== 'current' || query.includeWatched)) {
+    if (query && (text || query.maxMinutes !== null || query.order !== 'current')) {
       this.ordinaryOffset ??= this.viewport.scrollLeft;
-      this.runSearch ??= createRowSearch(source.playlistVideos, source.currentOrder, this.ordinaryVideos);
+      this.runSearch ??= createRowSearch(this.ordinaryVideos);
       const { videos, total } = this.runSearch(query);
       this.replaceVideos(videos, preservePosition ? this.filteredOffset(videos) : 0);
-      this.searchPanel?.setCount(videos.length, total, Boolean(text) || query.maxMinutes !== null || query.includeWatched);
+      this.searchPanel?.setCount(videos.length, total, Boolean(text) || query.maxMinutes !== null);
       return;
     }
 
-    const offset = preservePosition ? this.filteredOffset(this.ordinaryVideos)
+    const offset = reordered ? 0
+      : preservePosition ? this.filteredOffset(this.ordinaryVideos)
       : this.ordinaryOffset ?? this.viewport.scrollLeft;
     this.replaceVideos(this.ordinaryVideos, offset);
     this.ordinaryOffset = null;
