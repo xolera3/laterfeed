@@ -172,6 +172,29 @@ describe('FeedSessionManager', () => {
       manager.removeVideo('v1');
       expect(manager.fullFeedOffset).toBe(0);
     });
+
+    it('reconciles fullFeedSource arrays on removeVideo and restoreSnapshot', () => {
+      const firstGrid = {};
+      const v1 = createVideo('v1');
+      const v2 = createVideo('v2');
+      manager.activateFeed(firstGrid);
+      manager.resetFullFeed([v2], {
+        targetId: 'first',
+        source: {
+          playlistVideos: [v1, v2],
+          currentOrder: [v1, v2],
+          eligibleVideos: [v2],
+          canIncludeWatched: true,
+          canChoosePlaylistOrder: false,
+        },
+      });
+      manager.activateFeed({});
+      manager.removeVideo('v2');
+      manager.activateFeed(firstGrid);
+      expect(manager.fullFeedSource?.playlistVideos.map(v => v.id)).toEqual(['v1']);
+      expect(manager.fullFeedSource?.currentOrder.map(v => v.id)).toEqual(['v1']);
+      expect(manager.fullFeedSource?.eligibleVideos).toEqual([]);
+    });
   });
 
 });

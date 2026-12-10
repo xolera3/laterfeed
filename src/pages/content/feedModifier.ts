@@ -20,7 +20,7 @@ import { isActivePage } from '../../shared/pageRouter';
 import type { AppSettings, BridgePayload, YtPageType, YtFeedItem, CachedVideo, DisplayMode } from '../../shared/types';
 import { reportFeedIssue, traceFeed } from './feedLogging';
 import { logger } from '../../shared/logger';
-import type { FeedSessionManager, HorizontalFeedSelection, ResetFullFeedOptions } from './FeedSessionManager';
+import type { FeedSessionManager, FullFeedSource, HorizontalFeedSelection, ResetFullFeedOptions } from './FeedSessionManager';
 
 const log = logger.withContext('Feed');
 
@@ -209,12 +209,13 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
       return true;
     }
 
-    if (context.feedSession.fullFeedVideos.length === 0) {
-      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
-      resetFullFeedState(context, orderedVideos, {
+    if (!context.feedSession.fullFeedSource && context.feedSession.fullFeedVideos.length === 0) {
+      const { eligibleVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
+      resetFullFeedState(context, eligibleVideos, {
         targetId: payload.targetId ?? context.feedSession.targetId,
         themedPalette: context.feedSession.fullFeedThemedPalette,
         menuLabels: context.feedSession.fullFeedMenuLabels,
+        source,
       });
     }
 
@@ -351,7 +352,6 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
   }
 
   const cols = () => getColumnCount(document.documentElement.clientWidth, data, !isContinuation);
-  const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
   const themedPalette = extractThemedPalette(feedItems);
   const menuLabels = extractMenuLabels(feedItems);
 
@@ -359,15 +359,18 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
     case 'full-feed': {
       // Bootstrap and the page event can share a payload. Feed activation resets a
       // new owner even when targetId is reused; replay keeps its latest cursor.
-      if (!isContinuation && (isNewFeed || !context.feedSession.fullFeedVideos.length)) {
+      if (!isContinuation && (isNewFeed || (!context.feedSession.fullFeedSource && !context.feedSession.fullFeedVideos.length))) {
         const targetId = updateActiveFeedTarget(data, context);
-        resetFullFeedState(context, orderedVideos, { targetId, themedPalette, menuLabels });
-      } else if (context.feedSession.fullFeedVideos.length === 0 && orderedVideos.length > 0) {
+        const { eligibleVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
+        resetFullFeedState(context, eligibleVideos, { targetId, themedPalette, menuLabels, source });
+      } else if (!context.feedSession.fullFeedSource && context.feedSession.fullFeedVideos.length === 0 && videos.length > 0) {
         // Safety net: continuation arrived before any non-continuation render.
-        resetFullFeedState(context, orderedVideos, {
+        const { eligibleVideos, source } = resolveFullFeedOrder(context.bridgeData, videos);
+        resetFullFeedState(context, eligibleVideos, {
           targetId: context.feedSession.targetId,
           themedPalette: context.feedSession.fullFeedThemedPalette,
           menuLabels: context.feedSession.fullFeedMenuLabels,
+          source,
         });
       }
 
@@ -395,7 +398,8 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       context.feedSession.advanceOffset(nextOffset);
       return context.feedSession.fullFeedOffset !== previousOffset;
     }
-    case 'mixed':
+    case 'mixed': {
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
       return injectMixed(feedItems, orderedVideos, {
         interval: DEFAULT_MIXED_INTERVAL,
         isContinuation,
@@ -405,7 +409,9 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
         movedVideoIds: context.movedVideoIds,
       }) > 0;
-    case 'first-row-and-mixed':
+    }
+    case 'first-row-and-mixed': {
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
       if (horizontal) {
         return injectMixed(feedItems, orderedVideos, {
           interval: DEFAULT_MIXED_INTERVAL,
@@ -426,7 +432,9 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
         movedVideoIds: context.movedVideoIds,
       }) > 0;
-    default:
+    }
+    default: {
+      const orderedVideos = settings.videoOrder === 'shuffle' ? shuffleArray(videos) : videos;
       return injectFirstRow(feedItems, orderedVideos, cols(), {
         themedPalette,
         menuLabels,
@@ -434,6 +442,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
         movedVideoIds: context.movedVideoIds,
       }) > 0;
+    }
   }
 }
 
@@ -471,6 +480,51 @@ function isActiveFeedContinuationTarget(targetId: string | undefined, context: M
 }
 
 
+
+export function replaceFullFeedItems(context: ModifyContext, videos: readonly CachedVideo[]): YtFeedItem[] | null {
+  if (!context.bridgeData || !isCacheOwnerValid(context) || !isActivePage(context.currentPage)) return null;
+  if (context.feedSession.isNativeChipActive) return null;
+  const { settings, cachePlaylistId } = context.bridgeData;
+  const targetId = context.feedSession.targetId;
+  if (!settings.enabled || !cachePlaylistId || !isFullFeedMode(settings.displayMode) || !targetId) return null;
+
+  context.feedSession.replaceFullFeedVideos(videos);
+  const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
+  const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, 0, {
+    targetId,
+    continuationMode: 'finite',
+    themedPalette: context.feedSession.fullFeedThemedPalette,
+    menuLabels: context.feedSession.fullFeedMenuLabels,
+    playlistId: cachePlaylistId,
+  });
+  context.feedSession.patchedResponses.add(page.items);
+  bindSyntheticContinuationCommands(page.items, context.feedSession);
+  context.feedSession.advanceOffset(page.nextOffset);
+  return page.items;
+}
+
+function resolveFullFeedOrder(bridgeData: BridgePayload, eligible: CachedVideo[]): {
+  eligibleVideos: CachedVideo[];
+  source: FullFeedSource;
+} {
+  const shuffled = bridgeData.settings.videoOrder === 'shuffle';
+  const currentOrder = shuffled ? shuffleArray(bridgeData.videos) : bridgeData.videos;
+  let eligibleVideos = eligible;
+  if (currentOrder !== bridgeData.videos) {
+    const allowed = new Set(eligible);
+    eligibleVideos = currentOrder.filter(video => allowed.has(video));
+  }
+  return {
+    eligibleVideos,
+    source: {
+      playlistVideos: bridgeData.videos,
+      currentOrder,
+      eligibleVideos,
+      canIncludeWatched: bridgeData.settings.filterWatched,
+      canChoosePlaylistOrder: shuffled,
+    },
+  };
+}
 
 export function getInjectableVideos(bridgeData: BridgePayload): CachedVideo[] {
   const { videos, settings } = bridgeData;

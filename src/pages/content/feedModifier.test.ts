@@ -3,6 +3,7 @@ import {
   modifyFeedItemsFromContinuation,
   modifyResponseData,
   populateSyntheticFullFeedContinuation,
+  replaceFullFeedItems,
   resetFullFeedState,
 } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
@@ -821,5 +822,72 @@ describe('stable account ownership', () => {
       bridgeData, currentPage: 'home', feedSession: sessionManager,
     }).modified).toBe(false);
     expect(getWatchLaterIds(items)).toEqual([]);
+  });
+});
+
+describe('replaceFullFeedItems', () => {
+  it('replaces active full-feed videos, resets pagination, and marks items as patched', () => {
+    vi.mocked(getColumnCount).mockReturnValue(2);
+    const bridgeData = makeBridgeData('full-feed', 12);
+    const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager };
+    modifyResponseData(makeInitialData(makeNativeItems(4)), 'initial', context);
+
+    const subset = bridgeData.videos.slice(5, 11);
+    const items = replaceFullFeedItems(context, subset);
+    expect(items).not.toBeNull();
+    expect(getWatchLaterIds(items!)).toEqual(['wl6', 'wl7', 'wl8', 'wl9', 'wl10', 'wl11']);
+    expect(sessionManager.fullFeedVideos).toEqual(subset);
+    expect(sessionManager.fullFeedOffset).toBe(6);
+    expect(sessionManager.patchedResponses.has(items!)).toBe(true);
+
+    // Continuation guard ignores our synthetic reload items
+    const reloadAction = {
+      reloadContinuationItemsCommand: {
+        targetId: 'rich-grid-target',
+        slot: 'RELOAD_CONTINUATION_SLOT_BODY',
+        continuationItems: items!,
+      },
+    };
+    modifyFeedItemsFromContinuation(reloadAction, context);
+    expect(getWatchLaterIds(reloadAction.reloadContinuationItemsCommand.continuationItems)).toEqual([
+      'wl6', 'wl7', 'wl8', 'wl9', 'wl10', 'wl11',
+    ]);
+  });
+
+  it('returns null when native chip is active or displayMode is not full-feed', () => {
+    const bridgeData = makeBridgeData('full-feed', 4);
+    const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager };
+    modifyResponseData(makeInitialData(makeNativeItems(2)), 'initial', context);
+    sessionManager.setNativeChipActive(true);
+    expect(replaceFullFeedItems(context, bridgeData.videos)).toBeNull();
+
+    sessionManager.setNativeChipActive(false);
+    bridgeData.settings.displayMode = 'first-row';
+    expect(replaceFullFeedItems(context, bridgeData.videos)).toBeNull();
+  });
+
+  it('does not resurrect unfiltered videos after replacing full-feed with empty search results', () => {
+    vi.mocked(getColumnCount).mockReturnValue(2);
+    const bridgeData = makeBridgeData('full-feed', 4);
+    const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager };
+    const initial = makeInitialData(makeNativeItems(2));
+    modifyResponseData(initial, 'initial', context);
+    const sourceBefore = sessionManager.fullFeedSource;
+
+    const items = replaceFullFeedItems(context, []);
+    expect(items).toEqual([]);
+    expect(sessionManager.fullFeedVideos).toEqual([]);
+
+    const appendAction = {
+      appendContinuationItemsAction: { targetId: 'rich-grid-target', continuationItems: [], ytwlSyntheticFullFeed: true },
+    };
+    sessionManager.bindSyntheticCommand(appendAction.appendContinuationItemsAction);
+    expect(populateSyntheticFullFeedContinuation(appendAction, context)).toBe(true);
+    expect(appendAction.appendContinuationItemsAction.continuationItems).toEqual([]);
+    expect(sessionManager.fullFeedVideos).toEqual([]);
+    expect(sessionManager.fullFeedSource).toBe(sourceBefore);
+
+    modifyResponseData(initial, 'replay', context);
+    expect(sessionManager.fullFeedVideos).toEqual([]);
   });
 });

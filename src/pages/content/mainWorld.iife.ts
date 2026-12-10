@@ -18,6 +18,7 @@ import { isCacheOwnerValid, modifyResponseData, type ModifyContext } from './fee
 import { FeedSessionManager } from './FeedSessionManager';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
 import { createArchiveActionHandler } from './archiveActionHandler';
+import { FullFeedSearch } from './FullFeedSearch';
 import { acceptPageBridgeData } from './pageBridgeData';
 import { installFeedInterception } from './feedInterception';
 import { initFeedLifecycleDiagnostics, recordFeedDiagnostic } from './feedLifecycleDiagnostics';
@@ -47,16 +48,22 @@ const getModifyContext = (): ModifyContext => ({
   currentPage: resolvePageType(window.location.pathname),
   feedSession: sessionManager,
   movedVideoIds: archiveActions?.movedVideoIds,
-  onNewFeed: () => customRow.beginFeed(),
+  onNewFeed: () => {
+    customRow.beginFeed();
+    fullFeedSearch.beginFeed();
+  },
   captureFirstRow: selection => customRow.captureFeed(selection),
 });
 const customRow = new CustomHorizontalRow(getModifyContext);
+const fullFeedSearch = new FullFeedSearch(getModifyContext);
 const archiveActions = createArchiveActionHandler(getModifyContext, {
   onMoved: (videoId) => {
     if (!bridgeData?.cacheOwnerDataSyncId || !bridgeData.cachePlaylistId || !isCacheOwnerValid(getModifyContext())) return;
     bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
     sessionManager.removeVideo(videoId);
     customRow.refresh();
+    fullFeedSearch.videoRemoved();
+    fullFeedSearch.refresh();
   },
 });
 
@@ -229,17 +236,31 @@ installFeedInterception({
     initialDataConsumed = true;
     dispatchSessionInfo(response);
   },
-  updated: () => customRow.refresh(),
-  chipChanged: topic => customRow.nativeChipChanged(topic),
+  updated: () => {
+    customRow.refresh();
+    fullFeedSearch.refresh();
+  },
+  chipChanged: topic => {
+    customRow.nativeChipChanged(topic);
+    fullFeedSearch.nativeChipChanged(topic);
+  },
   videoRemoved: videoId => {
     if (!bridgeData?.cacheOwnerDataSyncId || !bridgeData.cachePlaylistId || !isCacheOwnerValid(getModifyContext())) return;
     bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
     sessionManager.removeVideo(videoId);
     customRow.refresh();
+    fullFeedSearch.videoRemoved();
+    fullFeedSearch.refresh();
     emit(REMOVE_CACHED_VIDEO_EVENT, { videoId, dataSyncId: bridgeData.cacheOwnerDataSyncId, playlistId: bridgeData.cachePlaylistId });
   },
-  navigateStart: () => customRow.navigateStart(),
-  navigateFinish: () => customRow.navigateFinish(),
+  navigateStart: () => {
+    customRow.navigateStart();
+    fullFeedSearch.navigateStart();
+  },
+  navigateFinish: () => {
+    customRow.navigateFinish();
+    fullFeedSearch.navigateFinish();
+  },
   diagnostic: __DEV__ ? (stage, detail) => {
     if (window.__ytFeedDiagnostics?.active) recordFeedDiagnostic(stage, detail, diagnosticState());
   } : undefined,
@@ -270,6 +291,7 @@ listenForDataViaPostMessage((parsed) => {
     sessionManager = new FeedSessionManager();
     customRow.resetAccount();
     archiveActions.reset();
+    fullFeedSearch.resetAccount();
     // An unresolved bootstrap may have been inspected while still unconsumed.
     if (!initialDataConsumed) patchedInitialData = null;
   }
@@ -282,6 +304,7 @@ listenForDataViaPostMessage((parsed) => {
   // Best-effort: patch ytInitialData if it was captured by Tier 1.
   patchInitialDataIfReady('ytInitialData (Bridge Event)');
   customRow.refresh();
+  fullFeedSearch.refresh();
 });
 
 // Signal to content.ts that we are ready to receive data via postMessage

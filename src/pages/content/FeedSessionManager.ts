@@ -1,9 +1,18 @@
 import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
 
+export interface FullFeedSource {
+  playlistVideos: readonly CachedVideo[];
+  currentOrder: readonly CachedVideo[];
+  eligibleVideos: readonly CachedVideo[];
+  canIncludeWatched: boolean;
+  canChoosePlaylistOrder: boolean;
+}
+
 export interface ResetFullFeedOptions {
   targetId?: string;
   themedPalette?: NativeCopiedThemedPalette;
   menuLabels?: ExtractedMenuLabels;
+  source?: FullFeedSource;
 }
 
 export interface HorizontalFeedSelection {
@@ -23,6 +32,7 @@ export class FeedSessionManager {
   public fullFeedVideos: CachedVideo[] = [];
   public fullFeedThemedPalette: NativeCopiedThemedPalette | undefined;
   public fullFeedMenuLabels: ExtractedMenuLabels | undefined;
+  public fullFeedSource: FullFeedSource | undefined;
   /**
    * True when the user is viewing a native topic filter chip (e.g. Music, Gaming).
    * In this state, feed modification is bypassed so native category items are preserved.
@@ -79,6 +89,7 @@ export class FeedSessionManager {
     this.fullFeedVideos = [];
     this.fullFeedThemedPalette = undefined;
     this.fullFeedMenuLabels = undefined;
+    this.fullFeedSource = undefined;
     this.isNativeChipActive = false;
   }
 
@@ -91,7 +102,13 @@ export class FeedSessionManager {
     this.fullFeedVideos = [...videos];
     this.fullFeedThemedPalette = options.themedPalette;
     this.fullFeedMenuLabels = options.menuLabels;
+    this.fullFeedSource = options.source;
     this.isNativeChipActive = false;
+  }
+
+  replaceFullFeedVideos(videos: readonly CachedVideo[]): void {
+    this.fullFeedOffset = 0;
+    this.fullFeedVideos = [...videos];
   }
 
   advanceOffset(nextOffset: number) {
@@ -107,6 +124,15 @@ export class FeedSessionManager {
     // Cached owners are held weakly and cannot be enumerated. Reconcile their
     // snapshots on restoration so a later replay cannot resurrect this removal.
     this.removalRevisions.set(videoId, ++this.removalRevision);
+    if (this.fullFeedSource) {
+      const keep = (video: CachedVideo) => video.id !== videoId;
+      this.fullFeedSource = {
+        ...this.fullFeedSource,
+        playlistVideos: this.fullFeedSource.playlistVideos.filter(keep),
+        currentOrder: this.fullFeedSource.currentOrder.filter(keep),
+        eligibleVideos: this.fullFeedSource.eligibleVideos.filter(keep),
+      };
+    }
     const index = this.fullFeedVideos.findIndex((v) => v.id === videoId);
     if (index === -1) return false;
     this.fullFeedVideos.splice(index, 1);
@@ -137,6 +163,7 @@ export class FeedSessionManager {
       videos: this.fullFeedVideos,
       themedPalette: this.fullFeedThemedPalette,
       menuLabels: this.fullFeedMenuLabels,
+      source: this.fullFeedSource,
       isNativeChipActive: this.isNativeChipActive,
       removalRevision: this.removalRevision,
     });
@@ -151,6 +178,12 @@ export class FeedSessionManager {
     this.fullFeedVideos = snapshot.videos.filter(video => !removedSinceSnapshot(video));
     this.fullFeedThemedPalette = snapshot.themedPalette;
     this.fullFeedMenuLabels = snapshot.menuLabels;
+    this.fullFeedSource = snapshot.source ? {
+      ...snapshot.source,
+      playlistVideos: snapshot.source.playlistVideos.filter(video => !removedSinceSnapshot(video)),
+      currentOrder: snapshot.source.currentOrder.filter(video => !removedSinceSnapshot(video)),
+      eligibleVideos: snapshot.source.eligibleVideos.filter(video => !removedSinceSnapshot(video)),
+    } : undefined;
     this.isNativeChipActive = snapshot.isNativeChipActive;
   }
 }
@@ -161,6 +194,7 @@ interface FeedSnapshot {
   videos: CachedVideo[];
   themedPalette: NativeCopiedThemedPalette | undefined;
   menuLabels: ExtractedMenuLabels | undefined;
+  source: FullFeedSource | undefined;
   isNativeChipActive: boolean;
   removalRevision: number;
 }
