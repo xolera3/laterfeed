@@ -433,6 +433,33 @@ describe('custom viewport observable behavior', () => {
     expect(failure).not.toHaveBeenCalled();
   });
 
+  it('reserves the full card height before showing the row and keeps it when a taller title scrolls into view', async () => {
+    const createCard = vi.mocked(createNativeCardElement);
+    const build = createCard.getMockImplementation();
+    if (!build) throw new Error('Missing native card stub');
+    await createCard.withImplementation((video, options) => {
+      const card = build(video, options);
+      if (card && (video.title.includes('\n') || video.id === 'video100')) {
+        vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 358));
+      }
+      return card;
+    }, async () => {
+      row.dispose();
+      mountRow(true, true);
+      const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
+      expect(row.root.dataset.ytwlReady).toBe('true');
+      expect(track?.style.height).toBe('358px');
+      expect(track?.querySelector('[data-video-id="video100"]')).toBeNull();
+
+      viewport.scrollLeft = 100 * 436;
+      viewport.dispatchEvent(new Event('scroll'));
+      await tick();
+      expect(track?.querySelector('[data-video-id="video100"]')?.getBoundingClientRect().height).toBe(358);
+      expect(track?.style.height).toBe('358px');
+      expect(viewport.style.padding).toBe('12px');
+    });
+  });
+
   it('remeasures after native card resizing even when the contents size stays unchanged', async () => {
     await tick();
     viewport.scrollLeft = 4 * 436;

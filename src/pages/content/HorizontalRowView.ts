@@ -44,7 +44,8 @@ const STYLE = `
 .ytwl-horizontal-viewport { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; direction:ltr; }
 .ytwl-horizontal-viewport::-webkit-scrollbar { display:none; }
 .ytwl-horizontal-track { position:relative; }
-.ytwl-horizontal-card { position:absolute !important; top:0; margin:0 !important; min-width:0 !important; max-width:none !important; }
+.ytwl-horizontal-card,.ytwl-horizontal-sizing-card { position:absolute !important; top:0; margin:0 !important; min-width:0 !important; max-width:none !important; }
+.ytwl-horizontal-sizing-card { visibility:hidden !important; }
 .ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; transform:translateY(-50%); }
 .ytwl-horizontal-arrow[hidden] { display:none !important; }
 .ytwl-horizontal-arrow-fallback { border:1px solid var(--yt-spec-10-percent-layer,#555); border-radius:50%; background:var(--yt-spec-raised-background,#212121); color:var(--yt-spec-text-primary,#fff); cursor:pointer; font:28px/1 Arial; padding:0; box-shadow:0 2px 6px #0003; }
@@ -58,6 +59,7 @@ export class HorizontalRowView {
   readonly root = document.createElement('section');
   private readonly viewport = document.createElement('div');
   private readonly track = document.createElement('div');
+  private readonly sizingCard: HTMLElement;
   private readonly previous = createHorizontalArrow('left', 'Previous saved videos');
   private readonly next = createHorizontalArrow('right', 'Next saved videos');
   private readonly abort = new AbortController();
@@ -103,6 +105,19 @@ export class HorizontalRowView {
     private readonly searchSource?: SearchSource,
   ) {
     this.videos = ordinaryVideos;
+    // Let YouTube lay out a wrapped title and both metadata rows at the same
+    // width as the saved cards. Reuse the first card's thumbnail source.
+    const sizingCard = createNativeCardElement({
+      ...ordinaryVideos[0],
+      title: 'Video title\n'.repeat(8).trimEnd(),
+      authorName: 'Channel',
+      viewCountText: 'Views',
+      publishedTimeText: 'Date',
+    }, options);
+    if (!sizingCard) throw new Error('Native rich item data property unavailable');
+    this.sizingCard = sizingCard;
+    sizingCard.classList.add('ytwl-horizontal-sizing-card');
+    sizingCard.inert = true;
     this.root.className = 'ytwl-horizontal-row';
     this.root.setAttribute('aria-label', 'Saved videos');
     this.viewport.className = 'ytwl-horizontal-viewport';
@@ -116,7 +131,7 @@ export class HorizontalRowView {
     this.viewport.append(this.track);
     const carousel = document.createElement('div');
     carousel.className = 'ytwl-horizontal-carousel';
-    carousel.append(this.viewport, this.previous.element, this.next.element);
+    carousel.append(this.viewport, sizingCard, this.previous.element, this.next.element);
     this.root.append(style, carousel);
     if (searchSource?.visible) this.appliedSearch = DEFAULT_ROW_SEARCH_QUERY;
     this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, searchSource, {
@@ -192,6 +207,7 @@ export class HorizontalRowView {
     grid.insertBefore(this.root, this.contents);
     log.event('row-mounted-hidden', { eligibleCount: this.videos.length });
     this.resize.observe(this.contents);
+    this.resize.observe(this.sizingCard);
     if (!this.measure()) throw new Error('Native card geometry unavailable');
     const card = this.addCard(0);
     this.startProbe(card);
@@ -228,6 +244,7 @@ export class HorizontalRowView {
       return;
     }
     this.resize.observe(this.contents);
+    this.resize.observe(this.sizingCard);
     if (this.nativeReference?.isConnected) this.resize.observe(this.nativeReference);
     for (const card of this.cards.values()) this.resize.observe(card);
     this.viewport.scrollLeft = this.offset;
@@ -243,7 +260,9 @@ export class HorizontalRowView {
   private startProbe(card: HTMLElement): void {
     this.stopProbe();
     this.probe = new MutationObserver(() => this.schedule());
-    this.probe.observe(card, { childList: true, subtree: true });
+    const cardMutations = { childList: true, subtree: true };
+    this.probe.observe(card, cardMutations);
+    this.probe.observe(this.sizingCard, cardMutations);
     const grid = this.contents.parentElement;
     if (this.searchPanel && grid) {
       this.probe.observe(grid, { childList: true });
@@ -252,7 +271,7 @@ export class HorizontalRowView {
     }
     this.probeTimer = setTimeout(() => {
       this.stopProbe();
-      if (!hasRenderedCard(card)) {
+      if (!hasRenderedCard(card) || !hasRenderedCard(this.sizingCard)) {
         this.onFailure('card-readiness-timeout');
         return;
       }
@@ -312,9 +331,9 @@ export class HorizontalRowView {
     this.cardOutset = 0;
     this.root.style.width = `${this.rowWidth}px`;
     this.sizeTrack();
-    // Reserve space while the first saved card renders. Once ready, its own
-    // content supplies the height; unrelated native titles cannot size our row.
+    // Reserve space until the saved-card renderer supplies its measurements.
     this.track.style.height = `${Math.ceil(height)}px`;
+    this.position(this.sizingCard, 0);
     for (const [index, card] of this.cards) this.position(card, index);
     this.scrolling = false;
     this.viewport.scrollLeft = position * (width + gap);
@@ -392,7 +411,7 @@ export class HorizontalRowView {
     }
 
     const revealing = !this.ready;
-    if (revealing && !hasRenderedCard(this.cards.get(0))) return;
+    if (revealing && (!hasRenderedCard(this.cards.get(0)) || !hasRenderedCard(this.sizingCard))) return;
     this.applySearch();
     this.renderWindow();
     if (revealing) {
@@ -519,21 +538,21 @@ export class HorizontalRowView {
       if (!this.cards.has(index)) this.addCard(index);
     }
     // Batch layout reads before changing height/padding; read each card once.
-    const cards = Array.from(this.cards.values(), card => ({
-      card, bounds: card.getBoundingClientRect(), scrollWidth: card.scrollWidth, scrollHeight: card.scrollHeight,
+    const sizes = [this.sizingCard, ...this.cards.values()].map(card => ({
+      bounds: card.getBoundingClientRect(), scrollWidth: card.scrollWidth, scrollHeight: card.scrollHeight,
     }));
-    // Retain the largest observed height for this geometry. Recycling cards
-    // must not shrink the row; a width/column change starts a fresh measurement.
-    this.rowHeight = Math.max(this.rowHeight, Math.ceil(Math.max(...cards.map(({ bounds }) => bounds.height))));
-    const thumbnail = cards[0]?.card.querySelector('yt-thumbnail-view-model');
+    // Reserve for full metadata before the first paint. Keep larger observed
+    // sizes if a renderer variation needs extra space at this width.
+    this.rowHeight = Math.ceil(Math.max(this.rowHeight, ...sizes.map(({ bounds }) => bounds.height)));
+    const thumbnail = this.cards.values().next().value?.querySelector('yt-thumbnail-view-model');
     const thumbnailBounds = thumbnail?.getBoundingClientRect();
     const thumbnailTop = thumbnailBounds
       ? thumbnailBounds.top - this.track.getBoundingClientRect().top + thumbnailBounds.height / 2
       : null;
-    const inset = Math.ceil(Math.max(this.cardOutset, ...cards.map(({ bounds, scrollWidth, scrollHeight }) => Math.max(
+    const inset = Math.ceil(Math.max(this.cardOutset, ...sizes.map(({ bounds, scrollWidth, scrollHeight }) => Math.max(
       scrollWidth - bounds.width, scrollHeight - bounds.height,
     ))));
-    if (cards.length) this.track.style.height = `${this.rowHeight}px`;
+    this.track.style.height = `${this.rowHeight}px`;
     if (thumbnailTop !== null) {
       this.previous.element.style.top = this.next.element.style.top = `${thumbnailTop}px`;
     }
