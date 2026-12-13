@@ -7,6 +7,10 @@ vi.mock('./syncRunner', () => ({
   cancelActiveSync: vi.fn(() => Promise.resolve()),
   runSingleSync: vi.fn(() => Promise.resolve({ ok: true, syncType: 'quick', freshCount: 0, totalCached: 0 })),
 }));
+vi.mock('./playlistActions', () => ({
+  moveVideoToArchivePlaylist: vi.fn(async () => ({ ok: true })),
+  verifyArchivePlaylist: vi.fn(async () => ({ status: 'verified', title: 'Archive' })),
+}));
 vi.mock('./remoteConfig', () => ({ fetchRemoteConfig: vi.fn(() => Promise.resolve()) }));
 vi.mock('./sessionCoordinator', () => ({
   handleSessionReport: vi.fn(() => Promise.resolve({ status: 'unchanged' })),

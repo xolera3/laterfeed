@@ -6,6 +6,7 @@ import {
   clampMaxVideos,
   clampWatchedThreshold,
   extractPlaylistId,
+  extractOptionalPlaylistId,
   getPlaylistDisplayName,
 } from './formatters';
 import { DEFAULT_PLAYLIST_ID } from '../../shared/types';
@@ -158,6 +159,20 @@ describe('formatters', () => {
       expect(extractPlaylistId('https://www.youtube.com/playlist?list=lm')).toBe('LM');
       expect(extractPlaylistId('PLlowerAndUpper')).toBe('PLlowerAndUpper');
       expect(extractPlaylistId('RD12345')).toBe('RD12345');
+    });
+  });
+
+  describe('extractOptionalPlaylistId', () => {
+    it('returns empty string for empty or whitespace input', () => {
+      expect(extractOptionalPlaylistId(undefined)).toBe('');
+      expect(extractOptionalPlaylistId('')).toBe('');
+      expect(extractOptionalPlaylistId('   ')).toBe('');
+    });
+
+    it('extracts and normalizes list URLs and IDs', () => {
+      expect(extractOptionalPlaylistId('https://www.youtube.com/playlist?list=PLArchive_1')).toBe('PLArchive_1');
+      expect(extractOptionalPlaylistId(' wl ')).toBe('WL');
+      expect(extractOptionalPlaylistId('ll')).toBe('LL');
     });
   });
 

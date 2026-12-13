@@ -29,6 +29,7 @@ import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageIniti
 import { handleLaterFeedAccount, handlePlusExpiryAlarm, handleSessionRenewalAlarm, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { appendSupportLog, controlSupportRecording } from './supportRecorder';
+import { moveVideoToArchivePlaylist, verifyArchivePlaylist } from './playlistActions';
 
 const APPEND_LOG_WINDOW_MS = 10_000;
 const APPEND_LOG_MAX_PER_TAB = 20;
@@ -182,6 +183,10 @@ function isOptionsSender(sender: chrome.runtime.MessageSender): boolean {
   return sender.id === chrome.runtime.id && senderUrl === optionsUrl;
 }
 
+function isYouTubeTopFrame(sender: chrome.runtime.MessageSender): boolean {
+  return sender.frameId === 0 && !!sender.url?.startsWith('https://www.youtube.com/');
+}
+
 function dispatchDomainMessage(
   validMessage: v.InferOutput<typeof ExtensionMessageSchema>,
   sender: chrome.runtime.MessageSender,
@@ -251,7 +256,7 @@ function dispatchDomainMessage(
 
   if (validMessage.type === 'REMOVE_CACHED_VIDEO') {
     // The isolated content script binds the removal to its document's YouTube profile.
-    if (sender.frameId !== 0 || !sender.url?.startsWith('https://www.youtube.com/')) {
+    if (!isYouTubeTopFrame(sender)) {
       sendResponse({ ok: false });
       return;
     }
@@ -267,6 +272,34 @@ function dispatchDomainMessage(
       bgLogger.error('Cache', 'Failed to remove cached video', error);
       sendResponse({ ok: false });
     });
+    return;
+  }
+
+  if (validMessage.type === 'MOVE_PLAYLIST_VIDEO') {
+    if (!isYouTubeTopFrame(sender)) {
+      sendResponse({ ok: false, error: 'Move requests must originate from YouTube' });
+      return;
+    }
+    moveVideoToArchivePlaylist(validMessage)
+      .then(sendResponse)
+      .catch((error: unknown) => {
+        bgLogger.error('Archive', 'Failed to move video to archive playlist', error);
+        sendResponse({ ok: false, error: 'Could not move video to archive playlist' });
+      });
+    return;
+  }
+
+  if (validMessage.type === 'VERIFY_ARCHIVE_PLAYLIST') {
+    if (!isOptionsSender(sender)) {
+      sendResponse({ status: 'skipped' });
+      return;
+    }
+    verifyArchivePlaylist(validMessage.dataSyncId, validMessage.playlistId)
+      .then(sendResponse)
+      .catch((error: unknown) => {
+        bgLogger.warn('Archive', 'Could not verify archive playlist', error);
+        sendResponse({ status: 'skipped' });
+      });
     return;
   }
 

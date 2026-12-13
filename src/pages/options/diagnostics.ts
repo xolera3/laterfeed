@@ -146,6 +146,7 @@ export async function generateDiagnosticsPayload(): Promise<string> {
     filterWatched: settings.filterWatched,
     filterWatchedThreshold: settings.filterWatchedThreshold,
     source: settings.playlistId === DEFAULT_PLAYLIST_ID ? 'watch-later' : 'custom',
+    hasArchivePlaylist: Boolean(settings.archivePlaylistId),
   } : null;
   const safeMeta = meta ? {
     lastQuickSyncTime: meta.lastQuickSyncTime,

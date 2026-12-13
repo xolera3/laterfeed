@@ -1,5 +1,13 @@
 import { BADGE_STYLE_LIVE, type CachedVideo, type ExtractedMenuLabels } from '../../shared/types';
 import { buildAddToQueueCommand, buildWebCommand } from './commandBuilder';
+import {
+  buildArchiveIconUrl,
+  MOVE_MENU_TARGET_ID_PREFIX,
+  MOVE_TO_ARCHIVE_LABEL,
+} from './archiveAction';
+
+const ARCHIVE_LIGHT_ICON_URL = buildArchiveIconUrl('#0f0f0f');
+const ARCHIVE_DARK_ICON_URL = buildArchiveIconUrl('#f1f1f1');
 
 /**
  * Checks whether a video is a live stream (currently broadcasting).
@@ -219,10 +227,35 @@ function buildShareMenuItem(video: CachedVideo, label: string) {
   };
 }
 
+export interface BuildMenuOptions {
+  canMoveToArchive?: boolean;
+}
+
+function buildMoveToArchiveMenuItem(video: CachedVideo) {
+  return {
+    listItemViewModel: {
+      title: { content: MOVE_TO_ARCHIVE_LABEL },
+      targetId: `${MOVE_MENU_TARGET_ID_PREFIX}${video.id}`,
+      themedLeadingImage: {
+        image: {
+          sources: [{ url: ARCHIVE_LIGHT_ICON_URL, width: 24, height: 24 }],
+        },
+        darkThemeImage: {
+          sources: [{ url: ARCHIVE_DARK_ICON_URL, width: 24, height: 24 }],
+        },
+      },
+    },
+  };
+}
+
 /**
  * Builds standard 3-dots overflow menu button matching desktop Kevlar lockupViewModel.
  */
-export function buildMenuButton(video: CachedVideo, labels?: ExtractedMenuLabels) {
+export function buildMenuButton(
+  video: CachedVideo,
+  labels?: ExtractedMenuLabels,
+  options?: BuildMenuOptions,
+) {
   const moreActions = labels?.moreActions ?? DEFAULT_MENU_LABELS.moreActions;
   const addToQueue = labels?.addToQueue ?? DEFAULT_MENU_LABELS.addToQueue;
   const saveToPlaylist = labels?.saveToPlaylist ?? DEFAULT_MENU_LABELS.saveToPlaylist;
@@ -232,6 +265,10 @@ export function buildMenuButton(video: CachedVideo, labels?: ExtractedMenuLabels
     buildQueueMenuItem(video, addToQueue),
     buildSaveToPlaylistMenuItem(video, saveToPlaylist),
   ];
+
+  if (options?.canMoveToArchive) {
+    listItems.push(buildMoveToArchiveMenuItem(video));
+  }
 
   if (!isLiveVideo(video)) {
     listItems.push(buildDownloadMenuItem(video));

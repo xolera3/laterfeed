@@ -24,7 +24,42 @@ export const AppSettingsSchema = v.object({
     ),
     DEFAULT_PLAYLIST_ID
   ),
+  archivePlaylistId: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((val) => {
+        const trimmed = val.trim();
+        if (!trimmed) return '';
+        const upper = trimmed.toUpperCase();
+        if (upper === 'LL' || upper === 'LM') return '';
+        return upper === DEFAULT_PLAYLIST_ID ? DEFAULT_PLAYLIST_ID : trimmed;
+      }),
+      v.maxLength(256)
+    ),
+    ''
+  ),
+  archivePlaylistTitle: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((val) => val.trim().slice(0, 200))
+    ),
+    ''
+  ),
 });
+
+export function isSystemLikedPlaylist(playlistId: string): boolean {
+  const upper = playlistId.trim().toUpperCase();
+  return upper === 'LL' || upper === 'LM';
+}
+
+export function canMoveBetweenPlaylists(sourcePlaylistId: string, archivePlaylistId: string): boolean {
+  const source = sourcePlaylistId.trim();
+  const target = archivePlaylistId.trim();
+  if (!source || !target) return false;
+  if (isSystemLikedPlaylist(source) || isSystemLikedPlaylist(target)) return false;
+  if (source.toUpperCase() === DEFAULT_PLAYLIST_ID && target.toUpperCase() === DEFAULT_PLAYLIST_ID) return false;
+  return source !== target;
+}
 
 export type AppSettings = v.InferOutput<typeof AppSettingsSchema>;
 export type DisplayMode = AppSettings['displayMode'];

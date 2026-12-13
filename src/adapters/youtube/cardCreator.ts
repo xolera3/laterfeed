@@ -12,6 +12,12 @@ import {
   buildWatchEndpoint,
   buildWebCommand,
 } from './commandBuilder';
+import { canMoveBetweenPlaylists } from '../../shared/schemas';
+import {
+  buildArchiveIconUrl,
+  MOVED_TO_ARCHIVE_LABEL,
+  MOVE_TO_ARCHIVE_LABEL,
+} from './archiveAction';
 import { buildMenuButton } from './menuCreator';
 
 /** Fallback thumbnail dimensions matching native YouTube LockupView 16:9 ratio */
@@ -27,9 +33,13 @@ const ACTION_ADD_VIDEO = 'ACTION_ADD_VIDEO';
 /** InnerTube action name to remove a video from a playlist by videoId */
 const ACTION_REMOVE_VIDEO_BY_VIDEO_ID = 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID';
 
+const MOVE_TO_ARCHIVE_ICON_URL = buildArchiveIconUrl('#fff');
+
 export interface CreateCardOptions {
   themedPalette?: NativeCopiedThemedPalette;
   playlistId?: string;
+  archivePlaylistId?: string;
+  movedVideoIds?: ReadonlySet<string>;
   menuLabels?: ExtractedMenuLabels;
 }
 
@@ -41,7 +51,12 @@ export function createWatchLaterItem(
   video: CachedVideo,
   options: CreateCardOptions = {},
 ): YtFeedItem {
-  const { themedPalette, playlistId, menuLabels } = options;
+  const { themedPalette, playlistId, archivePlaylistId, movedVideoIds, menuLabels } = options;
+  const canMoveToArchive = canMoveBetweenPlaylists(
+    playlistId ?? WATCH_LATER_PLAYLIST_ID,
+    archivePlaylistId ?? '',
+  );
+  const isMoved = movedVideoIds?.has(video.id) ?? false;
 
   const overlays = [];
   const progressOverlay = buildProgressOverlay(video);
@@ -50,7 +65,7 @@ export function createWatchLaterItem(
   }
   overlays.push({
     thumbnailHoverOverlayToggleActionsViewModel: {
-      buttons: buildHoverActions(video, playlistId),
+      buttons: buildHoverActions(video, playlistId, canMoveToArchive, isMoved),
     },
   });
 
@@ -91,7 +106,7 @@ export function createWatchLaterItem(
                   delimiter: ' • ',
                 },
               },
-              menuButton: buildMenuButton(video, menuLabels),
+              menuButton: buildMenuButton(video, menuLabels, { canMoveToArchive: canMoveToArchive && !isMoved }),
             },
           },
 
@@ -201,12 +216,20 @@ function buildProgressOverlay(video: CachedVideo) {
   };
 }
 
-function buildHoverActions(video: CachedVideo, playlistId?: string) {
+function buildHoverActions(
+  video: CachedVideo,
+  playlistId: string | undefined,
+  canMoveToArchive: boolean,
+  isMoved: boolean,
+) {
   const actions = [];
   if (!playlistId || playlistId === WATCH_LATER_PLAYLIST_ID) {
     actions.push(buildWatchLaterToggle(video));
   }
   actions.push(buildAddToQueueToggle(video));
+  if (canMoveToArchive) {
+    actions.push(buildMoveToPlaylistToggle(isMoved));
+  }
   return actions;
 }
 
@@ -304,6 +327,41 @@ function buildAddToQueueToggle(video: CachedVideo) {
         },
       },
       isToggled: false,
+      trackingParams: '',
+    },
+  };
+}
+
+function buildMoveToPlaylistToggle(isToggled: boolean) {
+  return {
+    toggleButtonViewModel: {
+      defaultButtonViewModel: {
+        buttonViewModel: {
+          iconImage: {
+            url: MOVE_TO_ARCHIVE_ICON_URL,
+            width: 24,
+            height: 24,
+          },
+          accessibilityText: MOVE_TO_ARCHIVE_LABEL,
+          style: 'BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK',
+          trackingParams: '',
+          type: 'BUTTON_VIEW_MODEL_TYPE_TONAL',
+          buttonSize: 'BUTTON_VIEW_MODEL_SIZE_COMPACT',
+          state: 'BUTTON_VIEW_MODEL_STATE_ACTIVE',
+        },
+      },
+      toggledButtonViewModel: {
+        buttonViewModel: {
+          iconName: 'CHECK',
+          accessibilityText: MOVED_TO_ARCHIVE_LABEL,
+          style: 'BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK',
+          trackingParams: '',
+          type: 'BUTTON_VIEW_MODEL_TYPE_TONAL',
+          buttonSize: 'BUTTON_VIEW_MODEL_SIZE_COMPACT',
+          state: 'BUTTON_VIEW_MODEL_STATE_ACTIVE',
+        },
+      },
+      isToggled,
       trackingParams: '',
     },
   };

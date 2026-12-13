@@ -31,6 +31,7 @@ export interface ModifyContext {
   bridgeData: BridgePayload | null;
   currentPage: YtPageType;
   feedSession: FeedSessionManager;
+  movedVideoIds?: ReadonlySet<string>;
   onNewFeed?: () => void;
   captureFirstRow?: (selection: HorizontalFeedSelection) => void;
 }
@@ -237,6 +238,8 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
       themedPalette: context.feedSession.fullFeedThemedPalette,
       menuLabels: context.feedSession.fullFeedMenuLabels,
       playlistId: cachePlaylistId,
+      archivePlaylistId: settings.archivePlaylistId,
+      movedVideoIds: context.movedVideoIds,
     });
 
     payload.targetId = targetId;
@@ -383,6 +386,8 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
           themedPalette,
           menuLabels: context.feedSession.fullFeedMenuLabels ?? menuLabels,
           playlistId,
+          archivePlaylistId: settings.archivePlaylistId,
+          movedVideoIds: context.movedVideoIds,
         }
       );
       bindSyntheticContinuationCommands(feedItems, context.feedSession);
@@ -390,14 +395,44 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
       return context.feedSession.fullFeedOffset !== previousOffset;
     }
     case 'mixed':
-      return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
+      return injectMixed(feedItems, orderedVideos, {
+        interval: DEFAULT_MIXED_INTERVAL,
+        isContinuation,
+        themedPalette,
+        menuLabels,
+        playlistId,
+        archivePlaylistId: settings.archivePlaylistId,
+        movedVideoIds: context.movedVideoIds,
+      }) > 0;
     case 'first-row-and-mixed':
       if (horizontal) {
-        return injectMixed(feedItems, orderedVideos, { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
+        return injectMixed(feedItems, orderedVideos, {
+          interval: DEFAULT_MIXED_INTERVAL,
+          isContinuation,
+          themedPalette,
+          menuLabels,
+          playlistId,
+          archivePlaylistId: settings.archivePlaylistId,
+          movedVideoIds: context.movedVideoIds,
+        }) > 0;
       }
-      return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), { interval: DEFAULT_MIXED_INTERVAL, isContinuation, themedPalette, menuLabels, playlistId }) > 0;
+      return injectFirstRowAndMixed(feedItems, orderedVideos, cols(), {
+        interval: DEFAULT_MIXED_INTERVAL,
+        isContinuation,
+        themedPalette,
+        menuLabels,
+        playlistId,
+        archivePlaylistId: settings.archivePlaylistId,
+        movedVideoIds: context.movedVideoIds,
+      }) > 0;
     default:
-      return injectFirstRow(feedItems, orderedVideos, cols(), { themedPalette, menuLabels, playlistId }) > 0;
+      return injectFirstRow(feedItems, orderedVideos, cols(), {
+        themedPalette,
+        menuLabels,
+        playlistId,
+        archivePlaylistId: settings.archivePlaylistId,
+        movedVideoIds: context.movedVideoIds,
+      }) > 0;
   }
 }
 

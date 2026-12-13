@@ -181,6 +181,23 @@ describe('menuCreator', () => {
       expect(listItems).toHaveLength(3);
       expect(listItems.some((item) => 'downloadListItemViewModel' in item)).toBe(false);
     });
+
+    it('includes Move to archive playlist item when canMoveToArchive is true', () => {
+      const menu = buildMenuButton(mockVideo, undefined, { canMoveToArchive: true });
+      const listItems = (
+        menu.buttonViewModel.onTap.innertubeCommand.showSheetCommand
+          .panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel
+          .listItems
+      ) as any[];
+
+      expect(listItems).toHaveLength(5);
+      const moveItem = listItems[2].listItemViewModel;
+      expect(moveItem.title.content).toBe('Move to archive playlist');
+      expect(moveItem.targetId).toBe(`ytwl-move-to-archive:${mockVideo.id}`);
+      expect(moveItem.themedLeadingImage.image.sources[0].url).toMatch(/^data:image\/svg\+xml,/);
+      expect(moveItem.themedLeadingImage.darkThemeImage.sources[0].url).toMatch(/^data:image\/svg\+xml,/);
+      expect(moveItem.rendererContext).toBeUndefined();
+    });
   });
 
   describe('isLiveVideo', () => {

@@ -13,7 +13,7 @@ interface PlaylistPage {
 /**
  * Extracts human-readable playlist title from YouTube header (supports modern PageHeader and legacy PlaylistHeader).
  */
-function extractPlaylistTitle(playlist: YT.Playlist): string | undefined {
+export function extractPlaylistTitle(playlist: YT.Playlist): string | undefined {
   try {
     const header = playlist.page?.header?.item();
 

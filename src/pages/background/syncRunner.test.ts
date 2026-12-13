@@ -55,6 +55,8 @@ const settings: AppSettings = {
   filterWatched: false,
   filterWatchedThreshold: 80,
   playlistId: 'WL',
+  archivePlaylistId: '',
+  archivePlaylistTitle: '',
 };
 
 const signedInSession: SessionInfo = { sessionIndex: 0, dataSyncId: 'account-a||' };

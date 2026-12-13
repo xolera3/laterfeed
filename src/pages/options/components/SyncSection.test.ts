@@ -22,6 +22,8 @@ describe('SyncSection', () => {
       filterWatched: false,
       filterWatchedThreshold: 80,
       playlistId: DEFAULT_PLAYLIST_ID,
+      archivePlaylistId: '',
+      archivePlaylistTitle: '',
     };
 
     const defaultSyncMeta = {

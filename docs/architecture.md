@@ -52,7 +52,7 @@ sequenceDiagram
 
 Handles authenticated background fetching, playlist pagination, cache reconciliation, session transitions, and alarm scheduling:
 
-- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `CANCEL_SYNC`, `OPPORTUNISTIC_SYNC` with a 5-minute session-storage cooldown per profile, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile. Cancellation from popup/options also identifies the exact running operation. Removal checks profile and playlist ownership. Settings writes come from extension controls.
+- **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `CANCEL_SYNC`, `OPPORTUNISTIC_SYNC` with a 5-minute session-storage cooldown per profile, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `MOVE_PLAYLIST_VIDEO`, `VERIFY_ARCHIVE_PLAYLIST`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile. Cancellation from popup/options also identifies the exact running operation. Removal and archive moves check profile and playlist ownership (`playlistActions.ts` executes `ACTION_ADD_VIDEO` to `settings.archivePlaylistId` first outside the account queue, then `ACTION_REMOVE_VIDEO` / `ACTION_REMOVE_VIDEO_BY_VIDEO_ID` on the source playlist, then acquires the account queue briefly to remove from local cache; `VERIFY_ARCHIVE_PLAYLIST` checks editability and fetches the archive playlist title from the options page when the selected account is active). Settings writes come from extension controls.
 - **`storageMigrations.ts`**: Background-owned initialization and schema readiness coordinator. It gates background domain work; options/content clients use versioned readiness IPC. New installs start at version 2. Existing version-1 installs run the profile-cache migration before domain work. See [storage migrations](storage-migrations.md) for initialization, recovery, journal protocol and persisted-data workflow, and [ADR 0007](decisions.md#0007-background-owned-versioned-storage-migrations) for the architectural decision.
 - **`alarms.ts`**: Quick, Full and retry alarm names identify their profile. Scheduling retains only the active enabled profile's playlist alarms. The sync runner rejects a queued alarm for a different profile. Profile activation reconstructs periodic deadlines from prior successful syncs. A missing Full Sync or a different selected playlist gets an early Full deadline. A stale Quick cache can refresh on tab activation. Worker reactivation preserves matching deadlines and repairs missing alarms. Diagnostics expose alarm labels without profile IDs.
 - **`syncErrorClassifier.ts`**: Implements YouTube Web Client's 3-tier error model (`kG`/`vSk`), classifying failures into Type 1 (Network drops in Chrome & Firefox, timeouts), Type 2 (Transient HTTP 429, 503, 504), and Type 3 (Fatal HTTP 400/401/403/404/500/502, alert errors, missing auth, schema drift).
@@ -84,6 +84,7 @@ Both the Chrome and Firefox builds package this entry as a standalone IIFE throu
   - `GET_ACCOUNT_SESSION`: Returns the isolated document's normalized local session to the popup and keyboard shortcuts. This identifies their intended profile without relying on the last globally reporting tab. After subscribing to session updates, the isolated script requests one current sample from MAIN in case it missed the initial publication. If the isolated script starts first, MAIN's initial publication reaches the existing listener.
   - `SHOW_TOAST`: Renders keyboard-shortcut feedback from background IPC directly in the isolated world's [LaterFeed notification UI](youtube/notifications.md). Cache-status notifications use the same UI without IPC.
   - `REMOVE_CACHED_VIDEO_EVENT`: Validates profile/playlist/video fields and matches the profile to the document's routed identity. Background accepts the relay from a top-level YouTube document and serializes the update against profile and playlist changes. It drains an in-flight sync only if that sync writes to the cache being updated.
+  - `MOVE_PLAYLIST_VIDEO_EVENT` / `MOVE_PLAYLIST_VIDEO_RESULT_EVENT`: Validates profile/playlist/video fields against the document's routed session, relays `MOVE_PLAYLIST_VIDEO` to the background worker (which reads the target `settings.archivePlaylistId` from storage), displays a failure-only toast if the move fails, and emits the result back to MAIN world so hover toggle state locks or reverts.
   - `GET_TAB_DIAGNOSTICS`: Responds with page type, viewport, the MAIN readiness marker, grid presence, and a validated on-demand MAIN snapshot. The `YTWL_TAB_DIAGNOSTICS_REQUEST` / `YTWL_TAB_DIAGNOSTICS_RESPONSE` relay has a 200ms deadline; its result distinguishes success, timeout, malformed response and page error. The MAIN snapshot includes bridge/cache/feed state, target presence as a boolean, and only the ten experiment flags read by `utils/grid.ts`. Unreadable/invalid flags produce `experiments: null` while retaining the other page state; `{}` means a valid empty flag set. A readiness marker alone does not establish bridge delivery. Page-origin diagnostic/log event strings are bounded before parsing.
 
 ---
@@ -102,6 +103,7 @@ The shared manifest points to the TypeScript entry. CRXJS bundles its imports in
 - **Continuation**: Mixed insertion mutates native continuationItems. Full Feed fills owned synthetic append commands from its local snapshot, binds successor commands to the active feed owner, and rejects stale/duplicate commands. Interception explicitly passes whether the publication allows continuation consumption, keeping route context unchanged. Suppressed synthetic commands lose their target ID so the native consumer cannot remove the current sentinel. Missing/foreign target IDs do not authorize native-feed mutation. A target ID alone is not a unique page-generation identifier.
 - **Chips**: The shared capture listener validates select/deselect names and a chip-renderer origin inside Home. It owns topic state for every mode; a reload command alone is not classified as a topic selection. `CustomHorizontalRow.nativeChipChanged` performs UI cleanup/restoration, including All's local cachedContents restore, without a second chip listener.
 - **Removal relay**: A validated `yt-open-popup-action` for the configured playlist updates MAIN cache/session state and emits `YTWL_REMOVE_CACHED_VIDEO` for the existing privileged storage boundary.
+- **Archive action (`archiveActionHandler.ts`)**: Capture-phase click handler in MAIN world for injected hover archive buttons and 3-dots menu items (`data-target-id="ytwl-move-to-archive:<videoId>"`), guarding in-flight/already-moved items and locking or reverting optimistic `CHECK` toggles from `MOVE_PLAYLIST_VIDEO_RESULT_EVENT`.
 - **Custom-row navigation lifecycle**: Outgoing mounted rows remain with cached native Home. Hidden work pauses; native ownership/visibility controls disposal/resumption. A cached topic replay recaptures the saved default-feed presentation so All can restore the row. Native owner replacement ends its view lifetime.
 - **Short top-row caches**: The existing Top Row column strategy selects native insertion for a one-row cache and the custom viewport for larger caches. The choice and default-feed source are retained per rich-grid owner, including topic/replay transitions. No DOM nodes are transferred between layouts.
 - **Feed Injection Modes (`feedInjector.ts` & `feedModifier.ts`)**:
@@ -232,6 +234,8 @@ interface AppSettings {
   filterWatched: boolean;
   filterWatchedThreshold: number;
   playlistId: string;
+  archivePlaylistId: string;
+  archivePlaylistTitle: string;
 }
 
 interface SyncMeta {
@@ -350,6 +354,8 @@ type ExtensionMessage = { storageSchemaVersion: number } & (
   | { type: 'REPORT_SESSION'; payload: SessionInfo }
   | { type: 'SAVE_ACCOUNT_SETTINGS'; dataSyncId: string; settings: AppSettings; syncChangedPlaylist?: true }
   | { type: 'REMOVE_CACHED_VIDEO'; dataSyncId: string; playlistId: string; videoId: string }
+  | { type: 'MOVE_PLAYLIST_VIDEO'; dataSyncId: string; playlistId: string; videoId: string }
+  | { type: 'VERIFY_ARCHIVE_PLAYLIST'; dataSyncId: string; playlistId: string }
   | { type: 'APPEND_LOG'; payload: LogEntry }
 );
 

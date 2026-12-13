@@ -166,7 +166,12 @@ export class CustomHorizontalRow {
       }
     }
     const view = new HorizontalRowView(contents, ordered,
-      { ...selection.options, playlistId: bridge.cachePlaylistId }, bridge.settings.scrollTopRowWithWheel,
+      {
+        ...selection.options,
+        playlistId: bridge.cachePlaylistId,
+        archivePlaylistId: bridge.settings.archivePlaylistId,
+        movedVideoIds: this.context().movedVideoIds,
+      }, bridge.settings.scrollTopRowWithWheel,
       (reason, error) => this.fail(reason, error));
     this.mounted = { view, selection, home, grid, contents };
     view.mount();

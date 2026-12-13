@@ -17,6 +17,7 @@ import { initYtExperimentDebugger } from './experimentDebugger';
 import { isCacheOwnerValid, modifyResponseData, type ModifyContext } from './feedModifier';
 import { FeedSessionManager } from './FeedSessionManager';
 import { CustomHorizontalRow } from './CustomHorizontalRow';
+import { createArchiveActionHandler } from './archiveActionHandler';
 import { acceptPageBridgeData } from './pageBridgeData';
 import { installFeedInterception } from './feedInterception';
 import { initFeedLifecycleDiagnostics, recordFeedDiagnostic } from './feedLifecycleDiagnostics';
@@ -45,10 +46,19 @@ const getModifyContext = (): ModifyContext => ({
   bridgeData,
   currentPage: resolvePageType(window.location.pathname),
   feedSession: sessionManager,
+  movedVideoIds: archiveActions?.movedVideoIds,
   onNewFeed: () => customRow.beginFeed(),
   captureFirstRow: selection => customRow.captureFeed(selection),
 });
 const customRow = new CustomHorizontalRow(getModifyContext);
+const archiveActions = createArchiveActionHandler(getModifyContext, {
+  onMoved: (videoId) => {
+    if (!bridgeData?.cacheOwnerDataSyncId || !bridgeData.cachePlaylistId || !isCacheOwnerValid(getModifyContext())) return;
+    bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
+    sessionManager.removeVideo(videoId);
+    customRow.refresh();
+  },
+});
 
 // ---------------------------------------------------------------------------
 // On-demand Diagnostics Handler
@@ -259,6 +269,7 @@ listenForDataViaPostMessage((parsed) => {
     // Feed replay snapshots and synthetic commands may never cross profiles.
     sessionManager = new FeedSessionManager();
     customRow.resetAccount();
+    archiveActions.reset();
     // An unresolved bootstrap may have been inspected while still unconsumed.
     if (!initialDataConsumed) patchedInitialData = null;
   }

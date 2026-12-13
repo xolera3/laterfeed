@@ -10,6 +10,8 @@ import {
   CONFIGURE_LOGGING_EVENT,
   MAIN_WORLD_READY_EVENT,
   REMOVE_CACHED_VIDEO_EVENT,
+  MOVE_PLAYLIST_VIDEO_EVENT,
+  MOVE_PLAYLIST_VIDEO_RESULT_EVENT,
   dispatchDataViaPostMessage,
   emit,
   on,
@@ -20,7 +22,7 @@ import { StorageAccessError, withStorageVersion } from '../../shared/storageAcce
 import { createLogEntry } from '../../shared/logFormatter';
 import { resolvePageType } from '../../shared/pageRouter';
 import type { TabDiagnosticsReply } from '../../shared/tabDiagnostics';
-import { SYNC_DONE_TOAST_ID, SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
+import { MOVE_ERROR_TOAST_ID, SYNC_DONE_TOAST_ID, SYNC_TOAST_ID, type ShowToastMessage } from '../../shared/toastMessage';
 import { parseLogEventDetail, requestPageDiagnostics } from './tabDiagnostics';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { createToastNotifier } from './toast';
@@ -224,7 +226,7 @@ function listenForLogs(): void {
   });
 }
 
-const CachedRemovalSchema = v.object({
+const PlaylistVideoEventSchema = v.object({
   videoId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
   dataSyncId: DataSyncIdSchema,
   playlistId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
@@ -232,13 +234,55 @@ const CachedRemovalSchema = v.object({
 
 function listenForVideoRemovals(): void {
   on(REMOVE_CACHED_VIDEO_EVENT, async (rawData) => {
-    const result = v.safeParse(CachedRemovalSchema, rawData);
+    const result = v.safeParse(PlaylistVideoEventSchema, rawData);
     const session = getRoutedPageSession();
     if (!result.success || session?.sessionIndex == null || result.output.dataSyncId !== session.dataSyncId) return;
     try {
       await chrome.runtime.sendMessage(withStorageVersion({ type: 'REMOVE_CACHED_VIDEO', ...result.output }));
     } catch (err) {
       logger.error('Failed to remove video from profile cache:', err);
+    }
+  });
+}
+
+function listenForPlaylistVideoMoves(): void {
+  on(MOVE_PLAYLIST_VIDEO_EVENT, async (rawData) => {
+    const result = v.safeParse(PlaylistVideoEventSchema, rawData);
+    if (!result.success) {
+      logger.warn('Ignored invalid move-to-archive event payload from page');
+      return;
+    }
+
+    const { videoId, dataSyncId, playlistId } = result.output;
+    const session = getRoutedPageSession();
+    if (session?.sessionIndex == null || dataSyncId !== session.dataSyncId) {
+      logger.warn('Rejected move-to-archive request due to YouTube session mismatch');
+      notifier?.show('Could not move video: active account changed', { id: MOVE_ERROR_TOAST_ID });
+      emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId, ok: false });
+      return;
+    }
+
+    try {
+      const response: unknown = await chrome.runtime.sendMessage(
+        withStorageVersion({ type: 'MOVE_PLAYLIST_VIDEO', videoId, dataSyncId, playlistId })
+      );
+      const ok = typeof response === 'object' && response !== null && 'ok' in response && response.ok === true;
+      if (!ok) {
+        const message = typeof response === 'object'
+          && response !== null
+          && 'error' in response
+          && typeof response.error === 'string'
+          && response.error
+          ? response.error
+          : 'Could not move video to archive playlist';
+        logger.error('Failed to move video to archive playlist:', message);
+        notifier?.show(message, { id: MOVE_ERROR_TOAST_ID });
+      }
+      emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId, ok });
+    } catch (err) {
+      logger.error('Failed to move video to archive playlist:', err);
+      notifier?.show('Could not move video to archive playlist', { id: MOVE_ERROR_TOAST_ID });
+      emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId, ok: false });
     }
   });
 }
@@ -320,6 +364,7 @@ function listenForTabMessages(): void {
 listenForSessionInfo();
 listenForLogs();
 listenForVideoRemovals();
+listenForPlaylistVideoMoves();
 initStorageBridgeSync();
 listenForTabMessages();
 // MAIN may have published before the isolated script could subscribe.

@@ -116,6 +116,8 @@ describe('loadSettings / saveSettings', () => {
       filterWatched: true,
       filterWatchedThreshold: 80,
       playlistId: 'WL',
+      archivePlaylistId: 'PL_ARCHIVE',
+      archivePlaylistTitle: 'My Archive',
     };
     await saveSettings(custom);
     const loaded = await loadSettings();
@@ -146,6 +148,17 @@ describe('loadSettings / saveSettings', () => {
     expect(v.parse(AppSettingsSchema, { playlistId: '' }).playlistId).toBe('WL');
     expect(v.parse(AppSettingsSchema, { playlistId: '   ' }).playlistId).toBe('WL');
     expect(v.parse(AppSettingsSchema, { playlistId: '  PLcustom  ' }).playlistId).toBe('PLcustom');
+  });
+
+  it('normalizes archivePlaylistId and archivePlaylistTitle via AppSettingsSchema', () => {
+    expect(v.parse(AppSettingsSchema, {}).archivePlaylistId).toBe('');
+    expect(v.parse(AppSettingsSchema, {}).archivePlaylistTitle).toBe('');
+    expect(v.parse(AppSettingsSchema, { archivePlaylistId: '   ' }).archivePlaylistId).toBe('');
+    expect(v.parse(AppSettingsSchema, { archivePlaylistId: 'LL' }).archivePlaylistId).toBe('');
+    expect(v.parse(AppSettingsSchema, { archivePlaylistId: ' lm ' }).archivePlaylistId).toBe('');
+    expect(v.parse(AppSettingsSchema, { archivePlaylistId: 'wl' }).archivePlaylistId).toBe('WL');
+    expect(v.parse(AppSettingsSchema, { archivePlaylistId: '  PLarchive123  ' }).archivePlaylistId).toBe('PLarchive123');
+    expect(v.parse(AppSettingsSchema, { archivePlaylistTitle: '  Watched Archive  ' }).archivePlaylistTitle).toBe('Watched Archive');
   });
 });
 

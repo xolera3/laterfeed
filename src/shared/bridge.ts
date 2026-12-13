@@ -14,6 +14,9 @@ export const TAB_DIAGNOSTICS_REQUEST_EVENT = 'YTWL_TAB_DIAGNOSTICS_REQUEST';
 export const TAB_DIAGNOSTICS_RESPONSE_EVENT = 'YTWL_TAB_DIAGNOSTICS_RESPONSE';
 /** Relay channel: MAIN world → isolated content script cache removal. */
 export const REMOVE_CACHED_VIDEO_EVENT = 'YTWL_REMOVE_CACHED_VIDEO';
+/** Relay channel: MAIN world ↔ isolated content script move to archive playlist. */
+export const MOVE_PLAYLIST_VIDEO_EVENT = 'YTWL_MOVE_PLAYLIST_VIDEO';
+export const MOVE_PLAYLIST_VIDEO_RESULT_EVENT = 'YTWL_MOVE_PLAYLIST_VIDEO_RESULT';
 
 function isValidBridgePayload(data: unknown): data is BridgePayload {
   if (!data || typeof data !== 'object') return false;

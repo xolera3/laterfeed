@@ -12,6 +12,7 @@ import * as storageAccess from '../../shared/storageAccess';
 import * as storageMigrations from './storageMigrations';
 import { bgLogger } from './backgroundLogger';
 import * as supportRecorder from './supportRecorder';
+import * as playlistActions from './playlistActions';
 import type { AppSettings, LogEntry, SyncMeta, SyncResult } from '../../shared/types';
 
 const defaultSyncMeta: SyncMeta = {
@@ -65,6 +66,8 @@ vi.mock('../../shared/storage', () => ({
       filterWatched: false,
       filterWatchedThreshold: 80,
       playlistId: 'WL',
+      archivePlaylistId: '',
+      archivePlaylistTitle: '',
     } satisfies AppSettings)
   ),
   loadSyncMeta: vi.fn(() => Promise.resolve(defaultSyncMeta)),
@@ -87,6 +90,11 @@ vi.mock('./sessionCoordinator', () => ({
 
 vi.mock('./innertubeCache', () => ({
   clearInnertubeContextCache: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('./playlistActions', () => ({
+  moveVideoToArchivePlaylist: vi.fn(async () => ({ ok: true })),
+  verifyArchivePlaylist: vi.fn(async () => ({ status: 'verified', title: 'My Archive' })),
 }));
 
 vi.mock('./commands', () => ({
@@ -366,6 +374,36 @@ describe('background service worker', () => {
       expect(syncRunner.cancelActiveSync).toHaveBeenCalledExactlyOnceWith('account-a||');
       expect(storage.removeCachedVideo).toHaveBeenCalledWith('v1', 'account-a||');
       expect(vi.mocked(syncRunner.cancelActiveSync).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(storage.removeCachedVideo).mock.invocationCallOrder[0]);
+    });
+
+    it('rejects MOVE_PLAYLIST_VIDEO outside YouTube top frame and delegates valid requests', async () => {
+      const rejected = vi.fn();
+      const move = { type: 'MOVE_PLAYLIST_VIDEO', dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'v1' };
+      messageListener(move, { ...youtubeTab, frameId: 1 }, rejected);
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith({ ok: false, error: 'Move requests must originate from YouTube' }));
+      expect(playlistActions.moveVideoToArchivePlaylist).not.toHaveBeenCalled();
+
+      const accepted = vi.fn();
+      messageListener(move, youtubeTab, accepted);
+      await vi.waitFor(() => expect(accepted).toHaveBeenCalledWith({ ok: true }));
+      expect(playlistActions.moveVideoToArchivePlaylist).toHaveBeenCalledWith(expect.objectContaining({
+        dataSyncId: 'account-a||',
+        playlistId: 'WL',
+        videoId: 'v1',
+      }));
+    });
+
+    it('restricts VERIFY_ARCHIVE_PLAYLIST to the options page and delegates valid requests', async () => {
+      const verify = { type: 'VERIFY_ARCHIVE_PLAYLIST', dataSyncId: 'account-a||', playlistId: 'PL_ARCH' };
+      const rejected = vi.fn();
+      messageListener(verify, youtubeTab, rejected);
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith({ status: 'skipped' }));
+      expect(playlistActions.verifyArchivePlaylist).not.toHaveBeenCalled();
+
+      const accepted = vi.fn();
+      messageListener(verify, { id: chrome.runtime.id, url: chrome.runtime.getURL('src/pages/options/index.html') }, accepted);
+      await vi.waitFor(() => expect(accepted).toHaveBeenCalledWith({ status: 'verified', title: 'My Archive' }));
+      expect(playlistActions.verifyArchivePlaylist).toHaveBeenCalledWith('account-a||', 'PL_ARCH');
     });
 
 
@@ -914,6 +952,8 @@ describe('background service worker', () => {
       filterWatched: false,
       filterWatchedThreshold: 80,
       playlistId: 'WL',
+      archivePlaylistId: '',
+      archivePlaylistTitle: '',
     };
 
     it('ignores storage changes from non-local areas', () => {

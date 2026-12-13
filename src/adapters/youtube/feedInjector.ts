@@ -19,12 +19,16 @@ export interface FullFeedPageOptions {
   themedPalette?: NativeCopiedThemedPalette;
   menuLabels?: ExtractedMenuLabels;
   playlistId: string;
+  archivePlaylistId?: string;
+  movedVideoIds?: ReadonlySet<string>;
 }
 
 export interface InjectOptions {
   themedPalette?: NativeCopiedThemedPalette;
   menuLabels?: ExtractedMenuLabels;
   playlistId: string;
+  archivePlaylistId?: string;
+  movedVideoIds?: ReadonlySet<string>;
   interval?: number;
   isContinuation?: boolean;
 }

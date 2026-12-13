@@ -149,9 +149,70 @@ describe('cardCreator', () => {
       expect(hoverOverlay).toBeDefined();
       const viewModel = hoverOverlay.thumbnailHoverOverlayToggleActionsViewModel;
       expect(viewModel.buttons).toHaveLength(1);
-      
+
       const qDefault = viewModel.buttons[0].toggleButtonViewModel.defaultButtonViewModel.buttonViewModel;
       expect(qDefault.iconName).toBe('ADD_TO_QUEUE_TAIL');
+    });
+
+    it('includes Move to archive button and menu item only when valid archivePlaylistId is provided', () => {
+      const result = createWatchLaterItem(testVideo, {
+        playlistId: 'WL',
+        archivePlaylistId: 'PL_ARCHIVE',
+      }) as any;
+      const lvm = result.richItemRenderer.content.lockupViewModel;
+      const hoverOverlay = lvm.contentImage.thumbnailViewModel.overlays.find(
+        (o: any) => o.thumbnailHoverOverlayToggleActionsViewModel !== undefined
+      );
+      const buttons = hoverOverlay.thumbnailHoverOverlayToggleActionsViewModel.buttons;
+      expect(buttons).toHaveLength(3);
+
+      const moveButton = buttons[2].toggleButtonViewModel;
+      expect(moveButton.isToggled).toBe(false);
+      expect(moveButton.defaultButtonViewModel.buttonViewModel.accessibilityText).toBe('Move to archive playlist');
+      expect(moveButton.defaultButtonViewModel.buttonViewModel.tooltip).toBeUndefined();
+      expect(moveButton.defaultButtonViewModel.buttonViewModel.iconImage.url).toMatch(/^data:image\/svg\+xml,/);
+      expect(decodeURIComponent(moveButton.defaultButtonViewModel.buttonViewModel.iconImage.url)).toContain('viewBox="0 0 24 24"');
+      expect(moveButton.toggledButtonViewModel.buttonViewModel.iconName).toBe('CHECK');
+
+      const listItems =
+        lvm.metadata.lockupMetadataViewModel.menuButton.buttonViewModel.onTap.innertubeCommand
+          .showSheetCommand.panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel.listItems;
+      expect(listItems.some((item: any) => item.listItemViewModel?.targetId === 'ytwl-move-to-archive:wl_abc123')).toBe(true);
+    });
+
+    it('hides Move to archive action when source is LL/LM or equals archivePlaylistId', () => {
+      for (const opts of [
+        { playlistId: 'LL', archivePlaylistId: 'PL_ARCHIVE' },
+        { playlistId: 'LM', archivePlaylistId: 'PL_ARCHIVE' },
+        { playlistId: 'PL_SAME', archivePlaylistId: 'PL_SAME' },
+      ]) {
+        const result = createWatchLaterItem(testVideo, opts) as any;
+        const lvm = result.richItemRenderer.content.lockupViewModel;
+        const hoverOverlay = lvm.contentImage.thumbnailViewModel.overlays.find(
+          (o: any) => o.thumbnailHoverOverlayToggleActionsViewModel !== undefined
+        );
+        expect(hoverOverlay.thumbnailHoverOverlayToggleActionsViewModel.buttons).toHaveLength(1);
+      }
+    });
+
+    it('marks Move button toggled when video ID is in movedVideoIds', () => {
+      const result = createWatchLaterItem(testVideo, {
+        playlistId: 'PL1234',
+        archivePlaylistId: 'PL_ARCHIVE',
+        movedVideoIds: new Set(['wl_abc123']),
+      }) as any;
+      const lvm = result.richItemRenderer.content.lockupViewModel;
+      const hoverOverlay = lvm.contentImage.thumbnailViewModel.overlays.find(
+        (o: any) => o.thumbnailHoverOverlayToggleActionsViewModel !== undefined
+      );
+      const buttons = hoverOverlay.thumbnailHoverOverlayToggleActionsViewModel.buttons;
+      expect(buttons).toHaveLength(2);
+      expect(buttons[1].toggleButtonViewModel.isToggled).toBe(true);
+
+      const listItems =
+        lvm.metadata.lockupMetadataViewModel.menuButton.buttonViewModel.onTap.innertubeCommand
+          .showSheetCommand.panelLoadingStrategy.inlineContent.sheetViewModel.content.listViewModel.listItems;
+      expect(listItems.some((item: any) => item.listItemViewModel?.targetId === 'ytwl-move-to-archive:wl_abc123')).toBe(false);
     });
 
     it('falls back to default 686x386 dimensions when thumbnail width/height are omitted', () => {

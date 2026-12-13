@@ -12,7 +12,11 @@ import { AppSettingsSchema, DataSyncIdSchema, SessionInfoSchema } from './storag
 export {
   DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS, AppSettingsSchema, DataSyncIdSchema,
   AccountSettingsSchema, SessionInfoSchema,
+  isSystemLikedPlaylist, canMoveBetweenPlaylists,
 } from './storageSchemas/v1';
+
+const VideoIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
+const PlaylistIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
 export type { AppSettings, DisplayMode, VideoOrder, AccountSettings, SessionInfo } from './storageSchemas/v1';
 
 function hasControlChar(value: string): boolean {
@@ -51,9 +55,20 @@ export const ExtensionMessageSchema = v.variant('type', [
   v.object({ type: v.literal('SAVE_ACCOUNT_SETTINGS'), dataSyncId: DataSyncIdSchema, settings: AppSettingsSchema, syncChangedPlaylist: v.optional(v.literal(true)) }),
   v.object({
     type: v.literal('REMOVE_CACHED_VIDEO'),
-    videoId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+    videoId: VideoIdSchema,
     dataSyncId: DataSyncIdSchema,
-    playlistId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    playlistId: PlaylistIdSchema,
+  }),
+  v.object({
+    type: v.literal('MOVE_PLAYLIST_VIDEO'),
+    videoId: VideoIdSchema,
+    dataSyncId: DataSyncIdSchema,
+    playlistId: PlaylistIdSchema,
+  }),
+  v.object({
+    type: v.literal('VERIFY_ARCHIVE_PLAYLIST'),
+    dataSyncId: DataSyncIdSchema,
+    playlistId: PlaylistIdSchema,
   }),
   v.object({ type: v.literal('APPEND_LOG'), payload: LogEntrySchema }),
 ]);

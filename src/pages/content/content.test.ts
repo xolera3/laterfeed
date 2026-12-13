@@ -212,3 +212,42 @@ it('renders background shortcut feedback directly in the isolated script', async
   expect(reply).toHaveBeenCalledWith({ ok: true });
   expect(boundary.emit).not.toHaveBeenCalled();
 });
+
+it('relays valid move events, handles failure toasts, and reports results back to MAIN world', async () => {
+  settings.set('profile-a||', { ...DEFAULT_SETTINGS, archivePlaylistId: 'PL_ARCHIVE' });
+  await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
+  boundary.messages.mockClear();
+  boundary.emit.mockClear();
+  boundary.toast.show.mockClear();
+
+  const moveHandler = boundary.events.get('YTWL_MOVE_PLAYLIST_VIDEO');
+  expect(moveHandler).toBeDefined();
+
+  // Session mismatch: rejects without messaging worker, shows toast, emits ok: false
+  await moveHandler?.({ videoId: 'vid-1', dataSyncId: 'profile-b||', playlistId: 'WL' });
+  expect(boundary.messages).not.toHaveBeenCalled();
+  expect(boundary.toast.show).toHaveBeenCalledTimes(1);
+  expect(boundary.emit).toHaveBeenCalledWith('YTWL_MOVE_PLAYLIST_VIDEO_RESULT', { videoId: 'vid-1', ok: false });
+
+  // Success: sends MOVE_PLAYLIST_VIDEO, emits ok: true, does NOT show toast
+  boundary.toast.show.mockClear();
+  boundary.emit.mockClear();
+  boundary.messages.mockResolvedValueOnce({ ok: true });
+  await moveHandler?.({ videoId: 'vid-2', dataSyncId: 'profile-a||', playlistId: 'WL' });
+  expect(boundary.messages).toHaveBeenCalledWith({
+    type: 'MOVE_PLAYLIST_VIDEO',
+    storageSchemaVersion: 2,
+    videoId: 'vid-2',
+    dataSyncId: 'profile-a||',
+    playlistId: 'WL',
+  });
+  expect(boundary.toast.show).not.toHaveBeenCalled();
+  expect(boundary.emit).toHaveBeenCalledWith('YTWL_MOVE_PLAYLIST_VIDEO_RESULT', { videoId: 'vid-2', ok: true });
+
+  // Failure response from background: shows short toast and emits ok: false
+  boundary.emit.mockClear();
+  boundary.messages.mockResolvedValueOnce({ ok: false, error: 'Archive playlist is not editable' });
+  await moveHandler?.({ videoId: 'vid-3', dataSyncId: 'profile-a||', playlistId: 'WL' });
+  expect(boundary.toast.show).toHaveBeenCalledWith('Archive playlist is not editable', { id: 'ytwl-move-error' });
+  expect(boundary.emit).toHaveBeenCalledWith('YTWL_MOVE_PLAYLIST_VIDEO_RESULT', { videoId: 'vid-3', ok: false });
+});

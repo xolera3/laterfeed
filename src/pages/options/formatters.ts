@@ -68,14 +68,23 @@ const SYSTEM_PLAYLIST_NAMES = new Map([
   ['LM', 'Liked Music'],
 ]);
 
-/** Extracts a playlist ID and canonicalizes only known system aliases. */
-export function extractPlaylistId(input?: string): string {
+function parsePlaylistIdInput(input?: string): string {
   const trimmed = (input ?? '').trim();
   const listMatch = /[?&]list=([a-zA-Z0-9_-]+)/i.exec(trimmed);
   const id = listMatch?.[1] ?? trimmed;
+  if (!id) return '';
   const upper = id.toUpperCase();
-  if (!id) return DEFAULT_PLAYLIST_ID;
   return SYSTEM_PLAYLIST_NAMES.has(upper) ? upper : id;
+}
+
+/** Extracts a playlist ID and canonicalizes only known system aliases. */
+export function extractPlaylistId(input?: string): string {
+  return parsePlaylistIdInput(input) || DEFAULT_PLAYLIST_ID;
+}
+
+/** Extracts a playlist ID without falling back to Watch Later when empty. */
+export function extractOptionalPlaylistId(input?: string): string {
+  return parsePlaylistIdInput(input);
 }
 
 /** Returns a human-friendly display name for standard YouTube system playlists or fallback for custom ones. */

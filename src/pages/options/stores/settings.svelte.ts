@@ -225,6 +225,51 @@ export class SettingsStore {
     await this.loadAll();
   }
 
+  async saveArchivePlaylistId(archivePlaylistId: string): Promise<void> {
+    if (!archivePlaylistId) {
+      this.updateSetting('archivePlaylistId', '');
+      this.updateSetting('archivePlaylistTitle', '');
+      await this.save();
+      return;
+    }
+
+    let archivePlaylistTitle = '';
+    const dataSyncId = this.selectedAccountId;
+    if (
+      this.selectedAccountIsActive
+      && dataSyncId
+      && typeof chrome !== 'undefined'
+      && chrome.runtime?.sendMessage
+    ) {
+      try {
+        const result: unknown = await chrome.runtime.sendMessage(withStorageVersion({
+          type: 'VERIFY_ARCHIVE_PLAYLIST',
+          dataSyncId,
+          playlistId: archivePlaylistId,
+        }));
+        if (typeof result === 'object' && result !== null && 'status' in result) {
+          if (result.status === 'invalid') {
+            const error = 'error' in result && typeof result.error === 'string' && result.error
+              ? result.error
+              : 'Playlist cannot be used as an archive target';
+            if (this.selectedAccountId === dataSyncId && !this.destroyed) this.showToast(error, true);
+            return;
+          }
+          if (result.status === 'verified' && 'title' in result && typeof result.title === 'string') {
+            archivePlaylistTitle = result.title;
+          }
+        }
+      } catch (error) {
+        logger.debug('Could not verify archive playlist:', error);
+      }
+    }
+
+    if (this.selectedAccountId !== dataSyncId || this.destroyed) return;
+    this.updateSetting('archivePlaylistId', archivePlaylistId);
+    this.updateSetting('archivePlaylistTitle', archivePlaylistTitle);
+    await this.save();
+  }
+
   updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
     if (!this.canEdit) return;
     this.editRevision += 1;

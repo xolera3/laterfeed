@@ -5,6 +5,7 @@
   import AboutPage from './components/AboutPage.svelte';
   import DisplayModeSection from './components/DisplayModeSection.svelte';
   import SyncSection from './components/SyncSection.svelte';
+  import ArchiveSection from './components/ArchiveSection.svelte';
   import FiltersSection from './components/FiltersSection.svelte';
   import AdvancedSection from './components/AdvancedSection.svelte';
   import AppFooter from './components/AppFooter.svelte';
@@ -248,6 +249,7 @@
           <DisplayModeSection />
           <FiltersSection />
           <SyncSection />
+          <ArchiveSection />
           <AdvancedSection />
         {/key}
       </fieldset>

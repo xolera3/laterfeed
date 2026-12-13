@@ -90,6 +90,8 @@ let fakeChrome = createChrome();
 const settings = {
   ...DEFAULT_SETTINGS,
   playlistId: PRIVATE_PLAYLIST_ID,
+  archivePlaylistId: 'PL_PRIVATE_ARCHIVE_999',
+  archivePlaylistTitle: 'Secret Archive Title',
 };
 const meta = {
   lastQuickSyncTime: NOW - 100_000,
@@ -175,8 +177,12 @@ describe('diagnostics report', () => {
     expect(payload.collectedAt).toBe('2026-10-23T12:00:00.000Z');
     expect(payload.environment).toEqual({ extensionVersion: '1.2.3', userAgent: 'Unit Test Browser' });
     expect(payload.collection).toMatchObject({ settings: 'ok', syncMeta: 'ok', logs: 'ok', cache: 'ok', session: 'ok' });
-    expect(payload.settings).toMatchObject({ source: 'custom', displayMode: 'first-row' });
+    expect(payload.settings).toMatchObject({ source: 'custom', hasArchivePlaylist: true, displayMode: 'first-row' });
     expect(payload.settings).not.toHaveProperty('playlistId');
+    expect(payload.settings).not.toHaveProperty('archivePlaylistId');
+    expect(payload.settings).not.toHaveProperty('archivePlaylistTitle');
+    expect(serialized).not.toContain('PL_PRIVATE_ARCHIVE_999');
+    expect(serialized).not.toContain('Secret Archive Title');
     expect(payload.sync.syncMeta).toMatchObject({ matchesCurrentSource: true, cachedVideoCount: 2 });
     expect(payload.auth).toMatchObject({ sessionState: 'authenticated', hasDelegatedSessionId: true, hasAuthCookie: true });
     expect(payload.cacheHealth).toEqual({

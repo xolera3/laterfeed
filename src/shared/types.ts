@@ -165,6 +165,15 @@ export interface YtFeedItem {
 
 export type { YtPageType } from './pageRouter';
 
+export type MovePlaylistVideoResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
+export type VerifyArchivePlaylistResult =
+  | { status: 'verified'; title: string }
+  | { status: 'invalid'; error: string }
+  | { status: 'skipped' };
+
 export interface YtWindow extends Window {
   ytInitialData?: unknown;
   ytcfg?: {
