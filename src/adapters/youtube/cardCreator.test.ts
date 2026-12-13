@@ -168,7 +168,7 @@ describe('cardCreator', () => {
 
       const moveButton = buttons[2].toggleButtonViewModel;
       expect(moveButton.isToggled).toBe(false);
-      expect(moveButton.defaultButtonViewModel.buttonViewModel.accessibilityText).toBe('Move to archive playlist');
+      expect(moveButton.defaultButtonViewModel.buttonViewModel.accessibilityText).toBe('Move to playlist');
       expect(moveButton.defaultButtonViewModel.buttonViewModel.tooltip).toBeUndefined();
       expect(moveButton.defaultButtonViewModel.buttonViewModel.iconImage.url).toMatch(/^data:image\/svg\+xml,/);
       expect(decodeURIComponent(moveButton.defaultButtonViewModel.buttonViewModel.iconImage.url)).toContain('viewBox="0 0 24 24"');

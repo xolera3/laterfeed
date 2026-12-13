@@ -283,8 +283,8 @@ function dispatchDomainMessage(
     moveVideoToArchivePlaylist(validMessage)
       .then(sendResponse)
       .catch((error: unknown) => {
-        bgLogger.error('Archive', 'Failed to move video to archive playlist', error);
-        sendResponse({ ok: false, error: 'Could not move video to archive playlist' });
+        bgLogger.error('Archive', 'Failed to move video to destination playlist', error);
+        sendResponse({ ok: false, error: 'Could not move video to playlist' });
       });
     return;
   }

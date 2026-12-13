@@ -275,14 +275,14 @@ function listenForPlaylistVideoMoves(): void {
           && typeof response.error === 'string'
           && response.error
           ? response.error
-          : 'Could not move video to archive playlist';
-        logger.error('Failed to move video to archive playlist:', message);
+          : 'Could not move video to playlist';
+        logger.error('Failed to move video to playlist:', message);
         notifier?.show(message, { id: MOVE_ERROR_TOAST_ID });
       }
       emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId, ok });
     } catch (err) {
-      logger.error('Failed to move video to archive playlist:', err);
-      notifier?.show('Could not move video to archive playlist', { id: MOVE_ERROR_TOAST_ID });
+      logger.error('Failed to move video to playlist:', err);
+      notifier?.show('Could not move video to playlist', { id: MOVE_ERROR_TOAST_ID });
       emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId, ok: false });
     }
   });

@@ -32,8 +32,8 @@ describe('ArchiveSection Component', () => {
     const store = createMockStore();
     render(ArchiveSection, { store });
 
-    expect(screen.getByText('Archive Playlist')).toBeInTheDocument();
-    expect(screen.getByText('Add playlist URL or ID to enable')).toBeInTheDocument();
+    expect(screen.getByText('Move to Playlist')).toBeInTheDocument();
+    expect(screen.getByText('Add a destination playlist')).toBeInTheDocument();
     expect(screen.queryByTitle('Open playlist on YouTube')).not.toBeInTheDocument();
   });
 
@@ -41,7 +41,7 @@ describe('ArchiveSection Component', () => {
     const store = createMockStore();
     render(ArchiveSection, { store });
 
-    await fireEvent.click(screen.getByTitle('Edit archive playlist'));
+    await fireEvent.click(screen.getByTitle('Edit destination playlist'));
     const input = screen.getByRole('textbox') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'https://www.youtube.com/playlist?list=PL_archive_99' } });
     await fireEvent.keyDown(input, { key: 'Enter' });
@@ -53,35 +53,35 @@ describe('ArchiveSection Component', () => {
       'https://www.youtube.com/playlist?list=PL_archive_99'
     );
 
-    await fireEvent.click(screen.getByTitle('Edit archive playlist'));
+    await fireEvent.click(screen.getByTitle('Edit destination playlist'));
     const editInput = screen.getByRole('textbox') as HTMLInputElement;
     await fireEvent.input(editInput, { target: { value: '' } });
     await fireEvent.keyDown(editInput, { key: 'Enter' });
     expect(store.saveArchivePlaylistId).toHaveBeenCalledWith('');
-    expect(screen.getByText('Add playlist URL or ID to enable')).toBeInTheDocument();
+    expect(screen.getByText('Add a destination playlist')).toBeInTheDocument();
   });
 
   it('rejects Liked playlists and matching source playlist', async () => {
     const store = createMockStore({ playlistId: 'PL_source' });
     render(ArchiveSection, { store });
 
-    await fireEvent.click(screen.getByTitle('Edit archive playlist'));
+    await fireEvent.click(screen.getByTitle('Edit destination playlist'));
     let input = screen.getByRole('textbox') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'LL' } });
     await fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(store.saveArchivePlaylistId).not.toHaveBeenCalled();
-    expect(store.showToast).toHaveBeenCalledWith('Liked playlists cannot be used as an archive target', true);
+    expect(store.showToast).toHaveBeenCalledWith('Liked playlists cannot be used as a destination', true);
 
-    await fireEvent.click(screen.getByTitle('Edit archive playlist'));
+    await fireEvent.click(screen.getByTitle('Edit destination playlist'));
     input = screen.getByRole('textbox') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'PL_source' } });
     await fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(store.saveArchivePlaylistId).not.toHaveBeenCalled();
-    expect(store.showToast).toHaveBeenCalledWith('Archive playlist must differ from your synced playlist', true);
+    expect(store.showToast).toHaveBeenCalledWith('Destination playlist must differ from your synced playlist', true);
 
-    await fireEvent.click(screen.getByTitle('Edit archive playlist'));
+    await fireEvent.click(screen.getByTitle('Edit destination playlist'));
     input = screen.getByRole('textbox') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'https://www.youtube.com/watch?v=abc123' } });
     await fireEvent.keyDown(input, { key: 'Enter' });

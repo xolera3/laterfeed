@@ -130,7 +130,7 @@ describe('moveVideoToArchivePlaylist', () => {
       videoId: 'vid-1',
     });
 
-    expect(result).toEqual({ ok: false, error: 'Could not add video to archive playlist' });
+    expect(result).toEqual({ ok: false, error: 'Could not add video to destination playlist' });
     expect(executeMock).toHaveBeenCalledTimes(1);
     expect(storage.removeCachedVideo).not.toHaveBeenCalled();
     expect(cancelActiveSync).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe('moveVideoToArchivePlaylist', () => {
       videoId: 'vid-1',
     });
 
-    expect(result).toEqual({ ok: false, error: 'No permission to edit archive playlist' });
+    expect(result).toEqual({ ok: false, error: 'No permission to edit destination playlist' });
     expect(executeMock).toHaveBeenCalledTimes(1);
   });
 
@@ -162,7 +162,7 @@ describe('moveVideoToArchivePlaylist', () => {
       videoId: 'vid-1',
     });
 
-    expect(result).toEqual({ ok: false, error: 'Added to archive, but failed to remove from source' });
+    expect(result).toEqual({ ok: false, error: 'Added to destination playlist, but failed to remove from source' });
     expect(executeMock).toHaveBeenCalledTimes(2);
     expect(storage.removeCachedVideo).not.toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(bgLogger.error).mock.calls)).not.toContain('vid-1');
@@ -172,7 +172,7 @@ describe('moveVideoToArchivePlaylist', () => {
     vi.mocked(storage.loadSettings).mockResolvedValueOnce({ ...baseSettings, archivePlaylistId: '' });
     expect(await moveVideoToArchivePlaylist({ dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'vid-1' })).toEqual({
       ok: false,
-      error: 'Archive playlist is not configured',
+      error: 'Destination playlist is not configured',
     });
 
     vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({ ...baseMeta, syncedPlaylistEditable: false });

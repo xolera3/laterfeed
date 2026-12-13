@@ -36,11 +36,11 @@
       return;
     }
     if (isSystemLikedPlaylist(nextId)) {
-      store.showToast('Liked playlists cannot be used as an archive target', true);
+      store.showToast('Liked playlists cannot be used as a destination', true);
       return;
     }
     if (!canMoveBetweenPlaylists(store.settings.playlistId, nextId)) {
-      store.showToast('Archive playlist must differ from your synced playlist', true);
+      store.showToast('Destination playlist must differ from your synced playlist', true);
       return;
     }
     await store.saveArchivePlaylistId(nextId);
@@ -49,19 +49,19 @@
 
 <section class="settings-group">
   <div class="group-header">
-    <h2>Archive Playlist</h2>
+    <h2>Move to Playlist</h2>
   </div>
-  <p class="section-intro">Archive videos from video cards in one click. Leave empty to hide.</p>
+  <p class="section-intro">Move videos to another playlist in one click. Clear to turn off.</p>
 
   <PlaylistCardField
     playlistId={archivePlaylistId}
     displayName={archiveDisplayName}
     inputId="archive-playlist-id"
-    inputAriaLabel="Archive playlist ID or URL"
+    inputAriaLabel="Destination playlist ID or URL"
     inputPlaceholder="Paste playlist URL or ID"
-    emptyLabel="Add playlist URL or ID to enable"
-    cardTitle="Click to set archive playlist ID or URL"
-    editTitle="Edit archive playlist"
+    emptyLabel="Add a destination playlist"
+    cardTitle="Click to set destination playlist ID or URL"
+    editTitle="Edit destination playlist"
     disabled={!store.canEdit}
     extractId={extractOptionalPlaylistId}
     onSave={saveArchivePlaylist}
@@ -72,7 +72,7 @@
   {:else if sourceIsReadOnly}
     <p class="archive-note">Moving videos is unavailable for a read-only playlist.</p>
   {:else if sameAsSource}
-    <p class="archive-note">Archive playlist matches your synced playlist — choose another to enable moving.</p>
+    <p class="archive-note">Destination playlist matches your synced playlist — choose another to enable moving.</p>
   {/if}
 </section>
 

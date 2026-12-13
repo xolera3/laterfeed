@@ -251,7 +251,7 @@ export class SettingsStore {
           if (result.status === 'invalid') {
             const error = 'error' in result && typeof result.error === 'string' && result.error
               ? result.error
-              : 'Playlist cannot be used as an archive target';
+              : 'Playlist cannot be used as a destination';
             if (this.selectedAccountId === dataSyncId && !this.destroyed) this.showToast(error, true);
             return;
           }

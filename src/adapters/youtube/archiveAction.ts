@@ -1,7 +1,7 @@
-/** Shared constants and themed SVG icon helper for the "Move to archive playlist" card/menu action. */
+/** Shared constants and themed SVG icon helper for the "Move to playlist" card/menu action. */
 
-export const MOVE_TO_ARCHIVE_LABEL = 'Move to archive playlist';
-export const MOVED_TO_ARCHIVE_LABEL = 'Moved to archive playlist';
+export const MOVE_TO_ARCHIVE_LABEL = 'Move to playlist';
+export const MOVED_TO_ARCHIVE_LABEL = 'Moved to playlist';
 export const MOVE_MENU_TARGET_ID_PREFIX = 'ytwl-move-to-archive:';
 
 export function buildArchiveIconUrl(strokeColor: string): string {

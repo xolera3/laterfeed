@@ -192,7 +192,7 @@ describe('menuCreator', () => {
 
       expect(listItems).toHaveLength(5);
       const moveItem = listItems[2].listItemViewModel;
-      expect(moveItem.title.content).toBe('Move to archive playlist');
+      expect(moveItem.title.content).toBe('Move to playlist');
       expect(moveItem.targetId).toBe(`ytwl-move-to-archive:${mockVideo.id}`);
       expect(moveItem.themedLeadingImage.image.sources[0].url).toMatch(/^data:image\/svg\+xml,/);
       expect(moveItem.themedLeadingImage.darkThemeImage.sources[0].url).toMatch(/^data:image\/svg\+xml,/);

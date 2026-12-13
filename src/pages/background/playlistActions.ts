@@ -96,7 +96,7 @@ export async function verifyArchivePlaylist(
   playlistId: string,
 ): Promise<VerifyArchivePlaylistResult> {
   if (isSystemLikedPlaylist(playlistId)) {
-    return { status: 'invalid', error: 'Liked playlists cannot be used as an archive target' };
+    return { status: 'invalid', error: 'Liked playlists cannot be used as a destination' };
   }
 
   const session = await loadSessionInfo();
@@ -163,7 +163,7 @@ export async function moveVideoToArchivePlaylist(request: MoveVideoRequest): Pro
 
   const targetPlaylistId = settings.archivePlaylistId;
   if (!canMoveBetweenPlaylists(playlistId, targetPlaylistId)) {
-    return { ok: false, error: 'Archive playlist is not configured' };
+    return { ok: false, error: 'Destination playlist is not configured' };
   }
 
   if (session.dataSyncId !== dataSyncId || getSessionSyncBlockReason(session)) {
@@ -188,8 +188,8 @@ export async function moveVideoToArchivePlaylist(request: MoveVideoRequest): Pro
     return {
       ok: false,
       error: httpStatus === 403
-        ? 'No permission to edit archive playlist'
-        : 'Could not add video to archive playlist',
+        ? 'No permission to edit destination playlist'
+        : 'Could not add video to destination playlist',
     };
   }
 
@@ -201,8 +201,8 @@ export async function moveVideoToArchivePlaylist(request: MoveVideoRequest): Pro
   try {
     await executeEditPlaylist(client, playlistId, [removeAction]);
   } catch (error) {
-    bgLogger.error('Archive', 'Added video to archive playlist, but failed to remove from source', error);
-    return { ok: false, error: 'Added to archive, but failed to remove from source' };
+    bgLogger.error('Archive', 'Added video to destination playlist, but failed to remove from source', error);
+    return { ok: false, error: 'Added to destination playlist, but failed to remove from source' };
   }
 
   await runAccountOperation(async () => {
