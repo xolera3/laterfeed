@@ -139,5 +139,6 @@ export const SyncMetaSchema = v.looseObject({
   fullSyncFailureCount: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
   syncedPlaylistId: v.pipe(v.string(), v.minLength(1)),
   syncedPlaylistTitle: v.optional(v.string()),
+  syncedPlaylistEditable: v.optional(v.boolean()),
 });
 

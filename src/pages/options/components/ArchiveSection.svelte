@@ -13,6 +13,10 @@
 
   const archivePlaylistId = $derived(store.settings.archivePlaylistId);
   const sourceIsLiked = $derived(isSystemLikedPlaylist(store.settings.playlistId));
+  const sourceIsReadOnly = $derived(
+    store.settings.playlistId === store.syncMeta.syncedPlaylistId
+    && store.syncMeta.syncedPlaylistEditable === false
+  );
   const sameAsSource = $derived(
     archivePlaylistId !== '' && !canMoveBetweenPlaylists(store.settings.playlistId, archivePlaylistId)
   );
@@ -65,6 +69,8 @@
 
   {#if sourceIsLiked}
     <p class="archive-note">Moving videos is unavailable while syncing a Liked playlist.</p>
+  {:else if sourceIsReadOnly}
+    <p class="archive-note">Moving videos is unavailable for a read-only playlist.</p>
   {:else if sameAsSource}
     <p class="archive-note">Archive playlist matches your synced playlist — choose another to enable moving.</p>
   {/if}

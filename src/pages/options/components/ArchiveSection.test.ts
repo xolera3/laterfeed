@@ -98,10 +98,19 @@ describe('ArchiveSection Component', () => {
     expect(screen.getByText('PL_ARCHIVE')).toBeInTheDocument();
   });
 
-  it('shows notice when synced playlist is LL or LM', () => {
-    const store = createMockStore({ playlistId: 'LL' });
-    render(ArchiveSection, { store });
-
+  it('shows notice when synced playlist is LL/LM or known read-only', () => {
+    const likedStore = createMockStore({ playlistId: 'LL' });
+    const { unmount } = render(ArchiveSection, { store: likedStore });
     expect(screen.getByText('Moving videos is unavailable while syncing a Liked playlist.')).toBeInTheDocument();
+    unmount();
+
+    const readOnlyStore = createMockStore({ playlistId: 'PL_PUBLIC' });
+    readOnlyStore.syncMeta = {
+      cachedVideoCount: 5,
+      syncedPlaylistId: 'PL_PUBLIC',
+      syncedPlaylistEditable: false,
+    };
+    render(ArchiveSection, { store: readOnlyStore });
+    expect(screen.getByText('Moving videos is unavailable for a read-only playlist.')).toBeInTheDocument();
   });
 });

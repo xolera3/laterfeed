@@ -20,6 +20,7 @@ const PreviewSyncMetaSchema = v.object({
   cachedVideoCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
   syncedPlaylistId: v.string(),
   syncedPlaylistTitle: v.optional(v.string()),
+  syncedPlaylistEditable: v.optional(v.boolean()),
 }) satisfies v.GenericSchema<SyncMeta>;
 
 const PreviewStateSchema = v.pipe(v.object({

@@ -169,7 +169,7 @@ export class CustomHorizontalRow {
       {
         ...selection.options,
         playlistId: bridge.cachePlaylistId,
-        archivePlaylistId: bridge.settings.archivePlaylistId,
+        archivePlaylistId: bridge.cachePlaylistEditable === false ? '' : bridge.settings.archivePlaylistId,
         movedVideoIds: this.context().movedVideoIds,
       }, bridge.settings.scrollTopRowWithWheel,
       (reason, error) => this.fail(reason, error));

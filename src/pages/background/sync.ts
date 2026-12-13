@@ -66,14 +66,22 @@ async function collectVideos(
   startedAt: number,
   onProgress: ProgressReporter | undefined,
   stopAfterFirstUsablePage = false,
-): Promise<{ videos: CachedVideo[]; page: number; playlistTitle?: string; hadVideoCandidates: boolean }> {
+): Promise<{
+  videos: CachedVideo[];
+  page: number;
+  playlistTitle?: string;
+  playlistEditable?: boolean;
+  hadVideoCandidates: boolean;
+}> {
   const videos: CachedVideo[] = [];
   let page = 1;
   let playlistTitle: string | undefined;
+  let playlistEditable: boolean | undefined;
   let hadVideoCandidates = false;
 
   for await (const pageData of fetchPlaylistPages(client, playlistId)) {
     playlistTitle ??= pageData.playlistTitle;
+    playlistEditable ??= pageData.playlistEditable;
     hadVideoCandidates ||= pageData.hadVideoCandidates;
     const remainingSlots = maxVideos - videos.length;
     videos.push(...pageData.videos.slice(0, remainingSlots));
@@ -94,7 +102,7 @@ async function collectVideos(
     }
   }
 
-  return { videos, page, playlistTitle, hadVideoCandidates };
+  return { videos, page, playlistTitle, playlistEditable, hadVideoCandidates };
 }
 
 export async function syncWatchLaterQuick(
@@ -129,7 +137,7 @@ export async function syncWatchLaterQuick(
     options.signal,
   );
 
-  const { videos, page, playlistTitle } = await collectVideos(
+  const { videos, page, playlistTitle, playlistEditable } = await collectVideos(
     client,
     settings.playlistId,
     QUICK_SYNC_VIDEO_LIMIT,
@@ -157,12 +165,14 @@ export async function syncWatchLaterQuick(
     throw new Error('Sync aborted before save');
   }
 
+  const syncedPlaylistEditable = playlistEditable ?? meta.syncedPlaylistEditable;
   await saveSyncResult(nextCache, {
     ...meta,
     lastQuickSyncTime: Date.now(),
     cachedVideoCount: nextCache.length,
     syncedPlaylistId: meta.syncedPlaylistId,
     syncedPlaylistTitle: playlistTitle ?? meta.syncedPlaylistTitle,
+    ...(syncedPlaylistEditable !== undefined ? { syncedPlaylistEditable } : {}),
   }, session.dataSyncId);
 
   return {
@@ -183,7 +193,10 @@ export function buildFullSyncMeta(
   playlistId: string,
   playlistTitle?: string,
   now: number = Date.now(),
+  playlistEditable?: boolean,
 ): SyncMeta {
+  const syncedPlaylistEditable =
+    playlistEditable ?? (playlistId === meta.syncedPlaylistId ? meta.syncedPlaylistEditable : undefined);
   return {
     lastQuickSyncTime: now,
     lastFullSyncTime: now,
@@ -192,6 +205,7 @@ export function buildFullSyncMeta(
     syncedPlaylistId: playlistId,
     syncedPlaylistTitle:
       playlistTitle ?? (playlistId === meta.syncedPlaylistId ? meta.syncedPlaylistTitle : undefined),
+    ...(syncedPlaylistEditable !== undefined ? { syncedPlaylistEditable } : {}),
   };
 }
 
@@ -235,7 +249,7 @@ export async function syncWatchLaterFull(
       options.signal,
     );
 
-    const { videos, page, playlistTitle, hadVideoCandidates } = await collectVideos(
+    const { videos, page, playlistTitle, playlistEditable, hadVideoCandidates } = await collectVideos(
       client,
       settings.playlistId,
       maxVideos,
@@ -265,7 +279,11 @@ export async function syncWatchLaterFull(
       bgLogger.warn('Playlist', 'Full sync could not map any of the playlist video candidates.');
     }
 
-    await saveSyncResult(videos, buildFullSyncMeta(meta, videos.length, settings.playlistId, playlistTitle), session.dataSyncId);
+    await saveSyncResult(
+      videos,
+      buildFullSyncMeta(meta, videos.length, settings.playlistId, playlistTitle, undefined, playlistEditable),
+      session.dataSyncId,
+    );
     return { videoCount: videos.length };
   });
 }

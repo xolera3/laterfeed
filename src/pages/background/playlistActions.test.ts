@@ -175,6 +175,12 @@ describe('moveVideoToArchivePlaylist', () => {
       error: 'Archive playlist is not configured',
     });
 
+    vi.mocked(storage.loadSyncMeta).mockResolvedValueOnce({ ...baseMeta, syncedPlaylistEditable: false });
+    expect(await moveVideoToArchivePlaylist({ dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'vid-1' })).toEqual({
+      ok: false,
+      error: 'Cannot remove videos from a read-only playlist',
+    });
+
     vi.mocked(storage.loadSessionInfo).mockResolvedValueOnce({ sessionIndex: 1, dataSyncId: 'account-b||' });
     expect(await moveVideoToArchivePlaylist({ dataSyncId: 'account-a||', playlistId: 'WL', videoId: 'vid-1' })).toEqual({
       ok: false,
@@ -206,21 +212,13 @@ describe('verifyArchivePlaylist', () => {
     expect(result).toEqual({ status: 'verified', title: 'My Archive' });
   });
 
-  it('verifies an empty own playlist via PageHeader EDIT button when is_editable is absent', async () => {
+  it('allows an empty playlist without is_editable instead of falsely blocking on header icons', async () => {
     getPlaylistMock.mockResolvedValueOnce({
       info: { is_editable: undefined },
+      items: [],
       page: {
         header: {
-          item: () => fakeNode('PageHeader', {
-            page_title: 'Fresh Empty Archive',
-            content: {
-              actions: {
-                actions_rows: [
-                  { actions: [fakeNode('ButtonView', { icon_name: 'EDIT' })] },
-                ],
-              },
-            },
-          }),
+          item: () => fakeNode('PageHeader', { page_title: 'Fresh Empty Archive' }),
         },
       },
     });
@@ -229,53 +227,13 @@ describe('verifyArchivePlaylist', () => {
     expect(result).toEqual({ status: 'verified', title: 'Fresh Empty Archive' });
   });
 
-  it('rejects a read-only playlist by LIBRARY_ADD/LIBRARY_REMOVE toggle or non-empty items without is_editable', async () => {
-    getPlaylistMock.mockResolvedValueOnce({
-      info: { is_editable: undefined },
-      items: [],
-      page: {
-        header: {
-          item: () => fakeNode('PageHeader', {
-            page_title: 'Empty Foreign Playlist',
-            content: {
-              actions: {
-                actions_rows: [
-                  {
-                    actions: [
-                      fakeNode('ToggleButtonView', {
-                        default_button: { icon_name: 'LIBRARY_ADD' },
-                        toggled_button: { icon_name: 'LIBRARY_REMOVE' },
-                      }),
-                    ],
-                  },
-                ],
-              },
-            },
-          }),
-        },
-      },
-    });
-
-    expect(await verifyArchivePlaylist('account-a||', 'PL_FOREIGN_EMPTY')).toEqual({
-      status: 'invalid',
-      error: 'You do not have permission to edit this playlist',
-    });
-
+  it('rejects a non-empty read-only playlist without is_editable', async () => {
     getPlaylistMock.mockResolvedValueOnce({
       info: { is_editable: undefined },
       items: [{ id: 'vid-1' }],
       page: {
         header: {
-          item: () => fakeNode('PageHeader', {
-            page_title: 'Public Course',
-            content: {
-              actions: {
-                actions_rows: [
-                  { actions: [fakeNode('ButtonView', { icon_name: 'PLAY_ARROW' })] },
-                ],
-              },
-            },
-          }),
+          item: () => fakeNode('PageHeader', { page_title: 'Public Course' }),
         },
       },
     });
@@ -283,32 +241,6 @@ describe('verifyArchivePlaylist', () => {
     expect(await verifyArchivePlaylist('account-a||', 'PL_READONLY')).toEqual({
       status: 'invalid',
       error: 'You do not have permission to edit this playlist',
-    });
-  });
-
-  it('allows an empty playlist with unrecognized header icons instead of falsely blocking', async () => {
-    getPlaylistMock.mockResolvedValueOnce({
-      info: { is_editable: undefined },
-      items: [],
-      page: {
-        header: {
-          item: () => fakeNode('PageHeader', {
-            page_title: 'Future Empty Archive',
-            content: {
-              actions: {
-                actions_rows: [
-                  { actions: [fakeNode('ButtonView', { icon_name: 'MORE_VERT' })] },
-                ],
-              },
-            },
-          }),
-        },
-      },
-    });
-
-    expect(await verifyArchivePlaylist('account-a||', 'PL_EMPTY_UNKNOWN')).toEqual({
-      status: 'verified',
-      title: 'Future Empty Archive',
     });
   });
 

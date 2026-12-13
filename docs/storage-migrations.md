@@ -67,7 +67,7 @@ Profile-setting additions are normalized through `AppSettingsSchema` before use 
 
 `scrollTopRowWithWheel` is a compatible addition to version 1 settings. Missing values default to `true` when settings are read. Existing profile data is preserved, and regular settings writes persist the preference with the rest of the profile.
 
-`archivePlaylistId` and `archivePlaylistTitle` are compatible additions to profile settings. Missing values default to `''` when settings are read, existing profile data is preserved, and regular settings writes persist both fields with the rest of the profile.
+`archivePlaylistId` and `archivePlaylistTitle` are compatible additions to profile settings, and `syncedPlaylistEditable` is a compatible optional boolean on `SyncMeta`. Missing values default to `''` / `undefined` when read, existing profile data is preserved, and regular settings/sync writes persist them with the rest of the record.
 
 `lastDismissedAnnouncementId` is an optional local string at global version 1. A missing or invalid ID means there is no saved dismissal. The background replaces only this key on an explicit close-button action. Storage initialization, account changes and extension updates preserve it. Existing installations need no conversion or default write.
 

@@ -1,6 +1,6 @@
 /** Playlist mutation and archive-target verification workflows. */
 
-import { YTNodes, type Innertube, type YT } from 'youtubei.js/web';
+import type { Innertube } from 'youtubei.js/web';
 import {
   loadCachedVideos,
   loadSessionInfo,
@@ -10,7 +10,6 @@ import {
 } from '../../shared/storage';
 import {
   canMoveBetweenPlaylists,
-  DEFAULT_PLAYLIST_ID,
   isSystemLikedPlaylist,
 } from '../../shared/schemas';
 import { getSessionSyncBlockReason } from '../../shared/session';
@@ -18,7 +17,7 @@ import type { MovePlaylistVideoResult, VerifyArchivePlaylistResult } from '../..
 import { runAccountOperation } from './accountOperations';
 import { bgLogger } from './backgroundLogger';
 import { buildSapisidCookie, createWatchLaterClient } from './innertubeClient';
-import { extractPlaylistTitle } from './playlistFetcher';
+import { detectPlaylistEditable, extractPlaylistTitle } from './playlistFetcher';
 import { extractHttpStatus } from './syncErrorClassifier';
 import { cancelActiveSync } from './syncRunner';
 
@@ -75,45 +74,6 @@ async function executeEditPlaylist(
   assertEditSucceeded(response);
 }
 
-function collectHeaderActionIconNames(playlist: YT.Playlist): Set<string> {
-  const iconNames = new Set<string>();
-  const header = playlist.page?.header?.item();
-  if (!header?.is(YTNodes.PageHeader)) return iconNames;
-
-  const rows = header.content?.actions?.actions_rows ?? [];
-  for (const row of rows) {
-    for (const action of row.actions) {
-      if (action.is(YTNodes.ButtonView) && action.icon_name) {
-        iconNames.add(action.icon_name);
-      } else if (action.is(YTNodes.ToggleButtonView)) {
-        if (action.default_button?.icon_name) iconNames.add(action.default_button.icon_name);
-        if (action.toggled_button?.icon_name) iconNames.add(action.toggled_button.icon_name);
-      }
-    }
-  }
-  return iconNames;
-}
-
-function isPlaylistEditable(playlist: YT.Playlist, playlistId: string): boolean {
-  if (playlistId === DEFAULT_PLAYLIST_ID) return true;
-  if (playlist.info?.is_editable === true) return true;
-
-  const header = playlist.page?.header?.item();
-  if (header?.is(YTNodes.PlaylistHeader)) {
-    return header.is_editable === true;
-  }
-
-  const headerIcons = collectHeaderActionIconNames(playlist);
-  if (headerIcons.has('EDIT')) return true;
-  // LIBRARY_ADD / LIBRARY_REMOVE appear only on someone else's playlist.
-  if (headerIcons.has('LIBRARY_ADD') || headerIcons.has('LIBRARY_REMOVE')) return false;
-
-  // Non-empty playlists without is_editable are read-only (e.g., lockupViewModel items).
-  // For empty playlists with unrecognized header icons, allow saving and let runtime HTTP 403 decide.
-  const hasItems = Array.isArray(playlist.items) && playlist.items.length > 0;
-  return !hasItems;
-}
-
 function isPlaylistAlertError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const info = (error as { info?: unknown }).info;
@@ -154,7 +114,7 @@ export async function verifyArchivePlaylist(
     );
     const playlist = await client.getPlaylist(playlistId);
 
-    if (!isPlaylistEditable(playlist, playlistId)) {
+    if (detectPlaylistEditable(playlist, playlistId) === false) {
       return { status: 'invalid', error: 'You do not have permission to edit this playlist' };
     }
 
@@ -195,6 +155,10 @@ export async function moveVideoToArchivePlaylist(request: MoveVideoRequest): Pro
 
   if (!settings.enabled || settings.playlistId !== playlistId || meta.syncedPlaylistId !== playlistId) {
     return { ok: false, error: 'Synced playlist changed — refresh YouTube' };
+  }
+
+  if (meta.syncedPlaylistEditable === false) {
+    return { ok: false, error: 'Cannot remove videos from a read-only playlist' };
   }
 
   const targetPlaylistId = settings.archivePlaylistId;

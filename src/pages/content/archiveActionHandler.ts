@@ -124,6 +124,9 @@ export function createArchiveActionHandler(
     if (!bridge?.cacheOwnerDataSyncId || !bridge.cachePlaylistId || !isCacheOwnerValid(ctx)) {
       return null;
     }
+    if (bridge.cachePlaylistEditable === false) {
+      return null;
+    }
     if (!canMoveBetweenPlaylists(bridge.cachePlaylistId, bridge.settings.archivePlaylistId)) {
       return null;
     }

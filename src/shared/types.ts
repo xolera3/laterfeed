@@ -87,6 +87,7 @@ export interface SyncMeta {
   fullSyncFailureCount?: number;
   syncedPlaylistId: string;
   syncedPlaylistTitle?: string;
+  syncedPlaylistEditable?: boolean;
 }
 
 export interface RemoteConfig {
@@ -126,6 +127,8 @@ export interface BridgePayload {
   settings: AppSettings;
   /** Source of the offered cache. Card commands use this playlist while settings define the next sync target. */
   cachePlaylistId: string | null;
+  /** Whether the synced source playlist is known to be editable (undefined when unknown/empty). */
+  cachePlaylistEditable?: boolean;
   /** Stable profile whose settings are included, independently of the cache owner. */
   settingsAccountId?: string;
   cacheOwnerDataSyncId?: string;

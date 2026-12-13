@@ -231,6 +231,7 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
       return true;
     }
 
+    const archivePlaylistId = context.bridgeData.cachePlaylistEditable === false ? '' : settings.archivePlaylistId;
     const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
     const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
       targetId,
@@ -238,7 +239,7 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
       themedPalette: context.feedSession.fullFeedThemedPalette,
       menuLabels: context.feedSession.fullFeedMenuLabels,
       playlistId: cachePlaylistId,
-      archivePlaylistId: settings.archivePlaylistId,
+      archivePlaylistId,
       movedVideoIds: context.movedVideoIds,
     });
 
@@ -386,7 +387,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
           themedPalette,
           menuLabels: context.feedSession.fullFeedMenuLabels ?? menuLabels,
           playlistId,
-          archivePlaylistId: settings.archivePlaylistId,
+          archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
           movedVideoIds: context.movedVideoIds,
         }
       );
@@ -401,7 +402,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         themedPalette,
         menuLabels,
         playlistId,
-        archivePlaylistId: settings.archivePlaylistId,
+        archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
         movedVideoIds: context.movedVideoIds,
       }) > 0;
     case 'first-row-and-mixed':
@@ -412,7 +413,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
           themedPalette,
           menuLabels,
           playlistId,
-          archivePlaylistId: settings.archivePlaylistId,
+          archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
           movedVideoIds: context.movedVideoIds,
         }) > 0;
       }
@@ -422,7 +423,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         themedPalette,
         menuLabels,
         playlistId,
-        archivePlaylistId: settings.archivePlaylistId,
+        archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
         movedVideoIds: context.movedVideoIds,
       }) > 0;
     default:
@@ -430,7 +431,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         themedPalette,
         menuLabels,
         playlistId,
-        archivePlaylistId: settings.archivePlaylistId,
+        archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
         movedVideoIds: context.movedVideoIds,
       }) > 0;
   }

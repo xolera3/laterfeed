@@ -112,6 +112,7 @@ async function dispatchBridgeData(): Promise<void> {
       videos: ownVideos,
       settings,
       cachePlaylistId: canOfferCache ? syncMeta.syncedPlaylistId : null,
+      cachePlaylistEditable: canOfferCache ? syncMeta.syncedPlaylistEditable : undefined,
       cacheStatus,
       settingsAccountId: pageSession?.dataSyncId,
       cacheOwnerDataSyncId: session?.dataSyncId,
