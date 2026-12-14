@@ -415,6 +415,7 @@ export class HorizontalRowSearchPanel {
   private setMenu(kind: MenuKind | null): void {
     this.activeMenu = kind;
     this.durationMenu.hidden = kind !== 'duration';
+    if (kind !== 'duration') this.menuDuration.clearTransientState();
     this.orderMenu.hidden = kind !== 'sort' && kind !== 'more';
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
     this.sort.setAttribute('aria-expanded', String(kind === 'sort'));
@@ -502,6 +503,8 @@ export class HorizontalRowSearchPanel {
     if (open) {
       if (focusSearch) this.input.focus({ preventScroll: true });
     } else {
+      this.inlineDuration.clearTransientState();
+      this.menuDuration.clearTransientState();
       clearTimeout(this.countTimer);
       this.visibleCount.textContent = '';
       this.status.textContent = '';

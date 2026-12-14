@@ -156,6 +156,86 @@ describe('saved-video search controls', () => {
     expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
   });
 
+  it('commits pointer clicks and drags once across microtask checkpoints, handles pointercancel, and clears hover on Escape/hide', async () => {
+    mount();
+    const inlineControl = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-control');
+    const inlineTrack = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-track');
+    const inlineBlocks = [...inlineTrack.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
+    const inlineTooltip = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-tooltip');
+    const inlineValue = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-value');
+    const durationChip = find<HTMLButtonElement>('.ytwl-search-duration');
+    const menu = find<HTMLElement>('.ytwl-search-duration-menu');
+    const menuControl = menu.querySelector<HTMLElement>('.ytwl-duration-control')!;
+    const menuBlocks = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
+    const menuTooltip = menu.querySelector<HTMLElement>('.ytwl-duration-tooltip')!;
+
+    // Real browser pointer click: pointerdown -> pointerup -> microtask checkpoint -> click (detail: 1)
+    inlineBlocks[2].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1 }));
+    inlineTrack.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+    await Promise.resolve();
+    inlineBlocks[2].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(callbacks.changed).toHaveBeenCalledTimes(1);
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 10, maxMinutes: 20 },
+    });
+
+    // Clear the macrotask click-suppression guard before starting drag checks
+    vi.runOnlyPendingTimers();
+    callbacks.changed.mockClear();
+
+    // Drag previews visually during pointermove and commits once on pointerup
+    vi.spyOn(inlineTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 144, 28));
+    inlineBlocks[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 2, clientX: 5 }));
+    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 35 }));
+    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 60 }));
+    expect(callbacks.changed).not.toHaveBeenCalled();
+    expect(inlineValue.textContent).toBe('≤ 20m');
+    inlineTrack.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 60 }));
+    await Promise.resolve();
+    inlineBlocks[2].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(callbacks.changed).toHaveBeenCalledTimes(1);
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 0, maxMinutes: 20 },
+    });
+
+    // Cancelled drag restores previous committed selection without firing onChange
+    callbacks.changed.mockClear();
+    inlineBlocks[4].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 3, clientX: 105 }));
+    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 3, clientX: 135 }));
+    expect(inlineValue.textContent).toBe('30m+');
+    inlineTrack.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 3 }));
+    expect(callbacks.changed).not.toHaveBeenCalled();
+    expect(inlineValue.textContent).toBe('≤ 20m');
+
+    // Keyboard focus reveals tooltip and blur hides it
+    inlineBlocks[4].focus();
+    expect(inlineControl.dataset.hovering).toBe('true');
+    expect(inlineTooltip.hidden).toBe(false);
+    expect(inlineTooltip.textContent).toBe('≤ 1h');
+    inlineBlocks[4].blur();
+    expect(inlineControl.dataset.hovering).toBe('false');
+    expect(inlineTooltip.hidden).toBe(true);
+
+    // Closing duration menu via Escape clears menu hover state
+    durationChip.click();
+    menuBlocks[3].dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+    expect(menuControl.dataset.hovering).toBe('true');
+    expect(menuTooltip.hidden).toBe(false);
+    menuBlocks[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    expect(menu.hidden).toBe(true);
+    expect(menuControl.dataset.hovering).toBe('false');
+    expect(menuTooltip.hidden).toBe(true);
+
+    // Hiding the toolbar clears inline hover state
+    inlineBlocks[1].dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+    expect(inlineControl.dataset.hovering).toBe('true');
+    find<HTMLButtonElement>('.ytwl-search-hide').click();
+    expect(inlineControl.dataset.hovering).toBe('false');
+    expect(inlineTooltip.hidden).toBe(true);
+  });
+
   it('shows visually separated Sort options without text headers, updates the Sort label, and closes on Escape', () => {
     mount({ hasInProgress: false });
     const sort = find<HTMLButtonElement>('.ytwl-search-sort');

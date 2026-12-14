@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as feedLogging from './feedLogging';
 import { FullFeedSearch } from './FullFeedSearch';
 import { FeedSessionManager } from './FeedSessionManager';
 import { modifyResponseData, type ModifyContext } from './feedModifier';
@@ -303,7 +304,8 @@ describe('FullFeedSearch', () => {
     expect(host.style.width).toBe('616px');
   });
 
-  it('updates filtered results on videoRemoved and backs off if root is removed externally', async () => {
+  it('updates count on videoRemoved without reloading the grid and backs off if root is removed externally', async () => {
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
     mountHomeShell();
     search.refresh();
     await tick();
@@ -314,15 +316,61 @@ describe('FullFeedSearch', () => {
     input.dispatchEvent(new Event('input'));
     await vi.advanceTimersByTimeAsync(180);
     expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('2 results');
+    expect(reloadActions).toHaveLength(1);
 
     context.feedSession.removeVideo('v1');
     search.videoRemoved();
     expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('1 result');
-    expect(reloadActions.at(-1)?.continuationItems).toHaveLength(1);
+    expect(reloadActions).toHaveLength(1);
+    expect(context.feedSession.fullFeedOffset).toBe(1);
 
-    // External removal of only the search root does not loop-remount
+    // Removing the last matching video reveals empty state without resetting grid pagination
+    context.feedSession.removeVideo('v3');
+    search.videoRemoved();
+    expect(host.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(false);
+    expect(reloadActions).toHaveLength(1);
+
+    // External removal of only the search root reports the omission and does not loop-remount
     host.remove();
     await tick();
+    search.refresh();
+    await tick();
+    expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();
+    expect(issueSpy).toHaveBeenCalledWith('full-feed-search-unavailable', context, undefined, 'native-row-removed');
+  });
+
+  it('resizes the toolbar when #contents has no rendered cards (0 matching videos)', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+
+    // Simulate YouTube clearing all cards from #contents after empty reload
+    contents.replaceChildren();
+    Object.defineProperty(contents, 'clientWidth', { configurable: true, value: 380 });
+    resizeCallbacks[0]?.([], {} as ResizeObserver);
+
+    expect(host.style.width).toBe('364px');
+    expect(input.placeholder).toBe('Search');
+  });
+
+  it('stops retrying and reports an issue when the 15s mount wait deadline expires', async () => {
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
+    contents.replaceChildren();
+    search.refresh();
+    await tick();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(issueSpy).toHaveBeenCalledWith('full-feed-search-unavailable', context, undefined, 'native-geometry-unavailable');
+
+    // A later refresh without a new feed/navigation does not re-mount
+    contents.innerHTML = '<ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=v0">Video 0</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer>';
+    vi.spyOn(contents.firstElementChild!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 320));
     search.refresh();
     await tick();
     expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();

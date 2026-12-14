@@ -103,7 +103,8 @@ export function dispatchSessionInfo(initialData?: unknown, force = false): void 
 }
 
 export function initSessionTracking(): void {
-  document.addEventListener(SESSION_INFO_REQUEST_EVENT, () => dispatchSessionInfo(undefined, true), { once: true });
+  // Stay subscribed so a reloaded isolated script (e.g. Firefox extension update) can re-handshake.
+  document.addEventListener(SESSION_INFO_REQUEST_EVENT, () => dispatchSessionInfo(undefined, true));
   dispatchSessionInfo();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => dispatchSessionInfo(), { once: true });

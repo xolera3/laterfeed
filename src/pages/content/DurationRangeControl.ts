@@ -3,17 +3,16 @@ import type { DurationRange } from './horizontalRowSearch';
 interface DurationSegment {
   readonly minMinutes: number;
   readonly maxMinutes: number | null;
-  readonly label: string;
   readonly ariaLabel: string;
 }
 
 const DURATION_SEGMENTS: readonly DurationSegment[] = [
-  { minMinutes: 0, maxMinutes: 5, label: '≤ 5m', ariaLabel: 'Up to 5 minutes' },
-  { minMinutes: 5, maxMinutes: 10, label: '5–10m', ariaLabel: '5 to 10 minutes' },
-  { minMinutes: 10, maxMinutes: 20, label: '10–20m', ariaLabel: '10 to 20 minutes' },
-  { minMinutes: 20, maxMinutes: 30, label: '20–30m', ariaLabel: '20 to 30 minutes' },
-  { minMinutes: 30, maxMinutes: 60, label: '30–60m', ariaLabel: '30 to 60 minutes' },
-  { minMinutes: 60, maxMinutes: null, label: '1h+', ariaLabel: 'Over 1 hour' },
+  { minMinutes: 0, maxMinutes: 5, ariaLabel: 'Up to 5 minutes' },
+  { minMinutes: 5, maxMinutes: 10, ariaLabel: '5 to 10 minutes' },
+  { minMinutes: 10, maxMinutes: 20, ariaLabel: '10 to 20 minutes' },
+  { minMinutes: 20, maxMinutes: 30, ariaLabel: '20 to 30 minutes' },
+  { minMinutes: 30, maxMinutes: 60, ariaLabel: '30 to 60 minutes' },
+  { minMinutes: 60, maxMinutes: null, ariaLabel: 'Over 1 hour' },
 ];
 
 export type BlockRange = readonly [start: number, end: number];
@@ -133,11 +132,14 @@ export class DurationRangeControl {
   private readonly onChange: (blocks: BlockRange | null) => void;
 
   private selection: BlockRange | null = null;
+  private dragSelection: BlockRange | null | undefined;
   private hoveredIndex: number | null = null;
+  private focusedIndex: number | null = null;
   private dragAnchor: number | null = null;
   private dragPointerId: number | null = null;
   private didDrag = false;
   private suppressNextClick = false;
+  private suppressClickTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: DurationRangeControlOptions) {
     this.onChange = options.onChange;
@@ -169,13 +171,34 @@ export class DurationRangeControl {
         this.render();
       }, { signal });
 
+      block.addEventListener('focus', () => {
+        if (this.dragPointerId !== null) return;
+        let focusVisible = true;
+        try {
+          focusVisible = block.matches(':focus-visible');
+        } catch {
+          // Environments without :focus-visible support still show keyboard focus preview.
+        }
+        if (!focusVisible) return;
+        this.focusedIndex = index;
+        this.render();
+      }, { signal });
+
+      block.addEventListener('blur', () => {
+        if (this.focusedIndex !== index) return;
+        this.focusedIndex = null;
+        this.render();
+      }, { signal });
+
       block.addEventListener('pointerdown', (event) => {
         if (event.button !== 0) return;
-        this.suppressNextClick = false;
+        this.clearSuppressNextClick();
         this.dragAnchor = index;
         this.dragPointerId = event.pointerId;
         this.didDrag = false;
+        this.dragSelection = undefined;
         this.hoveredIndex = null;
+        this.focusedIndex = null;
         this.element.dataset.dragging = 'true';
         try {
           this.track.setPointerCapture?.(event.pointerId);
@@ -186,7 +209,7 @@ export class DurationRangeControl {
 
       block.addEventListener('click', (event) => {
         if (this.suppressNextClick && event.detail > 0) {
-          this.suppressNextClick = false;
+          this.clearSuppressNextClick();
           return;
         }
         this.commitSelection(nextBlocksOnClick(this.selection, index));
@@ -210,40 +233,38 @@ export class DurationRangeControl {
       this.didDrag = true;
       const start = Math.min(this.dragAnchor, targetIndex);
       const end = Math.max(this.dragAnchor, targetIndex);
-      this.commitSelection(start === 0 && end === DURATION_SEGMENTS.length - 1 ? null : [start, end]);
-    }, { signal });
-
-    const clearDrag = (pointerId: number) => {
-      this.dragPointerId = null;
-      this.dragAnchor = null;
-      this.didDrag = false;
-      delete this.element.dataset.dragging;
-      try {
-        if (this.track.hasPointerCapture?.(pointerId)) {
-          this.track.releasePointerCapture(pointerId);
-        }
-      } catch {
-        // Ignore stale pointer release after synthetic or cancelled pointer events.
-      }
+      this.dragSelection = start === 0 && end === DURATION_SEGMENTS.length - 1 ? null : [start, end];
       this.render();
-    };
+    }, { signal });
 
     this.track.addEventListener('pointerup', (event) => {
       if (this.dragPointerId !== event.pointerId || this.dragAnchor === null) return;
       const anchor = this.dragAnchor;
       const dragged = this.didDrag;
-      clearDrag(event.pointerId);
+      const draggedRange = this.dragSelection;
+      this.clearDrag(event.pointerId);
+      // Clear after the trailing compatibility click dispatch (macrotask), not in a microtask.
+      this.clearSuppressNextClick();
       this.suppressNextClick = true;
-      queueMicrotask(() => { this.suppressNextClick = false; });
-      if (!dragged) {
+      this.suppressClickTimer = setTimeout(() => {
+        this.suppressNextClick = false;
+        this.suppressClickTimer = undefined;
+      }, 0);
+      if (dragged) {
+        if (draggedRange !== undefined) this.commitSelection(draggedRange);
+      } else {
         this.commitSelection(nextBlocksOnClick(this.selection, anchor));
       }
     }, { signal });
 
     this.track.addEventListener('pointercancel', (event) => {
       if (this.dragPointerId !== event.pointerId) return;
-      clearDrag(event.pointerId);
+      this.clearDrag(event.pointerId);
     }, { signal });
+
+    signal.addEventListener('abort', () => {
+      this.clearSuppressNextClick();
+    }, { once: true });
 
     this.tooltip = document.createElement('span');
     this.tooltip.className = 'ytwl-duration-tooltip';
@@ -268,6 +289,44 @@ export class DurationRangeControl {
 
   setSelection(blocks: BlockRange | null): void {
     this.selection = blocks;
+    this.dragSelection = undefined;
+    this.render();
+  }
+
+  clearTransientState(): void {
+    const pointerId = this.dragPointerId;
+    if (pointerId === null && this.hoveredIndex === null && this.focusedIndex === null && this.dragSelection === undefined) {
+      return;
+    }
+    this.hoveredIndex = null;
+    this.focusedIndex = null;
+    if (pointerId !== null) {
+      this.clearDrag(pointerId);
+    } else {
+      this.dragSelection = undefined;
+      this.render();
+    }
+  }
+
+  private clearSuppressNextClick(): void {
+    clearTimeout(this.suppressClickTimer);
+    this.suppressClickTimer = undefined;
+    this.suppressNextClick = false;
+  }
+
+  private clearDrag(pointerId: number): void {
+    this.dragPointerId = null;
+    this.dragAnchor = null;
+    this.didDrag = false;
+    this.dragSelection = undefined;
+    delete this.element.dataset.dragging;
+    try {
+      if (this.track.hasPointerCapture?.(pointerId)) {
+        this.track.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore stale pointer release after synthetic or cancelled pointer events.
+    }
     this.render();
   }
 
@@ -289,19 +348,21 @@ export class DurationRangeControl {
   }
 
   private render(): void {
-    const active = this.selection !== null;
-    const previewBlocks = this.hoveredIndex !== null && this.dragPointerId === null
-      ? nextBlocksOnClick(this.selection, this.hoveredIndex)
+    const displayed = this.dragSelection !== undefined ? this.dragSelection : this.selection;
+    const active = displayed !== null;
+    const previewIndex = this.dragPointerId === null ? (this.hoveredIndex ?? this.focusedIndex) : null;
+    const previewBlocks = previewIndex !== null
+      ? nextBlocksOnClick(displayed, previewIndex)
       : undefined;
 
     this.element.dataset.active = String(active);
     for (let index = 0; index < this.blocks.length; index++) {
       const block = this.blocks[index];
-      const selected = isInRange(this.selection, index);
+      const selected = isInRange(displayed, index);
       block.setAttribute('aria-pressed', String(selected));
       block.dataset.selected = String(selected);
-      block.dataset.rangeStart = String(this.selection !== null && index === this.selection[0]);
-      block.dataset.rangeEnd = String(this.selection !== null && index === this.selection[1]);
+      block.dataset.rangeStart = String(displayed !== null && index === displayed[0]);
+      block.dataset.rangeEnd = String(displayed !== null && index === displayed[1]);
 
       if (previewBlocks !== undefined) {
         const inPreview = isInRange(previewBlocks, index);
@@ -311,13 +372,13 @@ export class DurationRangeControl {
       }
     }
 
-    const range = durationRangeFromBlocks(this.selection);
-    const hovering = previewBlocks !== undefined && this.hoveredIndex !== null;
+    const range = durationRangeFromBlocks(displayed);
+    const hovering = previewBlocks !== undefined && previewIndex !== null;
     this.element.dataset.hovering = String(hovering);
     this.tooltip.hidden = !hovering;
-    if (hovering && this.hoveredIndex !== null) {
+    if (hovering && previewIndex !== null) {
       this.tooltip.textContent = formatDurationRange(durationRangeFromBlocks(previewBlocks), 'Any');
-      this.tooltip.style.left = `${((this.hoveredIndex + 0.5) / DURATION_SEGMENTS.length) * 100}%`;
+      this.tooltip.style.left = `${((previewIndex + 0.5) / DURATION_SEGMENTS.length) * 100}%`;
     }
 
     this.valueButton.hidden = !active;

@@ -20,6 +20,7 @@ const issues = {
   'bootstrap-interception-failed': ['error', 'Bootstrap interception failed; using page publication only.'],
   'horizontal-row-capture-failed': ['warn', 'Saved row capture failed; feed processing continues.'],
   'horizontal-row-unavailable': ['warn', 'Saved row omitted; native feed preserved.'],
+  'full-feed-search-unavailable': ['warn', 'Saved search toolbar omitted; feed preserved.'],
   'experiments-read-failed': ['warn', 'Live experiment diagnostics unavailable.'],
 } as const;
 
@@ -67,7 +68,8 @@ export function reportFeedIssue(
   const errorType = error instanceof TypeError ? 'TypeError'
     : error instanceof RangeError ? 'RangeError'
       : error instanceof Error ? 'Error' : error === undefined ? undefined : 'UnknownError';
-  const safeReason = code === 'horizontal-row-unavailable' ? reason : undefined;
+  const safeReason = code === 'horizontal-row-unavailable' || code === 'full-feed-search-unavailable'
+    ? reason : undefined;
   const message = `[${code}] ${description}${safeReason ? ` reason=${safeReason}` : ''}${state}${errorType ? ` error=${errorType}` : ''}`;
   log[level](message);
   if (isDetailedLoggingEnabled()) log.debug(code, error);

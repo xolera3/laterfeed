@@ -11,8 +11,10 @@ import {
 } from '../../adapters/youtube/horizontalSearchTrigger';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
+import { logger } from '../../shared/logger';
 import { isActivePage } from '../../shared/pageRouter';
 import type { CachedVideo } from '../../shared/types';
+import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './feedLogging';
 import { isCacheOwnerValid, replaceFullFeedItems, type ModifyContext } from './feedModifier';
 import {
   createRowSearch,
@@ -24,9 +26,18 @@ import {
 } from './horizontalRowSearch';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
 
+const log = logger.withContext('Feed');
 const HOME = 'ytd-browse[page-subtype="home"]';
 const WAIT_TIMEOUT_MS = 15_000;
 const TEXT_SEARCH_DEBOUNCE_MS = 180;
+
+function readFallbackWidth(contents: HTMLElement): { width: number; ltr: boolean } | null {
+  const style = getComputedStyle(contents);
+  const gap = Number.parseFloat(style.getPropertyValue('--ytd-rich-grid-item-margin'));
+  const width = Number.isFinite(gap) && gap >= 0 ? contents.clientWidth - gap : contents.clientWidth;
+  if (width <= 0) return null;
+  return { width, ltr: style.direction !== 'rtl' };
+}
 
 interface MountedSearch {
   root: HTMLElement;
@@ -62,6 +73,7 @@ export class FullFeedSearch {
   private frame = 0;
   private failed = false;
   private navigating = false;
+  private waitingFailureReason: HorizontalRowFailureReason | undefined;
   private needsUnfilteredReload = false;
   private hasSettingsOverride = false;
   private searchPanelVisible: boolean | undefined;
@@ -106,10 +118,21 @@ export class FullFeedSearch {
   }
 
   videoRemoved(): void {
-    if (!this.mounted) return;
-    this.mounted.runSearch = undefined;
-    const query = this.mounted.appliedQuery;
-    if (query) this.applyQuery(query);
+    const mount = this.mounted;
+    if (!mount) return;
+    mount.runSearch = undefined;
+    const query = mount.appliedQuery;
+    if (!query || !mount.active || this.navigating || !this.isMountAttached(mount)) return;
+    const source = this.context().feedSession.fullFeedSource;
+    if (!source) return;
+    if (hasActiveRowQuery(query)) {
+      mount.runSearch = createRowSearch(source.currentOrder);
+      const { videos, total } = mount.runSearch(query);
+      const filtered = Boolean(query.text.trim()) || query.durationRange !== null || query.inProgress;
+      mount.panel.setCount(videos.length, total, filtered);
+      return;
+    }
+    mount.panel.setCount(source.currentOrder.length, source.currentOrder.length, false);
   }
 
   refresh(): void {
@@ -118,8 +141,8 @@ export class FullFeedSearch {
       this.frame = 0;
       try {
         this.reconcile();
-      } catch {
-        this.fail();
+      } catch (error) {
+        this.fail('row-render-failed', error);
       }
     });
   }
@@ -157,12 +180,12 @@ export class FullFeedSearch {
     const contents = grid?.querySelector(':scope > #contents');
     const home = grid?.closest(HOME);
     if (!(grid instanceof HTMLElement) || !(contents instanceof HTMLElement) || !(home instanceof HTMLElement)) {
-      this.wait();
+      this.wait('native-grid-unavailable');
       return;
     }
     const geometry = readNativeGridGeometry(contents);
     if (!geometry) {
-      this.wait();
+      this.wait('native-geometry-unavailable');
       return;
     }
 
@@ -210,17 +233,19 @@ export class FullFeedSearch {
         const mount = this.mounted;
         if (!mount || !mount.active) return;
         const geometry = readNativeGridGeometry(mount.contents);
-        if (!geometry) return;
-        const nextLtr = geometry.direction !== 'rtl';
-        if (geometry.rowWidth === mount.rowWidth && nextLtr === mount.ltr) return;
-        mount.rowWidth = geometry.rowWidth;
-        mount.ltr = nextLtr;
-        mount.root.style.width = `${geometry.rowWidth}px`;
-        mount.panel.resize(geometry.rowWidth);
+        const measured = geometry
+          ? { width: geometry.rowWidth, ltr: geometry.direction !== 'rtl' }
+          : readFallbackWidth(mount.contents);
+        if (!measured) return;
+        if (measured.width === mount.rowWidth && measured.ltr === mount.ltr) return;
+        mount.rowWidth = measured.width;
+        mount.ltr = measured.ltr;
+        mount.root.style.width = `${measured.width}px`;
+        mount.panel.resize(measured.width);
         mount.needsTriggerPosition = true;
         this.scheduleMountFrame(mount);
-      } catch {
-        this.fail();
+      } catch (error) {
+        this.fail('row-render-failed', error);
       }
     });
     resize.observe(contents);
@@ -280,8 +305,8 @@ export class FullFeedSearch {
       if (this.mounted !== mount || !mount.active) return;
       try {
         this.renderMountFrame(mount);
-      } catch {
-        this.fail();
+      } catch (error) {
+        this.fail('row-render-failed', error);
       }
     });
   }
@@ -318,7 +343,7 @@ export class FullFeedSearch {
     if (!grid.isConnected || grid.closest(HOME) !== home || contents.parentElement !== grid) {
       this.clear();
     } else if (root.parentElement !== grid) {
-      this.fail();
+      this.fail('native-row-removed');
     } else {
       this.setMountActive(mount, !home.hidden);
     }
@@ -457,12 +482,16 @@ export class FullFeedSearch {
     return true;
   }
 
-  private fail(): void {
+  private fail(reason: HorizontalRowFailureReason, error?: unknown): void {
     this.failed = true;
     this.clear();
+    log.event('full-feed-search-omitted', { reason });
+    reportFeedIssue('full-feed-search-unavailable', this.context(), error, reason);
+    traceFeed('Full-feed search omitted:', reason);
   }
 
-  private wait(): void {
+  private wait(reason: HorizontalRowFailureReason): void {
+    this.waitingFailureReason = reason;
     if (this.waiting) return;
     this.waiting = new MutationObserver(() => this.refresh());
     this.waiting.observe(document.documentElement, {
@@ -471,7 +500,7 @@ export class FullFeedSearch {
       attributes: true,
       attributeFilter: ['hidden'],
     });
-    this.deadline = setTimeout(() => this.stopWaiting(), WAIT_TIMEOUT_MS);
+    this.deadline = setTimeout(() => this.fail(this.waitingFailureReason ?? reason), WAIT_TIMEOUT_MS);
   }
 
   private stopWaiting(): void {
@@ -479,6 +508,7 @@ export class FullFeedSearch {
     this.waiting = null;
     clearTimeout(this.deadline);
     this.deadline = undefined;
+    this.waitingFailureReason = undefined;
   }
 
   private clear(): void {

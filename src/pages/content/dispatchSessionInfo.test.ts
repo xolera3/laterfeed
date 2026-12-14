@@ -195,3 +195,24 @@ it('publishes an available profile before DOMContentLoaded and resamples late bo
 it('preserves native operation when reading ytcfg throws', () => {
   expect(extractSessionInfoFromYtcfg({ get: () => { throw new Error('unavailable'); } })).toBeNull();
 });
+
+it('re-dispatches session info on repeated SESSION_INFO_REQUEST_EVENT handshakes', async () => {
+  vi.resetModules();
+  const { SESSION_INFO_EVENT, SESSION_INFO_REQUEST_EVENT } = await import('../../shared/bridge');
+  const tracking = await import('./dispatchSessionInfo');
+  const win = window as unknown as YtWindow;
+  const previous = win.ytcfg;
+  const onSession = vi.fn();
+  document.addEventListener(SESSION_INFO_EVENT, onSession);
+  try {
+    win.ytcfg = { get: key => ({ SESSION_INDEX: '0', DATASYNC_ID: 'reloaded-profile||' })[key] };
+    tracking.initSessionTracking();
+    const afterInit = onSession.mock.calls.length;
+    document.dispatchEvent(new CustomEvent(SESSION_INFO_REQUEST_EVENT));
+    document.dispatchEvent(new CustomEvent(SESSION_INFO_REQUEST_EVENT));
+    expect(onSession).toHaveBeenCalledTimes(afterInit + 2);
+  } finally {
+    document.removeEventListener(SESSION_INFO_EVENT, onSession);
+    win.ytcfg = previous;
+  }
+});
