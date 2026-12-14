@@ -3,17 +3,35 @@ import { BADGE_STYLE_LIVE, type AppSettings, type CachedVideo } from '../../shar
 /** Settings surfaced on the saved-video toolbar, initialized from profile settings. */
 export type PanelFeedSettings = Pick<AppSettings, 'videoOrder'>;
 
+export interface DurationRange {
+  minMinutes: number;
+  maxMinutes: number | null;
+}
+
+export type RowSortOrder = 'playlist' | 'reverse' | 'shortest' | 'longest';
+
 export interface RowSearchQuery {
   text: string;
-  maxMinutes: 10 | 30 | null;
-  order: 'current' | 'shortest' | 'longest';
+  durationRange: DurationRange | null;
+  inProgress: boolean;
+  order: RowSortOrder;
 }
 
 export const DEFAULT_ROW_SEARCH_QUERY: RowSearchQuery = {
   text: '',
-  maxMinutes: null,
-  order: 'current',
+  durationRange: null,
+  inProgress: false,
+  order: 'playlist',
 };
+
+export function isInProgressVideo(video: CachedVideo): boolean {
+  const progress = video.percentDurationWatched ?? 0;
+  return progress > 0 && progress < 100;
+}
+
+export function hasActiveRowQuery(query: RowSearchQuery): boolean {
+  return Boolean(query.text.trim()) || query.durationRange !== null || query.inProgress || query.order !== 'playlist';
+}
 
 export function pickPanelFeedSettings(settings: AppSettings): PanelFeedSettings {
   return {
@@ -55,6 +73,7 @@ interface SearchEntry {
   title: string;
   author: string;
   durationSeconds: number | null;
+  inProgress: boolean;
 }
 
 function parseClockDuration(value: string | undefined): number | null {
@@ -63,8 +82,29 @@ function parseClockDuration(value: string | undefined): number | null {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
 }
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
 function normalize(value: string | undefined): string {
-  return (value ?? '').normalize('NFKC').toLowerCase();
+  return (value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u02BC`]/g, "'")
+    .replace(/[\u2013\u2014]/g, '-');
+}
+
+function matchesAtWordStart(text: string, word: string): boolean {
+  let index = text.indexOf(word);
+  while (index !== -1) {
+    if (index === 0 || !WORD_CHAR.test(text[index - 1])) return true;
+    index = text.indexOf(word, index + 1);
+  }
+  return false;
+}
+
+function matchRank(entry: SearchEntry, words: readonly string[]): number {
+  if (words.every(word => matchesAtWordStart(entry.title, word))) return 0;
+  if (words.every(word => matchesAtWordStart(entry.title, word) || matchesAtWordStart(entry.author, word))) return 1;
+  return 2;
 }
 
 export function createRowSearch(
@@ -75,24 +115,38 @@ export function createRowSearch(
     title: normalize(video.title),
     author: normalize(video.authorName),
     durationSeconds: video.badgeStyle === BADGE_STYLE_LIVE ? null : parseClockDuration(video.durationText),
+    inProgress: isInProgressVideo(video),
   }));
 
   return query => {
     const words = normalize(query.text).trim().split(/\s+/u).filter(Boolean);
-    const maxSeconds = query.maxMinutes === null ? null : query.maxMinutes * 60;
+    const range = query.durationRange;
+    const minSeconds = range ? range.minMinutes * 60 : null;
+    const maxSeconds = range && range.maxMinutes !== null ? range.maxMinutes * 60 : null;
+
     const matches = entries.filter(entry => {
-      if (maxSeconds !== null && (entry.durationSeconds === null || entry.durationSeconds > maxSeconds)) return false;
+      if (query.inProgress && !entry.inProgress) return false;
+      if (range !== null) {
+        if (entry.durationSeconds === null) return false;
+        if (minSeconds !== null && entry.durationSeconds < minSeconds) return false;
+        if (maxSeconds !== null && entry.durationSeconds > maxSeconds) return false;
+      }
       return words.every(word => entry.title.includes(word) || entry.author.includes(word));
     });
 
-    if (query.order === 'shortest' || query.order === 'longest') {
+    if (query.order === 'reverse') {
+      matches.reverse();
+    } else if (query.order === 'shortest' || query.order === 'longest') {
       const direction = query.order === 'shortest' ? 1 : -1;
       matches.sort((a, b) => {
         if (a.durationSeconds === null) return b.durationSeconds === null ? 0 : 1;
         if (b.durationSeconds === null) return -1;
         return direction * (a.durationSeconds - b.durationSeconds);
       });
+    } else if (words.length > 0) {
+      matches.sort((a, b) => matchRank(a, words) - matchRank(b, words));
     }
+
     return { videos: matches.map(entry => entry.video), total: entries.length };
   };
 }

@@ -14,11 +14,12 @@ function find<E extends Element>(selector: string): E {
   return element;
 }
 
-function mount(options: { visible?: boolean; settings?: Partial<SearchPanelOptions['settings']> } = {}): void {
+function mount(options: { visible?: boolean; hasInProgress?: boolean; settings?: Partial<SearchPanelOptions['settings']> } = {}): void {
   const carousel = document.createElement('div');
   root.append(carousel);
   panel = new HorizontalRowSearchPanel(root, carousel, {
     visible: options.visible ?? true,
+    hasInProgress: options.hasInProgress,
     settings: { ...pickPanelFeedSettings(DEFAULT_SETTINGS), ...options.settings },
   }, callbacks);
 }
@@ -62,40 +63,112 @@ describe('saved-video search controls', () => {
     expect(callbacks.opened).toHaveBeenLastCalledWith(true, { ...DEFAULT_ROW_SEARCH_QUERY, text: 'Search terms' });
   });
 
-  it('keeps one duration selection across preset and menu controls', () => {
+  it('clears search via custom clear button or Escape when focused in the input', () => {
     mount();
-    const ten = find<HTMLButtonElement>('.ytwl-search-presets [aria-label="Up to 10 minutes"]');
-    const duration = find<HTMLButtonElement>('.ytwl-search-duration');
-    const menu = find<HTMLElement>('.ytwl-search-duration-menu');
+    const input = find<HTMLInputElement>('input[type="search"]');
+    const clear = find<HTMLButtonElement>('.ytwl-search-clear');
 
-    expect(panel.visible).toBe(true);
-    expect(panel.trigger.hidden).toBe(true);
-    ten.click();
-    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, maxMinutes: 10 });
-    duration.click();
-    expect(menu.hidden).toBe(false);
-    expect(menu.querySelector('[aria-label="Up to 10 minutes"]')?.getAttribute('aria-pressed')).toBe('true');
-    find<HTMLButtonElement>('.ytwl-search-duration-menu [aria-label="Up to 30 minutes"]').click();
-    expect(menu.hidden).toBe(true);
-    expect(document.activeElement).toBe(duration);
-    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, maxMinutes: 30 });
-    const thirty = find<HTMLButtonElement>('.ytwl-search-presets [aria-label="Up to 30 minutes"]');
-    expect(thirty.getAttribute('aria-pressed')).toBe('true');
-    thirty.click();
+    expect(clear.hidden).toBe(true);
+    input.value = 'rust';
+    input.dispatchEvent(new Event('input'));
+    expect(clear.hidden).toBe(false);
+
+    clear.click();
+    expect(input.value).toBe('');
+    expect(clear.hidden).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+
+    input.value = 'postgres';
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    expect(input.value).toBe('');
+    expect(clear.hidden).toBe(true);
     expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
   });
 
-  it('selects an order without changing the Sort label and closes the menu on Escape', () => {
+  it('selects, extends, shrinks, and clears duration spans with plain clicks, plus drag and narrow popover sync', () => {
     mount();
+    const inlineTrack = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-track');
+    const inlineBlocks = [...inlineTrack.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
+    const inlineValue = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-value');
+    const durationChip = find<HTMLButtonElement>('.ytwl-search-duration');
+    const menu = find<HTMLElement>('.ytwl-search-duration-menu');
+
+    expect(inlineBlocks).toHaveLength(6);
+    expect(inlineValue.hidden).toBe(true);
+
+    // Plain click on block 1 (5–10m)
+    inlineBlocks[1].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 5, maxMinutes: 10 },
+    });
+    expect(inlineValue.hidden).toBe(false);
+    expect(inlineValue.textContent).toBe('5–10m');
+    expect(durationChip.textContent).toBe('5–10m');
+
+    // Plain click on block 3 (20–30m) extends range to 5–30m (no Shift required)
+    inlineBlocks[3].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 5, maxMinutes: 30 },
+    });
+    expect(durationChip.textContent).toBe('5–30m');
+
+    // Plain click on start edge (block 1) shrinks left edge to 10–30m
+    inlineBlocks[1].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 10, maxMinutes: 30 },
+    });
+    expect(durationChip.textContent).toBe('10–30m');
+
+    // Narrow menu stays in sync and clicking active value clears filter
+    durationChip.click();
+    expect(menu.hidden).toBe(false);
+    const menuBlocks = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
+    expect(menuBlocks[2].getAttribute('aria-pressed')).toBe('true');
+    expect(menuBlocks[3].getAttribute('aria-pressed')).toBe('true');
+    inlineValue.click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(durationChip.textContent).toBe('Duration');
+
+    // Pointer drag across blocks 0..2 still works and selects ≤ 20m
+    vi.spyOn(inlineTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 144, 28));
+    inlineBlocks[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: 5 }));
+    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 60 }));
+    inlineTrack.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 60 }));
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 0, maxMinutes: 20 },
+    });
+    expect(durationChip.textContent).toBe('≤ 20m');
+
+    // Plain click on interior block 1 narrows to 5–10m; clicking it again toggles off
+    inlineBlocks[1].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 5, maxMinutes: 10 },
+    });
+    inlineBlocks[1].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+  });
+
+  it('shows visually separated Sort options without text headers, updates the Sort label, and closes on Escape', () => {
+    mount({ hasInProgress: false });
     const sort = find<HTMLButtonElement>('.ytwl-search-sort');
     const menu = find<HTMLElement>('.ytwl-search-order-menu');
+    expect(find<HTMLButtonElement>('.ytwl-search-in-progress').hidden).toBe(true);
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect([...menu.querySelectorAll('button')].map(control => control.textContent)).toEqual([
-      'Current order', 'Shortest first', 'Longest first',
+      'Playlist order', 'Reverse order', 'Shortest first', 'Longest first',
     ]);
     sort.click();
     [...menu.querySelectorAll('button')].find(control => control.textContent === 'Shortest first')?.click();
     expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'shortest' });
-    expect(sort.textContent).toBe('Sort');
+    expect(sort.textContent).toBe('Shortest');
     expect(sort.title).toBe('Shortest first');
     expect(menu.hidden).toBe(true);
     expect(document.activeElement).toBe(sort);
@@ -107,30 +180,66 @@ describe('saved-video search controls', () => {
     expect(panel.visible).toBe(true);
   });
 
-  it('toggles Shuffle settings cleanly, resets Sort to current order, and omits Include watched', () => {
+  it('toggles In progress and exposes a universal inline Reset button whenever any filter or sort is active', () => {
+    mount({ hasInProgress: true });
+    const inProgress = find<HTMLButtonElement>('.ytwl-search-in-progress');
+    const resetInline = find<HTMLButtonElement>('.ytwl-search-clear-all');
+    const input = find<HTMLInputElement>('input[type="search"]');
+
+    expect(inProgress.hidden).toBe(false);
+    expect(resetInline.hidden).toBe(true);
+
+    inProgress.click();
+    expect(inProgress.getAttribute('aria-pressed')).toBe('true');
+    expect(resetInline.hidden).toBe(false);
+    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, inProgress: true });
+
+    input.value = 'rust';
+    input.dispatchEvent(new Event('input'));
+    resetInline.click();
+    expect(inProgress.getAttribute('aria-pressed')).toBe('false');
+    expect(input.value).toBe('');
+    expect(resetInline.hidden).toBe(true);
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+  });
+
+  it('keeps Shuffle and explicit Sort mutually exclusive so both are never active together', () => {
     mount({ settings: { videoOrder: 'shuffle' } });
     const shuffle = find<HTMLButtonElement>('.ytwl-search-shuffle');
+    const sort = find<HTMLButtonElement>('.ytwl-search-sort');
+    const menu = find<HTMLElement>('.ytwl-search-order-menu');
+
     expect(shuffle.getAttribute('aria-pressed')).toBe('true');
-    expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(sort.dataset.active).toBe('false');
+    expect([...menu.querySelectorAll('button')].every(control => control.getAttribute('aria-pressed') === 'false')).toBe(true);
 
-    // Select a duration sort first, then toggle Shuffle OFF -> Sort resets to current order
-    find<HTMLButtonElement>('.ytwl-search-sort').click();
-    [...find<HTMLElement>('.ytwl-search-order-menu').querySelectorAll('button')]
-      .find(control => control.textContent === 'Shortest first')?.click();
-    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'shortest' });
+    // Selecting an explicit sort turns Shuffle OFF and switches back to base order for sorting
+    sort.click();
+    [...menu.querySelectorAll('button')].find(control => control.textContent === 'Reverse order')?.click();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('false');
+    expect(sort.dataset.active).toBe('true');
+    expect(sort.textContent).toBe('Reverse');
+    expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
+      { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'default' },
+      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'reverse' },
+    );
 
+    // Clicking Shuffle turns Shuffle back ON and clears explicit Sort
+    shuffle.click();
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
+    expect(sort.dataset.active).toBe('false');
+    expect(sort.textContent).toBe('Sort');
+    expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
+      { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'shuffle' },
+      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'playlist' },
+    );
+
+    // Clicking Shuffle again restores Playlist order cleanly
     shuffle.click();
     expect(shuffle.getAttribute('aria-pressed')).toBe('false');
     expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
       { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'default' },
-      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'current' },
-    );
-
-    shuffle.click();
-    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
-    expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
-      { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'shuffle' },
-      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'current' },
+      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'playlist' },
     );
   });
 

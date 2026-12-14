@@ -273,7 +273,7 @@ describe('custom viewport observable behavior', () => {
     mountRow(true, true);
     await tick();
     const hide = row.root.querySelector<HTMLButtonElement>('.ytwl-search-hide');
-    const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-presets [aria-label="Up to 10 minutes"]');
+    const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="Up to 5 minutes"]');
     if (!hide || !duration) throw new Error('Missing filter controls');
     const pitch = 436;
     const initialOffset = 3 * pitch + 32;
@@ -301,7 +301,7 @@ describe('custom viewport observable behavior', () => {
     mountRow(true, true);
     await tick();
     const shuffle = row.root.querySelector<HTMLButtonElement>('.ytwl-search-shuffle');
-    const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-presets [aria-label="Up to 10 minutes"]');
+    const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="Up to 5 minutes"]');
     const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
     if (!shuffle || !duration || !track) throw new Error('Missing shuffle fixture');
     const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));

@@ -16,6 +16,8 @@ import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
 import {
   createRowSearch,
   DEFAULT_ROW_SEARCH_QUERY,
+  hasActiveRowQuery,
+  isInProgressVideo,
   resolvePanelPresentation,
   type PanelFeedSettings,
   type RowSearchQuery,
@@ -150,6 +152,7 @@ export class HorizontalRowView {
     this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, {
       visible: searchSource.visible,
       settings: searchSource.settings,
+      hasInProgress: searchSource.baseVideos.some(isInProgressVideo),
     }, {
       changed: query => this.updateSearch(query),
       settingsChanged: (settings, query) => this.updateSettings(settings, query),
@@ -481,12 +484,12 @@ export class HorizontalRowView {
       text === previous.text.trim() && query.order === previous.order;
     this.appliedSearch = query;
 
-    if (query && (text || query.maxMinutes !== null || query.order !== 'current')) {
+    if (query && hasActiveRowQuery(query)) {
       this.ordinaryOffset ??= this.viewport.scrollLeft;
       this.runSearch ??= createRowSearch(this.ordinaryVideos);
       const { videos, total } = this.runSearch(query);
       this.replaceVideos(videos, preservePosition ? this.filteredOffset(videos) : 0);
-      this.searchPanel?.setCount(videos.length, total, Boolean(text) || query.maxMinutes !== null);
+      this.searchPanel?.setCount(videos.length, total, Boolean(text) || query.durationRange !== null || query.inProgress);
       return;
     }
 

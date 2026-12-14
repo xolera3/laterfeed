@@ -21,32 +21,75 @@ describe('horizontal row search', () => {
   const second = video('duplicate', 'Tokyo food tour', '2:30', 'Other');
   const third = { ...video('live', 'Tokyo live stream', '5:10', 'Travel Channel'), badgeStyle: BADGE_STYLE_LIVE };
   const fourth = video('unknown', 'Tokyo archive', '0:00');
-  const playlist = [first, second, third, fourth];
+  const fifth = video('long', 'Deep dive documentary', '1:15:00', 'Long Form');
+  const playlist = [first, second, third, fourth, fifth];
   const search = createRowSearch([first, third, fourth]);
 
   it('searches the supplied video list and reports total before filters', () => {
     expect(search({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'tokyo food' })).toEqual({ videos: [], total: 3 });
     expect(createRowSearch(playlist)({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'tokyo food' })).toEqual({
       videos: [second],
-      total: 4,
+      total: 5,
     });
   });
 
-  it('matches normalized AND words across title and channel', () => {
+  it('matches normalized AND words across title and channel, including apostrophes and dashes', () => {
     expect(search({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'CAFÉ travel'.normalize('NFD') }).videos).toEqual([first]);
     expect(search({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'tokyo   archive' }).videos).toEqual([fourth]);
+
+    const curly = video('ua', 'Комп’ютерна архітектура — вступ', '25:00', 'What’s New');
+    const distinct = video('ua2', 'Компʼютерні ігри', '10:00', 'Їжак');
+    const uaSearch = createRowSearch([curly, distinct]);
+    expect(uaSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: "комп'ютерна - вступ" }).videos).toEqual([curly]);
+    expect(uaSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: "what's new" }).videos).toEqual([curly]);
+    expect(uaSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: "комп'ютерні" }).videos).toEqual([distinct]);
+    // Keeps Ukrainian ї distinct from і
+    expect(uaSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'іжак' }).videos).toEqual([]);
+    expect(uaSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'їжак' }).videos).toEqual([distinct]);
   });
 
-  it('keeps current ordering for blank conditions', () => {
+  it('ranks word-start title matches ahead of channel and mid-word matches without overriding explicit sort', () => {
+    const midWord = video('mid', 'Don’t trust benchmarks', '4:00', 'Perf');
+    const channelMatch = video('chan', 'Systems programming', '6:00', 'Rust Foundation');
+    const titleStart = video('title', 'Async Rust internals', '40:00', 'Jon Gjengset');
+    const exactStart = video('exact', 'Rust in 10 minutes', '10:00', 'Quick');
+    const rankedSearch = createRowSearch([midWord, channelMatch, titleStart, exactStart]);
+
+    expect(rankedSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust' }).videos)
+      .toEqual([titleStart, exactStart, channelMatch, midWord]);
+
+    // Explicit duration sort overrides relevance tiering
+    expect(rankedSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust', order: 'shortest' }).videos)
+      .toEqual([midWord, channelMatch, exactStart, titleStart]);
+  });
+
+  it('keeps playlist ordering for blank conditions and supports reverse order', () => {
     expect(search(DEFAULT_ROW_SEARCH_QUERY).videos).toEqual([first, third, fourth]);
+    expect(search({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'reverse' }).videos).toEqual([fourth, third, first]);
   });
 
-  it('sorts known durations, leaves unknown durations last, and excludes them from duration presets', () => {
-    expect(createRowSearch(playlist)({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'shortest' }).videos)
-      .toEqual([second, first, third, fourth]);
-    expect(createRowSearch(playlist)({ ...DEFAULT_ROW_SEARCH_QUERY, maxMinutes: 10 }).videos).toEqual([second]);
-    expect(createRowSearch(playlist)({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'longest' }).videos)
-      .toEqual([first, second, third, fourth]);
+  it('filters inclusive duration ranges, supports open-ended bounds, and excludes unknown/live durations', () => {
+    const run = createRowSearch(playlist);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, durationRange: { minMinutes: 0, maxMinutes: 10 } }).videos)
+      .toEqual([second]);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, durationRange: { minMinutes: 10, maxMinutes: 20 } }).videos)
+      .toEqual([first]);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, durationRange: { minMinutes: 60, maxMinutes: null } }).videos)
+      .toEqual([fifth]);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'shortest' }).videos)
+      .toEqual([second, first, fifth, third, fourth]);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'longest' }).videos)
+      .toEqual([fifth, first, second, third, fourth]);
+  });
+
+  it('filters in-progress videos strictly between 0% and 100%', () => {
+    const unstarted = video('u', 'Unstarted', '10:00');
+    const zero = { ...video('z', 'Zero', '10:00'), percentDurationWatched: 0 };
+    const started = { ...video('s', 'Started', '10:00'), percentDurationWatched: 35 };
+    const finished = { ...video('f', 'Finished', '10:00'), percentDurationWatched: 100 };
+    const run = createRowSearch([unstarted, zero, started, finished]);
+
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, inProgress: true }).videos).toEqual([started]);
   });
 
   it('resolves shuffled and default presentation cleanly', () => {

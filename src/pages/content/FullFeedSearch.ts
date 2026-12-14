@@ -14,7 +14,14 @@ import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { isActivePage } from '../../shared/pageRouter';
 import type { CachedVideo } from '../../shared/types';
 import { isCacheOwnerValid, replaceFullFeedItems, type ModifyContext } from './feedModifier';
-import { createRowSearch, resolvePanelPresentation, type PanelFeedSettings, type RowSearchQuery } from './horizontalRowSearch';
+import {
+  createRowSearch,
+  hasActiveRowQuery,
+  isInProgressVideo,
+  resolvePanelPresentation,
+  type PanelFeedSettings,
+  type RowSearchQuery,
+} from './horizontalRowSearch';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
 
 const HOME = 'ytd-browse[page-subtype="home"]';
@@ -44,10 +51,6 @@ interface MountedSearch {
   appliedQuery: RowSearchQuery | null;
   isModifiedFeed: boolean;
   runSearch?: ReturnType<typeof createRowSearch>;
-}
-
-function isNonDefaultQuery(query: RowSearchQuery): boolean {
-  return Boolean(query.text.trim()) || query.maxMinutes !== null || query.order !== 'current';
 }
 
 /** Mounted search/filter/sort toolbar for Full Feed, reusing YouTube's grid reload action. */
@@ -165,7 +168,7 @@ export class FullFeedSearch {
 
     this.stopWaiting();
     this.mountPanel(home, grid, contents, geometry.rowWidth, geometry.direction !== 'rtl',
-      bridge.searchPanelVisible ?? true, source.settings);
+      bridge.searchPanelVisible ?? true, source.settings, source.baseVideos.some(isInProgressVideo));
     if (this.needsUnfilteredReload && this.mounted) {
       this.needsUnfilteredReload = false;
       this.dispatchReload(this.mounted, context, source.currentOrder);
@@ -180,6 +183,7 @@ export class FullFeedSearch {
     ltr: boolean,
     persistedVisibility: boolean,
     settings: PanelFeedSettings,
+    hasInProgress: boolean,
   ): void {
     const root = document.createElement('section');
     root.className = 'ytwl-full-feed-search';
@@ -193,6 +197,7 @@ export class FullFeedSearch {
     const panel = new HorizontalRowSearchPanel(root, root, {
       visible,
       settings,
+      hasInProgress,
     }, {
       changed: query => this.handleQueryChange(query),
       settingsChanged: (nextSettings, query) => this.handleSettingsChange(nextSettings, query),
@@ -404,12 +409,12 @@ export class FullFeedSearch {
     let nextModified: boolean;
     let countArgs: [number, number, boolean] | null = null;
 
-    if (query && isNonDefaultQuery(query)) {
+    if (query && hasActiveRowQuery(query)) {
       mount.runSearch ??= createRowSearch(source.currentOrder);
       const { videos, total } = mount.runSearch(query);
       nextVideos = videos;
       nextModified = true;
-      countArgs = [videos.length, total, Boolean(query.text.trim()) || query.maxMinutes !== null];
+      countArgs = [videos.length, total, Boolean(query.text.trim()) || query.durationRange !== null || query.inProgress];
     } else {
       nextVideos = source.currentOrder;
       nextModified = false;
