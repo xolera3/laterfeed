@@ -395,4 +395,39 @@ describe('FullFeedSearch', () => {
     expect(reloadActions).toHaveLength(5);
     expect(idsFromReload(4)).toEqual(['v3', 'v1']);
   });
+
+  it('applies narrow placeholder on initial mount and updates trigger after returning from scrolled Home', async () => {
+    const card = contents.querySelector('ytd-rich-item-renderer')!;
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 320));
+    Object.defineProperty(contents, 'clientWidth', { configurable: true, value: 380 });
+    bridge.searchPanelVisible = false;
+    mountHomeShell();
+    search.refresh();
+    await tick();
+
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    expect(host.querySelector<HTMLInputElement>('input[type="search"]')?.placeholder).toBe('Search');
+
+    // Scroll away, hide Home, return at scrollY=0, then scroll down again: trigger must still reset.
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 300 });
+    window.dispatchEvent(new Event('scroll'));
+    await tick();
+
+    const home = document.querySelector('ytd-browse')!;
+    home.setAttribute('hidden', '');
+    await tick();
+
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+    home.removeAttribute('hidden');
+    await tick();
+    host.style.setProperty('--ytwl-search-trigger-top', '-40px');
+    host.style.setProperty('--ytwl-search-trigger-left', '-24px');
+
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 250 });
+    window.dispatchEvent(new Event('scroll'));
+    await tick();
+    expect(host.style.getPropertyValue('--ytwl-search-trigger-top')).toBe('');
+    expect(host.style.getPropertyValue('--ytwl-search-trigger-left')).toBe('');
+    expect(host.dataset.triggerLane).toBe('true');
+  });
 });

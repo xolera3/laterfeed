@@ -1,7 +1,8 @@
-import { readVisibleHomeChips } from './homeReadiness';
+import { isPainted, readVisibleHomeChips } from './homeReadiness';
 
 const CONTROL = 'button, a[href], input, select, [role="button"], [role="link"], [role="tab"]';
 const PLACEMENT_TOLERANCE = 1;
+const CHIP_BAR = 'ytd-feed-filter-chip-bar-renderer';
 
 function layerAbove(hits: readonly Element[]): number {
   const ancestors = new Set<Element>();
@@ -18,17 +19,63 @@ function layerAbove(hits: readonly Element[]): number {
   return layer;
 }
 
-export function isAtSearchTriggerEdge(): boolean {
+function isAtSearchTriggerEdge(): boolean {
   return window.scrollY <= PLACEMENT_TOLERANCE;
+}
+
+export function resetHorizontalSearchTrigger(root: HTMLElement): void {
+  root.style.removeProperty('--ytwl-search-trigger-left');
+  root.style.removeProperty('--ytwl-search-trigger-top');
+  root.style.removeProperty('--ytwl-search-trigger-layer');
+}
+
+/** Tracks document scroll-edge and chip-bar scroll-start transitions that affect trigger parking. */
+export function observeSearchTriggerEnvironment(
+  root: HTMLElement,
+  signal: AbortSignal,
+  onInvalidated: () => void,
+): { sync(): void } {
+  let atTop = isAtSearchTriggerEdge();
+  let observedBar: Element | null = null;
+  let chipObserver: MutationObserver | null = null;
+
+  const syncChipBar = (): void => {
+    if (signal.aborted) return;
+    const bar = root.parentElement?.querySelector(CHIP_BAR) ?? null;
+    if (bar === observedBar) return;
+    chipObserver?.disconnect();
+    chipObserver = null;
+    observedBar = bar;
+    if (!bar) return;
+    chipObserver = new MutationObserver(onInvalidated);
+    chipObserver.observe(bar, { attributes: true, attributeFilter: ['at-start'] });
+  };
+
+  window.addEventListener('scroll', () => {
+    const next = isAtSearchTriggerEdge();
+    if (next === atTop) return;
+    atTop = next;
+    onInvalidated();
+  }, { passive: true, signal });
+
+  signal.addEventListener('abort', () => {
+    chipObserver?.disconnect();
+    chipObserver = null;
+    observedBar = null;
+  }, { once: true });
+
+  syncChipBar();
+  return {
+    sync() {
+      atTop = isAtSearchTriggerEdge();
+      syncChipBar();
+    },
+  };
 }
 
 /** Align the owned search control with the measured gap before YouTube's clipped chip tabs. */
 export function positionHorizontalSearchTrigger(root: HTMLElement, trigger: HTMLElement): void {
-  const reset = (): void => {
-    root.style.removeProperty('--ytwl-search-trigger-left');
-    root.style.removeProperty('--ytwl-search-trigger-top');
-    root.style.removeProperty('--ytwl-search-trigger-layer');
-  };
+  const reset = (): void => resetHorizontalSearchTrigger(root);
 
   // Keep the raised placement within the native header band at the top of
   // Home. Once scrolled, the trigger travels with the row in its own layer.
@@ -42,6 +89,11 @@ export function positionHorizontalSearchTrigger(root: HTMLElement, trigger: HTML
     reset();
     return;
   }
+  const leftArrow = chips.bar.querySelector('#left-arrow');
+  if (leftArrow && isPainted(leftArrow)) {
+    reset();
+    return;
+  }
 
   const rootRect = root.getBoundingClientRect();
   const clipRect = clip.getBoundingClientRect();
@@ -49,9 +101,10 @@ export function positionHorizontalSearchTrigger(root: HTMLElement, trigger: HTML
   const { width, height } = trigger.getBoundingClientRect();
   const left = clipRect.left - width;
   const top = clipRect.top + (clipRect.height - height) / 2;
+  // Park in the chip bar only when our container sits directly below it (no doodle/banner gap).
   if (width <= 0 || height <= 0 || rootRect.width <= 0 || clipRect.width <= 0
     || left < barRect.left - PLACEMENT_TOLERANCE || top < barRect.top
-    || top + height > barRect.bottom || barRect.bottom > rootRect.top + PLACEMENT_TOLERANCE) {
+    || top + height > barRect.bottom || Math.abs(rootRect.top - barRect.bottom) > PLACEMENT_TOLERANCE) {
     reset();
     return;
   }

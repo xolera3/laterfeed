@@ -57,18 +57,18 @@ describe('horizontal row search', () => {
     expect(filterEligibleVideos(list, { filterWatched: true, filterWatchedThreshold: 80 })).toEqual([first, fourth]);
 
     const shuffled = resolvePanelPresentation(list, { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'shuffle' });
-    expect(shuffled.currentOrder).toEqual([watched, fourth, first]);
+    expect(shuffled).toEqual([watched, fourth, first]);
 
     const preserved = resolvePanelPresentation(list, { videoOrder: 'shuffle' }, {
-      currentOrder: shuffled.currentOrder,
+      currentOrder: shuffled,
       videoOrder: 'shuffle',
     });
-    expect(preserved.currentOrder).toBe(shuffled.currentOrder);
+    expect(preserved).toBe(shuffled);
 
     const restored = resolvePanelPresentation(list, { videoOrder: 'default' }, {
-      currentOrder: shuffled.currentOrder,
+      currentOrder: shuffled,
       videoOrder: 'shuffle',
     });
-    expect(restored.currentOrder).toBe(list);
+    expect(restored).toBe(list);
   });
 });

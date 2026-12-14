@@ -1,5 +1,6 @@
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import { extractMenuLabels, extractThemedPalette } from '../../adapters/youtube/feedInjector';
+import { observeHomeOwnership } from '../../adapters/youtube/homeReadiness';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './feedLogging';
 import { isActivePage } from '../../shared/pageRouter';
@@ -91,6 +92,7 @@ export class CustomHorizontalRow {
       return;
     }
     this.selection = null;
+    this.sessionPresentation = null;
     this.clear('new-feed');
   }
 
@@ -189,7 +191,7 @@ export class CustomHorizontalRow {
           videoOrder: this.sessionPresentation.settings.videoOrder,
         }
       : undefined;
-    const { currentOrder } = resolvePanelPresentation(videos, panelSettings, previous);
+    const currentOrder = resolvePanelPresentation(videos, panelSettings, previous);
     this.sessionPresentation = { settings: panelSettings, currentOrder };
     const view = new HorizontalRowView(contents, currentOrder,
       {
@@ -213,14 +215,10 @@ export class CustomHorizontalRow {
       });
     this.mounted = { view, selection, home, grid, contents };
     view.mount();
-    this.removal = new MutationObserver(() => {
+    this.removal = observeHomeOwnership(home, grid, () => {
       this.updateMount();
       if (!this.navigating) this.refresh();
     });
-    this.removal.observe(grid, { childList: true });
-    if (grid.parentElement && grid.parentElement !== home) this.removal.observe(grid.parentElement, { childList: true });
-    this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden', 'page-subtype'] });
-    if (home.parentElement) this.removal.observe(home.parentElement, { childList: true });
   }
 
   private updateMount(): void {

@@ -890,4 +890,24 @@ describe('replaceFullFeedItems', () => {
     modifyResponseData(initial, 'replay', context);
     expect(sessionManager.fullFeedVideos).toEqual([]);
   });
+
+  it('preserves archivePlaylistId, editability guard, and movedVideoIds when replacing full-feed items', () => {
+    vi.mocked(getColumnCount).mockReturnValue(2);
+    const bridgeData = makeBridgeData('full-feed', 3);
+    bridgeData.settings.archivePlaylistId = 'PLarchive';
+    const movedVideoIds = new Set(['wl2']);
+    const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager, movedVideoIds };
+    modifyResponseData(makeInitialData(makeNativeItems(2)), 'initial', context);
+
+    const items = replaceFullFeedItems(context, bridgeData.videos);
+    expect(items).not.toBeNull();
+    const serialized = JSON.stringify(items);
+    expect(serialized).toContain('ytwl-move-to-archive:wl1');
+    expect(serialized).not.toContain('ytwl-move-to-archive:wl2');
+    expect(serialized).toContain('Moved to playlist');
+
+    bridgeData.cachePlaylistEditable = false;
+    const readOnlyItems = replaceFullFeedItems(context, bridgeData.videos);
+    expect(JSON.stringify(readOnlyItems)).not.toContain('ytwl-move-to-archive:');
+  });
 });

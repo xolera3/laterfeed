@@ -1,7 +1,15 @@
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
-import { isAtSearchTriggerEdge, positionHorizontalSearchTrigger } from '../../adapters/youtube/horizontalSearchTrigger';
-import { hasRenderedHomeMasthead, hasSettledVisibleRecommendation, readVisibleHomeChips } from '../../adapters/youtube/homeReadiness';
+import {
+  observeSearchTriggerEnvironment,
+  positionHorizontalSearchTrigger,
+  resetHorizontalSearchTrigger,
+} from '../../adapters/youtube/horizontalSearchTrigger';
+import {
+  HOME_READINESS_TIMEOUT_MS,
+  isHomeControlsReady,
+  observeHomeReadinessTargets,
+} from '../../adapters/youtube/homeReadiness';
 import type { CreateCardOptions } from '../../adapters/youtube/cardCreator';
 import type { CachedVideo } from '../../shared/types';
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
@@ -19,10 +27,6 @@ import { logger } from '../../shared/logger';
 
 const log = logger.withContext('Row');
 const GEOMETRY_WAIT_TIMEOUT_MS = 15_000;
-const NATIVE_CONTROL_MUTATIONS: MutationObserverInit = {
-  childList: true, subtree: true, characterData: true,
-  attributes: true, attributeFilter: ['class', 'hidden', 'role', 'style'],
-};
 
 function hasRenderedCard(card: HTMLElement | undefined): boolean {
   const lockup = card?.querySelector('yt-lockup-view-model');
@@ -79,7 +83,9 @@ export class HorizontalRowView {
   private searchReordered = false;
   private ordinaryOffset: number | null = null;
   private needsTriggerPosition = true;
+  private triggerEnv: { sync(): void } | null = null;
   private probe: MutationObserver | null = null;
+  private probeObserved = new WeakSet<Node>();
   private probeTimer: ReturnType<typeof setTimeout> | undefined;
   private geometryObserver: MutationObserver | null = null;
   private geometryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -113,14 +119,14 @@ export class HorizontalRowView {
   ) {
     this.videos = ordinaryVideos;
     // Let YouTube lay out a wrapped title and both metadata rows at the same
-    // width as the saved cards. Reuse the first card's thumbnail source.
+    // width as the saved cards. Reuse the first card's thumbnail source without archive controls.
     const sizingCard = createNativeCardElement({
       ...ordinaryVideos[0],
       title: 'Video title\n'.repeat(8).trimEnd(),
       authorName: 'Channel',
       viewCountText: 'Views',
       publishedTimeText: 'Date',
-    }, options);
+    }, { ...options, archivePlaylistId: '' });
     if (!sizingCard) throw new Error('Native rich item data property unavailable');
     this.sizingCard = sizingCard;
     sizingCard.classList.add('ytwl-horizontal-sizing-card');
@@ -148,22 +154,12 @@ export class HorizontalRowView {
       changed: query => this.updateSearch(query),
       settingsChanged: (settings, query) => this.updateSettings(settings, query),
       opened: (open, query) => {
-        this.needsTriggerPosition ||= !open;
+        this.needsTriggerPosition = true;
         this.updateSearch(open ? query : null);
         searchSource.onVisibilityChange(open);
       },
     }) : null;
     const signal = this.abort.signal;
-    if (this.searchPanel) {
-      let atTop = isAtSearchTriggerEdge();
-      window.addEventListener('scroll', () => {
-        const next = isAtSearchTriggerEdge();
-        if (next === atTop) return;
-        atTop = next;
-        this.needsTriggerPosition = true;
-        this.schedule();
-      }, { passive: true, signal });
-    }
     this.viewport.addEventListener('scroll', () => {
       if (!this.active) return;
       this.offset = this.viewport.scrollLeft;
@@ -216,6 +212,12 @@ export class HorizontalRowView {
     // RULE EXCEPTION: Extension-owned sibling of #contents; never move native items
     // or participate in YouTube's stamper/reflow collection (ADR 0004).
     grid.insertBefore(this.root, this.contents);
+    if (this.searchPanel) {
+      this.triggerEnv = observeSearchTriggerEnvironment(this.root, this.abort.signal, () => {
+        this.needsTriggerPosition = true;
+        this.schedule();
+      });
+    }
     log.event('row-mounted-hidden', { eligibleCount: this.videos.length });
     this.resize.observe(this.contents);
     this.resize.observe(this.sizingCard);
@@ -261,6 +263,7 @@ export class HorizontalRowView {
     this.viewport.scrollLeft = this.offset;
     this.needsMeasure = true;
     this.needsTriggerPosition = true;
+    this.triggerEnv?.sync();
     if (!this.ready) {
       const card = this.cards.get(0);
       if (card) this.startProbe(card);
@@ -270,6 +273,7 @@ export class HorizontalRowView {
 
   private startProbe(card: HTMLElement): void {
     this.stopProbe();
+    this.probeObserved = new WeakSet();
     this.probe = new MutationObserver(() => this.schedule());
     const cardMutations = { childList: true, subtree: true };
     this.probe.observe(card, cardMutations);
@@ -286,24 +290,18 @@ export class HorizontalRowView {
         this.onFailure('card-readiness-timeout');
         return;
       }
-      // The chip bar is optional after the probe budget. The main Home UI still has to be ready.
+      // Native header/thumbnail readiness is a bounded first-paint sync; once our own cards
+      // are healthy, reveal the row instead of omitting it on slow or altered native chrome.
       this.schedule();
-    }, 3000);
+    }, HOME_READINESS_TIMEOUT_MS);
   }
 
   private canRevealSearchControls(): boolean {
-    if (!this.searchPanel) return true;
-    const masthead = document.getElementById('masthead-container');
-    const header = this.contents.parentElement?.querySelector(':scope > #header');
-    const reference = this.nativeReference;
-    if (masthead) this.probe?.observe(masthead, NATIVE_CONTROL_MUTATIONS);
-    if (header) this.probe?.observe(header, NATIVE_CONTROL_MUTATIONS);
-    if (reference) this.probe?.observe(reference, { childList: true, subtree: true });
-    if (!masthead || !reference || !hasRenderedHomeMasthead(masthead) || !hasSettledVisibleRecommendation(reference)) {
-      if (!this.probe) this.onFailure('native-home-readiness-timeout');
-      return false;
-    }
-    return !this.probe || Boolean(header && readVisibleHomeChips(header));
+    if (!this.searchPanel || !this.probe) return true;
+    const grid = this.contents.parentElement;
+    if (!grid) return false;
+    observeHomeReadinessTargets(this.probe, this.probeObserved, grid, this.nativeReference);
+    return isHomeControlsReady(grid, this.nativeReference);
   }
 
   private stopProbe(): void {
@@ -432,7 +430,9 @@ export class HorizontalRowView {
     }
     if (this.needsTriggerPosition && this.searchPanel) {
       this.needsTriggerPosition = false;
+      this.triggerEnv?.sync();
       if (!this.searchPanel.visible) positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
+      else resetHorizontalSearchTrigger(this.root);
     }
     if (revealing) {
       this.ready = true;
@@ -452,7 +452,7 @@ export class HorizontalRowView {
     if (!source) return;
     const previousVideoOrder = source.settings.videoOrder;
     const orderChanged = settings.videoOrder !== previousVideoOrder;
-    const { currentOrder } = resolvePanelPresentation(source.baseVideos, settings, {
+    const currentOrder = resolvePanelPresentation(source.baseVideos, settings, {
       currentOrder: source.currentOrder,
       videoOrder: previousVideoOrder,
     });

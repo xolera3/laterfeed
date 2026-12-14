@@ -29,7 +29,6 @@ export type HorizontalRowFailureReason =
   | 'native-geometry-unavailable'
   | 'native-card-unavailable'
   | 'card-readiness-timeout'
-  | 'native-home-readiness-timeout'
   | 'native-row-removed'
   | 'row-render-failed';
 // A finite vocabulary bounds both console output and persistent writes per document.

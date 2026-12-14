@@ -162,13 +162,13 @@ export class HorizontalRowSearchPanel {
     this.sort.append(icon('ytwl-search-icon-down'));
     this.sortStatus.id = `${id}-order-status`;
     this.more.append(icon('ytwl-search-icon-more'));
-    this.more.setAttribute('aria-label', 'More controls');
-    this.more.title = 'More controls';
+    this.more.setAttribute('aria-label', 'Sort');
+    this.more.title = 'Sort';
     this.sort.setAttribute('aria-describedby', this.sortStatus.id);
     this.more.setAttribute('aria-describedby', this.sortStatus.id);
     this.orderMenu.id = `${id}-order`;
     this.orderMenu.setAttribute('role', 'group');
-    this.orderMenu.setAttribute('aria-label', 'Saved video options');
+    this.orderMenu.setAttribute('aria-label', 'Sort');
     const orderOptions = element('div', 'ytwl-search-order-options');
     const orderLabel = element('span', 'ytwl-search-order-label');
     orderLabel.textContent = 'Sort';
@@ -309,7 +309,6 @@ export class HorizontalRowSearchPanel {
     this.activeMenu = kind;
     this.durationMenu.hidden = kind !== 'duration';
     this.orderMenu.hidden = kind !== 'sort' && kind !== 'more';
-    this.orderMenu.dataset.trigger = kind ?? '';
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
     this.sort.setAttribute('aria-expanded', String(kind === 'sort'));
     this.more.setAttribute('aria-expanded', String(kind === 'more'));

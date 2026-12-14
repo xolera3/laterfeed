@@ -43,13 +43,11 @@ export function resolvePanelPresentation(
   baseVideos: readonly CachedVideo[],
   settings: PanelFeedSettings,
   previous?: { currentOrder: readonly CachedVideo[]; videoOrder: PanelFeedSettings['videoOrder'] },
-): { currentOrder: readonly CachedVideo[] } {
+): readonly CachedVideo[] {
   if (settings.videoOrder !== 'shuffle') {
-    return { currentOrder: baseVideos };
+    return baseVideos;
   }
-  return {
-    currentOrder: previous?.videoOrder === 'shuffle' ? previous.currentOrder : shuffleVideos(baseVideos),
-  };
+  return previous?.videoOrder === 'shuffle' ? previous.currentOrder : shuffleVideos(baseVideos);
 }
 
 interface SearchEntry {

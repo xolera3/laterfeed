@@ -229,17 +229,13 @@ export function populateSyntheticFullFeedContinuation(action: unknown, context: 
       return true;
     }
 
-    const archivePlaylistId = context.bridgeData.cachePlaylistEditable === false ? '' : settings.archivePlaylistId;
     const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
-    const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, context.feedSession.fullFeedOffset, {
-      targetId,
-      continuationMode: 'finite',
-      themedPalette: context.feedSession.fullFeedThemedPalette,
-      menuLabels: context.feedSession.fullFeedMenuLabels,
-      playlistId: cachePlaylistId,
-      archivePlaylistId,
-      movedVideoIds: context.movedVideoIds,
-    });
+    const page = buildFullFeedPage(
+      context.feedSession.fullFeedVideos,
+      pageSize,
+      context.feedSession.fullFeedOffset,
+      buildFullFeedPageOptions(context, targetId, cachePlaylistId),
+    );
 
     payload.targetId = targetId;
     payload.continuationItems = page.items;
@@ -382,13 +378,9 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         cols() * FULL_FEED_ROWS_PER_PAGE,
         context.feedSession.fullFeedOffset,
         {
-          targetId: context.feedSession.targetId,
-          continuationMode: 'finite',
+          ...buildFullFeedPageOptions(context, context.feedSession.targetId, playlistId),
           themedPalette,
           menuLabels: context.feedSession.fullFeedMenuLabels ?? menuLabels,
-          playlistId,
-          archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
-          movedVideoIds: context.movedVideoIds,
         }
       );
       bindSyntheticContinuationCommands(feedItems, context.feedSession);
@@ -403,7 +395,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         themedPalette,
         menuLabels,
         playlistId,
-        archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
+        archivePlaylistId: getArchivePlaylistId(context.bridgeData),
         movedVideoIds: context.movedVideoIds,
       }) > 0;
     }
@@ -416,7 +408,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
           themedPalette,
           menuLabels,
           playlistId,
-          archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
+          archivePlaylistId: getArchivePlaylistId(context.bridgeData),
           movedVideoIds: context.movedVideoIds,
         }) > 0;
       }
@@ -426,7 +418,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         themedPalette,
         menuLabels,
         playlistId,
-        archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
+        archivePlaylistId: getArchivePlaylistId(context.bridgeData),
         movedVideoIds: context.movedVideoIds,
       }) > 0;
     }
@@ -436,7 +428,7 @@ function applyVideoInjection(feedItems: YtFeedItem[], videos: CachedVideo[], dat
         themedPalette,
         menuLabels,
         playlistId,
-        archivePlaylistId: context.bridgeData?.cachePlaylistEditable === false ? '' : settings.archivePlaylistId,
+        archivePlaylistId: getArchivePlaylistId(context.bridgeData),
         movedVideoIds: context.movedVideoIds,
       }) > 0;
     }
@@ -487,17 +479,33 @@ export function replaceFullFeedItems(context: ModifyContext, videos: readonly Ca
 
   context.feedSession.replaceFullFeedVideos(videos);
   const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
-  const page = buildFullFeedPage(context.feedSession.fullFeedVideos, pageSize, 0, {
-    targetId,
-    continuationMode: 'finite',
-    themedPalette: context.feedSession.fullFeedThemedPalette,
-    menuLabels: context.feedSession.fullFeedMenuLabels,
-    playlistId: cachePlaylistId,
-  });
+  const page = buildFullFeedPage(
+    context.feedSession.fullFeedVideos,
+    pageSize,
+    0,
+    buildFullFeedPageOptions(context, targetId, cachePlaylistId),
+  );
   context.feedSession.patchedResponses.add(page.items);
   bindSyntheticContinuationCommands(page.items, context.feedSession);
   context.feedSession.advanceOffset(page.nextOffset);
   return page.items;
+}
+
+function getArchivePlaylistId(bridgeData: BridgePayload | null): string {
+  if (!bridgeData || bridgeData.cachePlaylistEditable === false) return '';
+  return bridgeData.settings.archivePlaylistId;
+}
+
+function buildFullFeedPageOptions(context: ModifyContext, targetId: string | undefined, playlistId: string) {
+  return {
+    targetId,
+    continuationMode: 'finite' as const,
+    themedPalette: context.feedSession.fullFeedThemedPalette,
+    menuLabels: context.feedSession.fullFeedMenuLabels,
+    playlistId,
+    archivePlaylistId: getArchivePlaylistId(context.bridgeData),
+    movedVideoIds: context.movedVideoIds,
+  };
 }
 
 function resolveFullFeedOrder(bridgeData: BridgePayload, baseVideos: CachedVideo[]): {
@@ -505,8 +513,7 @@ function resolveFullFeedOrder(bridgeData: BridgePayload, baseVideos: CachedVideo
   source: FullFeedSource;
 } {
   const settings = pickPanelFeedSettings(bridgeData.settings);
-  const { currentOrder } = resolvePanelPresentation(baseVideos, settings);
-  const orderedVideos = [...currentOrder];
+  const orderedVideos = [...resolvePanelPresentation(baseVideos, settings)];
   return {
     orderedVideos,
     source: {

@@ -374,6 +374,34 @@ describe('custom row lifecycle and degradation', () => {
     const remountedSource = fake.searchSources[1]!;
     expect(remountedSource.settings.videoOrder).toBe('shuffle');
     expect(remountedSource.currentOrder.map(v => v.id)).toEqual(customOrder.map(v => v.id));
+
+    // A fresh feed (after disposing the prior mount) resets session Shuffle back to document settings
+    row.navigateStart();
+    row.resetAccount();
+    row.captureFeed({ items: [], horizontal: true });
+    row.refresh();
+    await tick();
+    expect(fake.searchSources[2]!.settings.videoOrder).toBe('default');
+  });
+
+  it('resets session Shuffle when a fresh feed replaces an unattached row', async () => {
+    row.refresh();
+    await tick();
+    const customOrder = [...bridge.videos].reverse();
+    fake.searchSources[0]!.onSettingsChange?.({ videoOrder: 'shuffle' }, customOrder);
+
+    // Simulate grid replacement before a new Home feed arrives
+    document.querySelector('ytd-rich-grid-renderer')?.remove();
+    row.beginFeed();
+    document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents" style="--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:4"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=native">Native</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
+    const nextCard = document.querySelector('ytd-rich-item-renderer')!;
+    vi.spyOn(nextCard, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 320));
+    Object.defineProperty(document.querySelector('#contents')!, 'clientWidth', { configurable: true, value: 1800 });
+    row.captureFeed({ items: [], horizontal: true });
+    await tick();
+
+    expect(fake.searchSources[1]!.settings.videoOrder).toBe('default');
+    expect(fake.searchSources[1]!.currentOrder.map(v => v.id)).toEqual(bridge.videos.map(v => v.id));
   });
 
   it('does not fight YouTube removing the row; a new navigation permits a new attempt', async () => {

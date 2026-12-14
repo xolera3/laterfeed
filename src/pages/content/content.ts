@@ -290,6 +290,18 @@ function listenForPlaylistVideoMoves(): void {
   });
 }
 
+function listenForSearchPanelVisibility(): void {
+  on(SET_SEARCH_PANEL_VISIBILITY_EVENT, async (rawData) => {
+    const result = v.safeParse(SearchPanelVisibilitySchema, rawData);
+    if (!result.success) return;
+    try {
+      await chrome.runtime.sendMessage(withStorageVersion({ type: 'SET_SEARCH_PANEL_VISIBILITY', payload: result.output }));
+    } catch (err) {
+      logger.error('Failed to save search panel visibility:', err);
+    }
+  });
+}
+
 // Opportunistic Sync: Signals the background script when the user actually looks at the tab.
 // This compensates for missed background periodic syncs (e.g. if the tab was suspended).
 async function requestOpportunisticSync(): Promise<boolean> {
@@ -368,11 +380,7 @@ listenForSessionInfo();
 listenForLogs();
 listenForVideoRemovals();
 listenForPlaylistVideoMoves();
-on(SET_SEARCH_PANEL_VISIBILITY_EVENT, async rawData => {
-  const result = v.safeParse(SearchPanelVisibilitySchema, rawData);
-  if (!result.success) return;
-  await chrome.runtime.sendMessage(withStorageVersion({ type: 'SET_SEARCH_PANEL_VISIBILITY', payload: result.output }));
-});
+listenForSearchPanelVisibility();
 initStorageBridgeSync();
 listenForTabMessages();
 // MAIN may have published before the isolated script could subscribe.

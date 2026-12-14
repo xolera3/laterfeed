@@ -145,13 +145,16 @@ describe('custom viewport observable behavior', () => {
     expect(failure).not.toHaveBeenCalled();
   });
 
-  it('ends the attempt when the masthead stays in its loading state', async () => {
+  it('reveals the healthy row after the probe budget even if the masthead stays unready', async () => {
     row.dispose();
     document.querySelector('#masthead-container #buttons')?.replaceChildren();
     mountRow(true, false);
-    await vi.advanceTimersByTimeAsync(3100);
+    await vi.advanceTimersByTimeAsync(2900);
     expect(row.getDiagnostics().ready).toBe(false);
-    expect(failure).toHaveBeenCalledWith('native-home-readiness-timeout');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(row.getDiagnostics().ready).toBe(true);
+    expect(getComputedStyle(row.root).visibility).toBe('visible');
+    expect(failure).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('waits for visible Home chips before the first paint with search open = %s', async open => {

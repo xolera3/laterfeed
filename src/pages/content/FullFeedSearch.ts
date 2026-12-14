@@ -1,5 +1,14 @@
-import { hasRenderedHomeMasthead, readVisibleHomeChips } from '../../adapters/youtube/homeReadiness';
-import { isAtSearchTriggerEdge, positionHorizontalSearchTrigger } from '../../adapters/youtube/horizontalSearchTrigger';
+import {
+  HOME_READINESS_TIMEOUT_MS,
+  isHomeControlsReady,
+  observeHomeOwnership,
+  observeHomeReadinessTargets,
+} from '../../adapters/youtube/homeReadiness';
+import {
+  observeSearchTriggerEnvironment,
+  positionHorizontalSearchTrigger,
+  resetHorizontalSearchTrigger,
+} from '../../adapters/youtube/horizontalSearchTrigger';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { isActivePage } from '../../shared/pageRouter';
@@ -9,13 +18,8 @@ import { createRowSearch, resolvePanelPresentation, type PanelFeedSettings, type
 import { HorizontalRowSearchPanel } from './HorizontalRowSearchPanel';
 
 const HOME = 'ytd-browse[page-subtype="home"]';
-const PROBE_TIMEOUT_MS = 3000;
 const WAIT_TIMEOUT_MS = 15_000;
 const TEXT_SEARCH_DEBOUNCE_MS = 180;
-const NATIVE_CONTROL_MUTATIONS: MutationObserverInit = {
-  childList: true, subtree: true, characterData: true,
-  attributes: true, attributeFilter: ['class', 'hidden', 'role', 'style'],
-};
 
 interface MountedSearch {
   root: HTMLElement;
@@ -25,12 +29,14 @@ interface MountedSearch {
   contents: HTMLElement;
   abort: AbortController;
   resize: ResizeObserver;
+  triggerEnv: { sync(): void };
   rowWidth: number;
   ltr: boolean;
   ready: boolean;
   active: boolean;
   needsTriggerPosition: boolean;
   probe: MutationObserver | null;
+  probeObserved: WeakSet<Node>;
   probeTimer: ReturnType<typeof setTimeout> | undefined;
   probeFrame: number;
   debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -192,6 +198,7 @@ export class FullFeedSearch {
       settingsChanged: (nextSettings, query) => this.handleSettingsChange(nextSettings, query),
       opened: (open, query) => this.handleVisibilityChange(open, query),
     });
+    panel.resize(rowWidth);
 
     const resize = new ResizeObserver(() => {
       try {
@@ -213,33 +220,25 @@ export class FullFeedSearch {
     });
     resize.observe(contents);
 
-    let atTop = isAtSearchTriggerEdge();
-    window.addEventListener('scroll', () => {
+    const triggerEnv = observeSearchTriggerEnvironment(root, signal, () => {
       const mount = this.mounted;
       if (!mount || !mount.active) return;
-      const next = isAtSearchTriggerEdge();
-      if (next === atTop) return;
-      atTop = next;
       mount.needsTriggerPosition = true;
       this.scheduleMountFrame(mount);
-    }, { passive: true, signal });
+    });
 
     const mount: MountedSearch = {
-      root, panel, home, grid, contents, abort, resize, rowWidth, ltr,
+      root, panel, home, grid, contents, abort, resize, triggerEnv, rowWidth, ltr,
       ready: false, active: true, needsTriggerPosition: true,
-      probe: null, probeTimer: undefined, probeFrame: 0,
+      probe: null, probeObserved: new WeakSet(), probeTimer: undefined, probeFrame: 0,
       debounceTimer: undefined, lastText: '', appliedQuery: null, isModifiedFeed: false,
     };
     this.mounted = mount;
 
-    this.removal = new MutationObserver(() => {
+    this.removal = observeHomeOwnership(home, grid, () => {
       this.updateMount();
       if (!this.navigating && !this.failed) this.refresh();
     });
-    this.removal.observe(grid, { childList: true });
-    if (grid.parentElement && grid.parentElement !== home) this.removal.observe(grid.parentElement, { childList: true });
-    this.removal.observe(home, { childList: true, attributes: true, attributeFilter: ['hidden', 'page-subtype'] });
-    if (home.parentElement) this.removal.observe(home.parentElement, { childList: true });
 
     this.startProbe(mount);
     this.renderMountFrame(mount);
@@ -247,12 +246,13 @@ export class FullFeedSearch {
 
   private startProbe(mount: MountedSearch): void {
     this.stopProbe(mount);
+    mount.probeObserved = new WeakSet();
     mount.probe = new MutationObserver(() => this.scheduleMountFrame(mount));
     mount.probe.observe(mount.grid, { childList: true });
     mount.probeTimer = setTimeout(() => {
       this.stopProbe(mount);
       this.scheduleMountFrame(mount);
-    }, PROBE_TIMEOUT_MS);
+    }, HOME_READINESS_TIMEOUT_MS);
   }
 
   private stopProbe(mount: MountedSearch): void {
@@ -264,11 +264,8 @@ export class FullFeedSearch {
 
   private canReveal(mount: MountedSearch): boolean {
     if (!mount.probe) return true;
-    const masthead = document.getElementById('masthead-container');
-    const header = mount.grid.querySelector(':scope > #header');
-    if (masthead) mount.probe.observe(masthead, NATIVE_CONTROL_MUTATIONS);
-    if (header) mount.probe.observe(header, NATIVE_CONTROL_MUTATIONS);
-    return Boolean(masthead && hasRenderedHomeMasthead(masthead) && header && readVisibleHomeChips(header));
+    observeHomeReadinessTargets(mount.probe, mount.probeObserved, mount.grid);
+    return isHomeControlsReady(mount.grid);
   }
 
   private scheduleMountFrame(mount: MountedSearch): void {
@@ -293,10 +290,11 @@ export class FullFeedSearch {
     }
     if (mount.needsTriggerPosition) {
       mount.needsTriggerPosition = false;
+      mount.triggerEnv.sync();
       if (!mount.panel.visible && mount.ltr) {
         positionHorizontalSearchTrigger(mount.root, mount.panel.trigger);
-      } else if (mount.panel.visible) {
-        mount.root.style.removeProperty('--ytwl-search-trigger-top');
+      } else {
+        resetHorizontalSearchTrigger(mount.root);
       }
       const inRow = !mount.panel.visible && mount.root.style.getPropertyValue('--ytwl-search-trigger-top') === '';
       mount.root.dataset.triggerLane = String(inRow);
@@ -335,6 +333,7 @@ export class FullFeedSearch {
       return;
     }
     mount.resize.observe(mount.contents);
+    mount.triggerEnv.sync();
     mount.needsTriggerPosition = true;
     if (!mount.ready) this.startProbe(mount);
     this.scheduleMountFrame(mount);
@@ -368,7 +367,7 @@ export class FullFeedSearch {
     mount.debounceTimer = undefined;
     mount.lastText = query.text;
 
-    const { currentOrder } = resolvePanelPresentation(source.baseVideos, settings, {
+    const currentOrder = resolvePanelPresentation(source.baseVideos, settings, {
       currentOrder: source.currentOrder,
       videoOrder: source.settings.videoOrder,
     });
