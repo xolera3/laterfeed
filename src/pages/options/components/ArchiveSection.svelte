@@ -22,7 +22,10 @@
   );
   const archiveDisplayName = $derived(
     archivePlaylistId
-      ? getPlaylistDisplayName(archivePlaylistId, store.settings.archivePlaylistTitle)
+      ? getPlaylistDisplayName(
+          archivePlaylistId,
+          store.settings.archivePlaylistTitle || store.getKnownPlaylistTitle(archivePlaylistId),
+        )
       : ''
   );
 
@@ -63,6 +66,16 @@
     cardTitle="Click to set destination playlist ID or URL"
     editTitle="Edit destination playlist"
     disabled={!store.canEdit}
+    picker={{
+      mode: 'destination',
+      sourcePlaylistId: store.settings.playlistId,
+      playlists: store.userPlaylists,
+      status: store.userPlaylistsStatus,
+      error: store.userPlaylistsError,
+      canRefresh: store.selectedAccountIsActive,
+      onOpen: () => { void store.loadUserPlaylists(); },
+      onRefresh: () => { void store.loadUserPlaylists({ force: true }); },
+    }}
     extractId={extractOptionalPlaylistId}
     onSave={saveArchivePlaylist}
   />

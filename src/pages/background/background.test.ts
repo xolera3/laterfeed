@@ -13,6 +13,7 @@ import * as storageMigrations from './storageMigrations';
 import { bgLogger } from './backgroundLogger';
 import * as supportRecorder from './supportRecorder';
 import * as playlistActions from './playlistActions';
+import * as userPlaylists from './userPlaylists';
 import type { AppSettings, LogEntry, SyncMeta, SyncResult } from '../../shared/types';
 
 const defaultSyncMeta: SyncMeta = {
@@ -95,6 +96,10 @@ vi.mock('./innertubeCache', () => ({
 vi.mock('./playlistActions', () => ({
   moveVideoToArchivePlaylist: vi.fn(async () => ({ ok: true })),
   verifyArchivePlaylist: vi.fn(async () => ({ status: 'verified', title: 'My Archive' })),
+}));
+
+vi.mock('./userPlaylists', () => ({
+  fetchUserPlaylists: vi.fn(async () => ({ ok: true, playlists: [] })),
 }));
 
 vi.mock('./commands', () => ({
@@ -404,6 +409,21 @@ describe('background service worker', () => {
       messageListener(verify, { id: chrome.runtime.id, url: chrome.runtime.getURL('src/pages/options/index.html') }, accepted);
       await vi.waitFor(() => expect(accepted).toHaveBeenCalledWith({ status: 'verified', title: 'My Archive' }));
       expect(playlistActions.verifyArchivePlaylist).toHaveBeenCalledWith('account-a||', 'PL_ARCH');
+    });
+
+    it('restricts FETCH_USER_PLAYLISTS to the options page and delegates valid requests', async () => {
+      const fetchMsg = { type: 'FETCH_USER_PLAYLISTS', dataSyncId: 'account-a||' };
+      const rejected = vi.fn();
+      messageListener(fetchMsg, youtubeTab, rejected);
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith({
+        ok: false, reason: 'unavailable', error: 'forbidden',
+      }));
+      expect(userPlaylists.fetchUserPlaylists).not.toHaveBeenCalled();
+
+      const accepted = vi.fn();
+      messageListener(fetchMsg, { id: chrome.runtime.id, url: chrome.runtime.getURL('src/pages/options/index.html') }, accepted);
+      await vi.waitFor(() => expect(accepted).toHaveBeenCalledWith({ ok: true, playlists: [] }));
+      expect(userPlaylists.fetchUserPlaylists).toHaveBeenCalledWith('account-a||');
     });
 
 

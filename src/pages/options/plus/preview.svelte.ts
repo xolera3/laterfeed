@@ -1,7 +1,7 @@
 import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
 import * as v from 'valibot';
 import type { LaterFeedPlusState } from '../../../shared/laterfeedPlus';
-import type { SyncType } from '../../../shared/types';
+import type { SyncType, UserPlaylist } from '../../../shared/types';
 import { accountSettingsKey, DEFAULT_SYNC_META } from '../../../shared/storage';
 import { SettingsStore } from '../stores/settings.svelte';
 import {
@@ -15,6 +15,92 @@ const PREVIEW_OFFER = {
   group: 'studio', plan: 'plus', billingType: 'one_time', amountMinor: 1000,
   currency: 'USD', trialDurationDays: 7,
 } satisfies Extract<PlusOfferState, { status: 'ready' }>['offer'];
+
+function previewThumb(bg: string, accent: string, stripe: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="${bg}"/><circle cx="122" cy="24" r="34" fill="${accent}" fill-opacity="0.32"/><rect x="14" y="54" width="68" height="8" rx="3" fill="${stripe}" fill-opacity="0.7"/><rect x="14" y="68" width="42" height="6" rx="3" fill="${stripe}" fill-opacity="0.38"/></svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+const PREVIEW_USER_PLAYLISTS: UserPlaylist[] = [
+  {
+    id: 'WL',
+    title: 'Watch Later',
+    thumbnailUrl: previewThumb('#182433', '#2b89f5', '#cfe5ff'),
+    videoCountText: '2,965 videos',
+    subtitle: 'Private',
+    kind: 'playlist',
+  },
+  {
+    id: 'PL_PREVIEW_LIBRARY',
+    title: 'Weekend Watchlist',
+    thumbnailUrl: previewThumb('#1f261e', '#4caf50', '#d8f3d9'),
+    videoCountText: '29 videos',
+    subtitle: 'Unlisted',
+    kind: 'playlist',
+  },
+  {
+    id: 'PL_PREVIEW_ARCHIVE',
+    title: 'Archive',
+    thumbnailUrl: previewThumb('#28211b', '#c5a66b', '#f2e4c7'),
+    videoCountText: '14 videos',
+    subtitle: 'Private',
+    kind: 'playlist',
+  },
+  {
+    id: 'PL_PREVIEW_EMPTY',
+    title: 'Quick Notes (No Thumbnail)',
+    videoCountText: '1 video',
+    subtitle: 'Private',
+    kind: 'playlist',
+  },
+  {
+    id: 'LL',
+    title: 'Liked Videos',
+    thumbnailUrl: previewThumb('#2c1c23', '#e05378', '#f8d4de'),
+    videoCountText: '2,046 videos',
+    subtitle: 'Private',
+    kind: 'playlist',
+  },
+  {
+    id: 'PL_PREVIEW_SAVED',
+    title: 'Deep Dive Systems Architecture & Performance Talks',
+    thumbnailUrl: previewThumb('#1e2230', '#7c8cf8', '#dde1ff'),
+    videoCountText: '42 videos',
+    subtitle: 'Systems Conf',
+    kind: 'playlist',
+  },
+  {
+    id: 'PL_PREVIEW_COURSE',
+    title: 'Distributed Systems (Spring Semester)',
+    thumbnailUrl: previewThumb('#1b2a2d', '#38b2ac', '#ccf2f0'),
+    videoCountText: '12 lessons',
+    subtitle: 'CS Lectures',
+    kind: 'course',
+  },
+  {
+    id: 'PL_PREVIEW_PODCAST',
+    title: 'Engineering Weekly',
+    thumbnailUrl: previewThumb('#291f2e', '#b37feb', '#eadbfa'),
+    videoCountText: '147 episodes',
+    subtitle: 'DevCast',
+    kind: 'podcast',
+  },
+  {
+    id: 'RD_PREVIEW_MIX',
+    title: 'Mix – Ambient Focus',
+    thumbnailUrl: previewThumb('#23202a', '#9580ff', '#ded7ff'),
+    subtitle: 'Lofi, Synthwave and more',
+    kind: 'mix',
+  },
+  {
+    id: 'YS',
+    title: 'Saved Shorts',
+    thumbnailUrl: previewThumb('#2e1c1c', '#ff4d4d', '#ffd6d6'),
+    videoCountText: '3 videos',
+    subtitle: 'Private',
+    kind: 'shorts',
+  },
+];
 
 /** A UI-only service stub. It never reads or writes chrome.storage. */
 export class PlusPreviewStore extends SettingsStore implements PlusFlow {
@@ -42,6 +128,9 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
   onRequest = () => { window.location.hash = 'plus'; };
   private stopPreviewListener: (() => void) | undefined;
   private previewSyncTimer: ReturnType<typeof setTimeout> | undefined;
+  private previewPickerMode: 'ready' | 'loading' | 'error' | 'empty' = 'ready';
+  private previewPlaylistsAccountId: string | null = null;
+  private previewPlaylistsTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
@@ -54,6 +143,10 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     if (offer === 'loading') this.offerState = { status: 'loading' };
     if (offer === 'unavailable') this.offerState = { status: 'unavailable', reason: 'unavailable' };
     if (offer === 'paused') this.offerState = { status: 'ready', offer: PREVIEW_OFFER, checkoutPaused: true };
+    const picker = new SvelteURLSearchParams(window.location.search).get('picker');
+    if (picker === 'loading' || picker === 'error' || picker === 'empty') {
+      this.previewPickerMode = picker;
+    }
     switch (new SvelteURLSearchParams(window.location.search).get('ui')) {
       case 'checking': this.initialized = false; break;
       case 'signing-in': this.busy = true; this.progress = 'signing-in'; break;
@@ -90,6 +183,10 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.displayedAccountId = state.selectedAccountId;
     this.settings = state.accountSettings.profiles[accountSettingsKey(state.selectedAccountId)].settings;
     this.syncMeta = this.selectedAccountIsActive ? state.syncMeta : { ...DEFAULT_SYNC_META };
+    if (this.previewPlaylistsAccountId !== null && this.previewPlaylistsAccountId !== this.selectedAccountId) {
+      this.previewPlaylistsAccountId = null;
+      this.resetUserPlaylistsCache();
+    }
     this.access = state.access;
     this.phase = state.phase;
   }
@@ -128,6 +225,54 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
     this.simulateSync('full');
   }
 
+  override async saveArchivePlaylistId(archivePlaylistId: string): Promise<void> {
+    this.updateSetting('archivePlaylistId', archivePlaylistId);
+    this.updateSetting(
+      'archivePlaylistTitle',
+      archivePlaylistId ? (this.getKnownPlaylistTitle(archivePlaylistId) ?? '') : '',
+    );
+    await this.save();
+  }
+
+  override async loadUserPlaylists(options?: { force?: boolean }): Promise<void> {
+    const accountId = this.selectedAccountId;
+    if (!accountId || !this.selectedAccountIsActive) {
+      this.resetUserPlaylistsCache();
+      this.userPlaylistsStatus = 'error';
+      this.userPlaylistsError = 'Open this account on YouTube to load playlists.';
+      return;
+    }
+    if (!options?.force && this.userPlaylistsStatus === 'loaded' && this.previewPlaylistsAccountId === accountId) {
+      return;
+    }
+
+    clearTimeout(this.previewPlaylistsTimer);
+    this.previewPlaylistsAccountId = accountId;
+    this.userPlaylistsStatus = 'loading';
+    this.userPlaylistsError = null;
+    if (this.previewPickerMode === 'loading') {
+      this.userPlaylists = [];
+      return;
+    }
+
+    await new Promise<void>(resolve => {
+      this.previewPlaylistsTimer = setTimeout(() => {
+        if (this.previewPickerMode === 'error') {
+          this.userPlaylists = [];
+          this.userPlaylistsStatus = 'error';
+          this.userPlaylistsError = 'Could not load playlists from YouTube.';
+        } else if (this.previewPickerMode === 'empty') {
+          this.userPlaylists = [];
+          this.userPlaylistsStatus = 'loaded';
+        } else {
+          this.userPlaylists = PREVIEW_USER_PLAYLISTS;
+          this.userPlaylistsStatus = 'loaded';
+        }
+        resolve();
+      }, 120);
+    });
+  }
+
   override triggerSync(type: 'FULL_SYNC' | 'MANUAL_SYNC'): void {
     if (this.canSync && !this.isSyncing) this.simulateSync(type === 'FULL_SYNC' ? 'full' : 'quick');
   }
@@ -158,6 +303,7 @@ export class PlusPreviewStore extends SettingsStore implements PlusFlow {
 
   override destroy(): void {
     clearTimeout(this.previewSyncTimer);
+    clearTimeout(this.previewPlaylistsTimer);
     this.stopPreviewListener?.();
     super.destroy();
   }

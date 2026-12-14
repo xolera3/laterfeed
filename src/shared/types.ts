@@ -177,6 +177,21 @@ export type VerifyArchivePlaylistResult =
   | { status: 'invalid'; error: string }
   | { status: 'skipped' };
 
+export type UserPlaylistKind = 'playlist' | 'course' | 'podcast' | 'mix' | 'shorts';
+
+export interface UserPlaylist {
+  id: string;
+  title: string;
+  thumbnailUrl?: string;
+  videoCountText?: string;
+  subtitle?: string;
+  kind: UserPlaylistKind;
+}
+
+export type FetchUserPlaylistsResult =
+  | { ok: true; playlists: UserPlaylist[] }
+  | { ok: false; reason: 'inactive-account' | 'signed-out' | 'unavailable'; error: string };
+
 export interface YtWindow extends Window {
   ytInitialData?: unknown;
   ytcfg?: {

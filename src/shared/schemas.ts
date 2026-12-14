@@ -70,6 +70,10 @@ export const ExtensionMessageSchema = v.variant('type', [
     dataSyncId: DataSyncIdSchema,
     playlistId: PlaylistIdSchema,
   }),
+  v.object({
+    type: v.literal('FETCH_USER_PLAYLISTS'),
+    dataSyncId: DataSyncIdSchema,
+  }),
   v.object({ type: v.literal('APPEND_LOG'), payload: LogEntrySchema }),
 ]);
 

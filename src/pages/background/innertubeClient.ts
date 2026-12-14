@@ -66,17 +66,21 @@ function getRequestPath(input: RequestInfo | URL): string {
 export async function createWatchLaterClient(
   sapisidCookie: string,
   sessionInfo: SessionInfo,
-  playlistId: string,
+  playlistId: string | undefined,
   signal: AbortSignal,
+  clientType: ClientType = ClientType.MWEB,
 ): Promise<Innertube> {
+  const referer = playlistId
+    ? `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`
+    : 'https://www.youtube.com/feed/playlists';
   applyInnertubeOverrides(await getEffectiveClientVersion());
   return Innertube.create({
     retrieve_player: false,
     retrieve_innertube_config: false,
     cache: innertubeCache,
     enable_session_cache: true,
-    // MWEB yields high-quality thumbnails (unlike WEB's 100 low-quality items).
-    client_type: ClientType.MWEB,
+    // MWEB yields high-quality thumbnails for playlist items; FEplaylist_aggregation requires WEB on www.youtube.com.
+    client_type: clientType,
     cookie: sapisidCookie,
     account_index: sessionInfo.sessionIndex ?? undefined,
     on_behalf_of_user: sessionInfo.delegatedSessionId,
@@ -86,7 +90,7 @@ export async function createWatchLaterClient(
       // headers that the library skips (it only sets Origin on server-side).
       const headers = new Headers(init?.headers);
       headers.set('Origin', 'https://www.youtube.com');
-      headers.set('Referer', `https://www.youtube.com/playlist?list=${playlistId}`);
+      headers.set('Referer', referer);
       headers.set('X-Origin', 'https://www.youtube.com');
       headers.set('X-Youtube-Bootstrap-Logged-In', 'true');
 

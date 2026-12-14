@@ -113,4 +113,36 @@ describe('ArchiveSection Component', () => {
     render(ArchiveSection, { store: readOnlyStore });
     expect(screen.getByText('Moving videos is unavailable for a read-only playlist.')).toBeInTheDocument();
   });
+
+  it('disables only guaranteed-ineligible destination playlists and delegates other choices to stage-2 verification', async () => {
+    const store = createMockStore({ playlistId: 'WL' });
+    store.userPlaylists = [
+      { id: 'WL', title: 'Watch Later', videoCountText: '12 videos', subtitle: 'Private', kind: 'playlist' },
+      { id: 'PL_ARCHIVE', title: 'Archive', videoCountText: '4 videos', subtitle: 'Private', kind: 'playlist' },
+      { id: 'LL', title: 'Liked Videos', videoCountText: '50 videos', subtitle: 'Private', kind: 'playlist' },
+      { id: 'PL_COLLAB', title: 'Shared Playlist', videoCountText: '10 videos', subtitle: 'Creator', kind: 'playlist' },
+      { id: 'RD_MIX', title: 'Mix – Demo', subtitle: 'Artist', kind: 'mix' },
+      { id: 'YS', title: 'Saved Shorts', videoCountText: '3 videos', subtitle: 'Private', kind: 'shorts' },
+    ];
+    store.userPlaylistsStatus = 'loaded';
+    vi.spyOn(store, 'loadUserPlaylists').mockResolvedValue();
+
+    render(ArchiveSection, { store });
+    await fireEvent.click(screen.getByTitle('Edit destination playlist'));
+
+    expect(screen.getByRole('option', { name: /Watch Later/i })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: /Liked Videos/i })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: /Mix – Demo/i })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: /Saved Shorts/i })).toHaveAttribute('aria-disabled', 'true');
+
+    await fireEvent.click(screen.getByRole('option', { name: /Liked Videos/i }));
+    expect(store.saveArchivePlaylistId).not.toHaveBeenCalled();
+
+    // Shared / third-party playlists stay selectable so stage-2 VERIFY_ARCHIVE_PLAYLIST checks real editability.
+    const sharedOption = screen.getByRole('option', { name: /Shared Playlist/i });
+    expect(sharedOption).toHaveAttribute('aria-disabled', 'false');
+    await fireEvent.click(sharedOption);
+    expect(store.saveArchivePlaylistId).toHaveBeenCalledExactlyOnceWith('PL_COLLAB');
+    expect(screen.getByText('Shared Playlist')).toBeInTheDocument();
+  });
 });

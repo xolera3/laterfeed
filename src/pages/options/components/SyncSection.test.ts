@@ -272,4 +272,46 @@ describe('SyncSection', () => {
     expect(screen.getByText('Liked Videos')).toBeInTheDocument();
     expect(screen.getByTitle('Open playlist on YouTube')).toHaveAttribute('href', 'https://www.youtube.com/playlist?list=LL');
   });
+
+  it('opens the playlist picker, disables unsupported entries, selects a playlist, and resolves its title immediately', async () => {
+    const store = createMockStore();
+    store.userPlaylists = [
+      { id: 'WL', title: 'Watch Later', videoCountText: '12 videos', subtitle: 'Private', kind: 'playlist' },
+      { id: 'PL_PICKS', title: 'Weekend Picks', videoCountText: '8 videos', subtitle: 'Unlisted', kind: 'playlist' },
+      { id: 'RD_MIX', title: 'Mix – Demo', subtitle: 'Artist', kind: 'mix' },
+      { id: 'YS', title: 'Saved Shorts', videoCountText: '3 videos', subtitle: 'Private', kind: 'shorts' },
+    ];
+    store.userPlaylistsStatus = 'loaded';
+    const loadSpy = vi.spyOn(store, 'loadUserPlaylists').mockImplementation(async (options) => {
+      if (options?.force) {
+        store.userPlaylistsStatus = 'loading';
+      }
+    });
+
+    render(SyncSection, { store });
+    await fireEvent.click(screen.getByTitle('Edit playlist'));
+
+    expect(loadSpy).toHaveBeenCalledOnce();
+    const mixOption = screen.getByRole('option', { name: /Mix – Demo/i });
+    const shortsOption = screen.getByRole('option', { name: /Saved Shorts/i });
+    expect(mixOption).toHaveAttribute('aria-disabled', 'true');
+    expect(shortsOption).toHaveAttribute('aria-disabled', 'true');
+
+    await fireEvent.click(mixOption);
+    expect(store.savePlaylistId).not.toHaveBeenCalled();
+
+    const refreshBtn = screen.getByTitle('Refresh playlists');
+    refreshBtn.focus();
+    await fireEvent.click(refreshBtn);
+    expect(loadSpy).toHaveBeenCalledWith({ force: true });
+    expect(refreshBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(refreshBtn).not.toBeDisabled();
+    expect(screen.getByRole('listbox', { name: 'Your YouTube playlists' })).toBeInTheDocument();
+    store.userPlaylistsStatus = 'loaded';
+
+    await fireEvent.click(screen.getByRole('option', { name: /Weekend Picks/i }));
+    expect(store.savePlaylistId).toHaveBeenCalledExactlyOnceWith('PL_PICKS');
+    expect(screen.getByText('Weekend Picks')).toBeInTheDocument();
+    expect(screen.getByText('PL_PICKS')).toBeInTheDocument();
+  });
 });
