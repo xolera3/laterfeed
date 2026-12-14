@@ -49,9 +49,9 @@
 
 <section class="settings-group">
   <div class="group-header">
-    <h2>Move to Playlist</h2>
+    <h2>Video Actions</h2>
   </div>
-  <p class="section-intro">Move videos to another playlist in one click. Clear to turn off.</p>
+  <p class="section-intro">Button on YouTube cards to move saved videos to another playlist. Leave empty to hide.</p>
 
   <PlaylistCardField
     playlistId={archivePlaylistId}

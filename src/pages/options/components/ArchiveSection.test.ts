@@ -32,7 +32,7 @@ describe('ArchiveSection Component', () => {
     const store = createMockStore();
     render(ArchiveSection, { store });
 
-    expect(screen.getByText('Move to Playlist')).toBeInTheDocument();
+    expect(screen.getByText('Video Actions')).toBeInTheDocument();
     expect(screen.getByText('Add a destination playlist')).toBeInTheDocument();
     expect(screen.queryByTitle('Open playlist on YouTube')).not.toBeInTheDocument();
   });
