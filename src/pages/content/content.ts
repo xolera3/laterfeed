@@ -179,8 +179,10 @@ async function reportPageSession(): Promise<void> {
     return null;
   })) as SessionReportResult | null;
   if (pageSession !== observed) return;
-  await dispatchBridgeData();
-  if (pageSession !== observed) return;
+  if (response?.status !== 'unchanged') {
+    await dispatchBridgeData();
+    if (pageSession !== observed) return;
+  }
   const started = await requestOpportunisticSync();
   if (started && pageSession === observed && response?.status === 'transitioned' && lastKnownCacheStatus === 'pending-sync') {
     showNotification('Syncing Watch Later…', { duration: 15000, id: SYNC_TOAST_ID });

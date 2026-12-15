@@ -77,6 +77,7 @@ function initMainWorld(): void {
       if (!bridgeData?.cacheOwnerDataSyncId || !bridgeData.cachePlaylistId || !isCacheOwnerValid(getModifyContext())) return;
       bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
       sessionManager.removeVideo(videoId);
+      customRow.videoRemoved(videoId);
       customRow.refresh();
       fullFeedSearch.videoRemoved();
       fullFeedSearch.refresh();
@@ -257,6 +258,7 @@ function initMainWorld(): void {
       if (!bridgeData?.cacheOwnerDataSyncId || !bridgeData.cachePlaylistId || !isCacheOwnerValid(getModifyContext())) return;
       bridgeData.videos = bridgeData.videos.filter(video => video.id !== videoId);
       sessionManager.removeVideo(videoId);
+      customRow.videoRemoved(videoId);
       customRow.refresh();
       fullFeedSearch.videoRemoved();
       fullFeedSearch.refresh();

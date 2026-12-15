@@ -124,6 +124,16 @@ export class CustomHorizontalRow {
     this.refresh();
   }
 
+  videoRemoved(videoId: string): void {
+    if (this.sessionPresentation) {
+      this.sessionPresentation = {
+        ...this.sessionPresentation,
+        currentOrder: this.sessionPresentation.currentOrder.filter(video => video.id !== videoId),
+      };
+    }
+    this.mounted?.view.videoRemoved(videoId);
+  }
+
   refresh(): void {
     if (this.frame) return;
     // Keep native feed rendering outside this task; failures cannot escape its boundary.

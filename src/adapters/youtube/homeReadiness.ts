@@ -18,20 +18,21 @@ export function isPainted(element: Element): boolean {
 }
 
 export function readVisibleHomeChips(container: Element) {
-  const bar = container.querySelector(CHIP_BAR);
-  const tablist = bar?.querySelector('[role="tablist"]');
+  const legacyBar = container.querySelector(CHIP_BAR);
+  const tablist = (legacyBar ?? container).querySelector('[role="tablist"]');
   const firstTab = tablist?.querySelector('[role="tab"]');
-  if (!bar || !tablist || !firstTab?.textContent?.trim() || !isPainted(firstTab)) return null;
+  if (!tablist || !firstTab?.textContent?.trim() || !isPainted(firstTab)) return null;
+  const bar = legacyBar ?? tablist.parentElement ?? tablist;
   return { bar, tablist };
 }
 
 function hasRenderedHomeMasthead(container: Element): boolean {
-  const masthead = container.querySelector('ytd-masthead');
-  if (!masthead) return false;
-  const logo = masthead.querySelector('ytd-topbar-logo-renderer a[href]');
+  const masthead = container.querySelector('ytd-masthead') ?? container;
+  const logo = masthead.querySelector('ytd-topbar-logo-renderer a[href], a#logo[href], a[href="/"]');
+  const endActions = masthead.querySelectorAll('#end #buttons :is(button, a[href]), #end :is(button, a[href])');
   return Boolean(logo && isPainted(logo)
     && Array.from(masthead.querySelectorAll(SEARCH_CONTROL)).some(isPainted)
-    && Array.from(masthead.querySelectorAll('#end #buttons :is(button, a[href])')).some(isPainted));
+    && Array.from(endActions).some(isPainted));
 }
 
 function hasSettledVisibleRecommendation(reference: Element): boolean {

@@ -196,7 +196,18 @@ describe('menuCreator', () => {
       expect(moveItem.targetId).toBe(`ytwl-move-to-archive:${mockVideo.id}`);
       expect(moveItem.themedLeadingImage.image.sources[0].url).toMatch(/^data:image\/svg\+xml,/);
       expect(moveItem.themedLeadingImage.darkThemeImage.sources[0].url).toMatch(/^data:image\/svg\+xml,/);
-      expect(moveItem.rendererContext).toBeUndefined();
+      expect(moveItem.rendererContext).toEqual({
+        commandContext: {
+          onTap: {
+            innertubeCommand: {
+              signalServiceEndpoint: {
+                signal: 'CLIENT_SIGNAL',
+                actions: [],
+              },
+            },
+          },
+        },
+      });
     });
   });
 

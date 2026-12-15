@@ -184,13 +184,16 @@ export class FullFeedSearch {
       return;
     }
     const geometry = readNativeGridGeometry(contents);
-    if (!geometry) {
+    const fallback = !geometry && this.needsUnfilteredReload ? readFallbackWidth(contents) : null;
+    if (!geometry && !fallback) {
       this.wait('native-geometry-unavailable');
       return;
     }
 
+    const rowWidth = geometry ? geometry.rowWidth : fallback!.width;
+    const ltr = geometry ? geometry.direction !== 'rtl' : fallback!.ltr;
     this.stopWaiting();
-    this.mountPanel(home, grid, contents, geometry.rowWidth, geometry.direction !== 'rtl',
+    this.mountPanel(home, grid, contents, rowWidth, ltr,
       bridge.searchPanelVisible ?? true, source.settings, source.baseVideos.some(isInProgressVideo));
     if (this.needsUnfilteredReload && this.mounted) {
       this.needsUnfilteredReload = false;

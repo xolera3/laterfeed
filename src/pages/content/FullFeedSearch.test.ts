@@ -241,6 +241,34 @@ describe('FullFeedSearch', () => {
     expect(context.feedSession.fullFeedVideos).toHaveLength(3);
   });
 
+  it('recovers and reloads unfiltered feed when returning from a topic chip after a 0-match search cleared #contents', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(reloadActions).toHaveLength(1);
+    expect(reloadActions[0].continuationItems).toEqual([]);
+
+    // YouTube cleared #contents for the 0-match result and kept it empty when returning to All
+    contents.replaceChildren();
+    context.feedSession.setNativeChipActive(true);
+    search.nativeChipChanged(true);
+    await tick();
+    expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();
+
+    context.feedSession.setNativeChipActive(false);
+    search.nativeChipChanged(false);
+    await tick();
+    expect(grid.querySelector('.ytwl-full-feed-search')).not.toBeNull();
+    expect(reloadActions).toHaveLength(2);
+    expect(reloadActions[1].continuationItems).toHaveLength(3);
+    expect(context.feedSession.fullFeedVideos).toHaveLength(3);
+  });
+
   it('remounts cleanly on beginFeed while preserving search across cached Home navigation', async () => {
     mountHomeShell();
     search.refresh();

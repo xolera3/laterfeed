@@ -24,6 +24,7 @@ vi.mock('./CustomHorizontalRow', () => ({
     nativeChipChanged() {}
     navigateStart() {}
     navigateFinish() {}
+    videoRemoved() {}
     resetAccount() {}
     getDiagnostics() { return { state: 'not-selected', attached: false, cardCount: 0 }; }
   },

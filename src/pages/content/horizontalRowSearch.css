@@ -180,7 +180,8 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   min-width: 0;
   max-width: 296px;
   height: 40px;
-  padding: 0 8px 0 16px;
+  padding-block: 0;
+  padding-inline: 16px 8px;
   border: 1px solid var(--ytwl-searchbox-border);
   border-radius: 40px;
   background: var(--ytwl-searchbox-field);
@@ -395,7 +396,8 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-duration-custom-group[data-active='true'] .ytwl-duration-more {
-  padding: 0 5px 0 8px;
+  padding-block: 0;
+  padding-inline: 8px 5px;
   border-start-end-radius: 0;
   border-end-end-radius: 0;
   background: transparent;
@@ -419,7 +421,10 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   width: 22px;
   height: 26px;
   padding: 0;
-  border-radius: 0 6px 6px 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
   background: transparent;
   color: inherit;
 }
@@ -801,7 +806,8 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 
 .ytwl-search-duration-chip-group[data-active='true'] .ytwl-search-duration {
   min-width: 0;
-  padding: 0 8px 0 10px;
+  padding-block: 0;
+  padding-inline: 10px 8px;
   border-start-end-radius: 0;
   border-end-end-radius: 0;
   background: transparent;
@@ -823,7 +829,10 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   width: 28px;
   height: 32px;
   padding: 0;
-  border-radius: 0 8px 8px 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
   background: transparent;
   color: inherit;
 }

@@ -421,6 +421,11 @@ export class DurationRangeControl {
       this.clearDrag(event.pointerId);
     }, { signal });
 
+    this.sliderTrack.addEventListener('lostpointercapture', (event) => {
+      if (this.dragPointerId !== event.pointerId) return;
+      this.clearDrag(event.pointerId);
+    }, { signal });
+
     const ticks = document.createElement('div');
     ticks.className = 'ytwl-duration-slider-ticks';
     for (let index = 0; index < DURATION_STOPS.length; index++) {
@@ -449,6 +454,7 @@ export class DurationRangeControl {
   }
 
   setRange(range: DurationRange | null): void {
+    if (this.draftStops === null && durationRangesEqual(this.range, range)) return;
     this.range = range ? { ...range } : null;
     this.draftStops = null;
     this.render();
@@ -505,6 +511,7 @@ export class DurationRangeControl {
       }
 
       event.preventDefault();
+      event.stopPropagation();
       if (nextMin === minIndex && nextMax === maxIndex) return;
       this.commitRange(rangeFromStops(nextMin, nextMax), { closeMenu: false });
     }, { signal });

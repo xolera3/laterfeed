@@ -265,4 +265,31 @@ describe('userPlaylists', () => {
       'YouTube returned a playlist list response without contents',
     );
   });
+
+  it('returns already-fetched playlists when a continuation page fails', async () => {
+    vi.mocked(loadSessionInfo).mockResolvedValue({ sessionIndex: 0, dataSyncId: 'acct-1' });
+    vi.mocked(buildSapisidCookie).mockResolvedValue('SAPISID=test');
+
+    const lockup1 = parseLockup(makeLockupRaw({ contentId: 'WL', title: 'Watch Later' }));
+    const page1 = {
+      page: { contents: {} },
+      playlists: [lockup1],
+      has_continuation: true,
+      getContinuation: vi.fn().mockRejectedValue(new Error('Network timeout')),
+    };
+    vi.mocked(createWatchLaterClient).mockResolvedValue({
+      getPlaylists: vi.fn().mockResolvedValue(page1),
+    } as never);
+
+    const result = await fetchUserPlaylists('acct-1');
+    expect(result).toEqual({
+      ok: true,
+      playlists: [expect.objectContaining({ id: 'WL', title: 'Watch Later' })],
+    });
+    expect(bgLogger.warn).toHaveBeenCalledWith(
+      'Playlists',
+      'Failed to load next playlist page; returning partial list',
+      expect.any(Error),
+    );
+  });
 });

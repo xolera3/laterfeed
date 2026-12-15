@@ -244,6 +244,20 @@ function buildMoveToArchiveMenuItem(video: CachedVideo) {
           sources: [{ url: ARCHIVE_DARK_ICON_URL, width: 24, height: 24 }],
         },
       },
+      // Supply a client-only no-op command so Wiz renders the item as interactive and keyboard-focusable;
+      // archiveActionHandler intercepts the click in capture phase.
+      rendererContext: {
+        commandContext: {
+          onTap: {
+            innertubeCommand: {
+              signalServiceEndpoint: {
+                signal: 'CLIENT_SIGNAL',
+                actions: [],
+              },
+            },
+          },
+        },
+      },
     },
   };
 }

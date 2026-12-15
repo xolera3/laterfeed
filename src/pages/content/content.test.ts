@@ -77,8 +77,11 @@ describe('profile-bound isolated content bridge', () => {
   it('starts native until page identity is available, then loads that profile explicitly', async () => {
     expect(latestBridge().settings.enabled).toBe(false);
     expect(latestBridge().videos).toEqual([]);
+    boundary.dispatch.mockClear();
     await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     expect(storage.loadAccountSnapshot).toHaveBeenLastCalledWith('profile-a||');
+    // Unchanged session report does not re-read/re-post the full video cache a second time.
+    expect(boundary.dispatch).toHaveBeenCalledTimes(1);
     expect(latestBridge()).toMatchObject({ settingsAccountId: 'profile-a||', cacheOwnerDataSyncId: 'profile-a||', settings: { displayMode: 'mixed' } });
     expect(latestBridge().videos.map(video => video.id)).toEqual(['saved-a']);
   });

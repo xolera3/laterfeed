@@ -704,4 +704,56 @@ describe('custom viewport observable behavior', () => {
     viewport.dispatchEvent(afterDispose);
     expect(afterDispose.defaultPrevented).toBe(false);
   });
+
+  it('removes videos from the mounted row and search state without resurrecting them on scroll', async () => {
+    row.dispose();
+    mountRow(true, true);
+    await tick();
+    const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track')!;
+    const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
+    expect(renderedIds().slice(0, 3)).toEqual(['video0', 'video1', 'video2']);
+
+    row.videoRemoved('video0');
+    await tick();
+    expect(renderedIds().slice(0, 3)).toEqual(['video1', 'video2', 'video3']);
+
+    // Scrolling away and back must not resurrect the removed card
+    viewport.scrollLeft = 20 * 436;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    viewport.scrollLeft = 0;
+    viewport.dispatchEvent(new Event('scroll'));
+    await tick();
+    expect(renderedIds()).not.toContain('video0');
+
+    // Active search count also updates when a matching video is removed
+    const field = row.root.querySelector<HTMLInputElement>('input[type=search]')!;
+    field.value = 'Tail Channel';
+    field.dispatchEvent(new Event('input'));
+    await tick();
+    expect(row.root.querySelector('.ytwl-search-count')?.textContent).toBe('1 result');
+    row.videoRemoved('video4999');
+    await tick();
+    expect(row.root.querySelector('.ytwl-search-empty')).toHaveProperty('hidden', false);
+  });
+
+  it('reveals immediately with Wiz-style masthead and chip bar without Polymer tags', async () => {
+    row.dispose();
+    document.getElementById('masthead-container')!.innerHTML = '<div class="wiz-masthead"><a href="/">YouTube</a>'
+      + '<div role="search"><input role="combobox"></div><div id="end"><button>Account</button></div></div>';
+    for (const control of document.querySelectorAll<HTMLElement>('#masthead-container a, #masthead-container input, #masthead-container button')) {
+      vi.spyOn(control, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 32, 32));
+      vi.spyOn(control, 'checkVisibility').mockReturnValue(true);
+    }
+    const header = document.getElementById('header')!;
+    header.innerHTML = '<yt-chip-bar-view-model><div role="tablist"><button role="tab">All</button></div></yt-chip-bar-view-model>';
+    const tab = header.querySelector<HTMLElement>('[role="tab"]')!;
+    vi.spyOn(tab, 'checkVisibility').mockReturnValue(true);
+    vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(new DOMRect(264, 68, 40, 32));
+
+    mountRow(true, true);
+    await tick();
+    expect(row.getDiagnostics().ready).toBe(true);
+    expect(getComputedStyle(row.root).visibility).toBe('visible');
+  });
 });

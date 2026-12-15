@@ -197,6 +197,7 @@ export class HorizontalRowView {
       const amount = moves[event.key];
       if (amount === undefined) return;
       event.preventDefault();
+      event.stopPropagation();
       this.move(amount, event.key !== 'Home' && event.key !== 'End');
     }, { signal });
     this.root.addEventListener('click', (event) => {
@@ -633,6 +634,28 @@ export class HorizontalRowView {
     this.scrolling = smooth && 'onscrollend' in this.viewport && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.viewport.scrollTo({ left, behavior: this.scrolling ? 'smooth' : 'instant' });
     this.offset = this.viewport.scrollLeft;
+  }
+
+  videoRemoved(videoId: string): void {
+    if (this.disposed) return;
+    const nextOrdinary = this.ordinaryVideos.filter(video => video.id !== videoId);
+    const changedOrdinary = nextOrdinary.length !== this.ordinaryVideos.length;
+    if (this.searchSource) {
+      const nextBase = this.searchSource.baseVideos.filter(video => video.id !== videoId);
+      const nextOrder = this.searchSource.currentOrder.filter(video => video.id !== videoId);
+      if (nextBase.length !== this.searchSource.baseVideos.length || nextOrder.length !== this.searchSource.currentOrder.length) {
+        this.searchSource = { ...this.searchSource, baseVideos: nextBase, currentOrder: nextOrder };
+        this.runSearch = undefined;
+      }
+    }
+    if (!changedOrdinary) return;
+    this.ordinaryVideos = nextOrdinary;
+    if (this.searchSource && this.searchPanel?.visible) {
+      this.searchUpdate = this.appliedSearch ?? DEFAULT_ROW_SEARCH_QUERY;
+    } else {
+      this.replaceVideos(nextOrdinary, this.filteredOffset(nextOrdinary));
+    }
+    this.schedule();
   }
 
   dispose(): void {

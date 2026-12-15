@@ -34,6 +34,7 @@ vi.mock('./HorizontalRowView', () => ({
     mount() { this.contents.before(this.root); }
     get isAttached() { return this.root.isConnected && this.contents.isConnected && this.root.parentElement === this.contents.parentElement; }
     setActive(active: boolean) { fake.activity(active); }
+    videoRemoved() {}
     dispose() { fake.disposals(); this.root.remove(); }
   },
 }));
