@@ -67,7 +67,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   position: absolute;
   z-index: 3;
   inset-inline-end: 0;
-  top: 0;
+  top: -6px;
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -79,6 +79,10 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   background: transparent;
   color: var(--ytwl-search-ink);
   cursor: pointer;
+}
+
+.ytwl-search-trigger[data-at-top='true'] {
+  z-index: 2021;
 }
 
 .ytwl-search-trigger:hover {
@@ -944,7 +948,8 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 
 @media (pointer: coarse) {
   :is(.ytwl-horizontal-row, .ytwl-full-feed-search) { --ytwl-row-trigger-lane: 44px; }
-  .ytwl-search-trigger { width: 44px; height: 44px; }
+  .ytwl-search-trigger,
+  .ytwl-search-trigger[data-at-top='true'] { top: 0; z-index: 3; width: 44px; height: 44px; }
   .ytwl-search-toolbar :is(.ytwl-search-chip, .ytwl-search-hide, .ytwl-search-field, .ytwl-duration-control, .ytwl-search-duration-clear),
   .ytwl-search-empty button { min-height: 44px; }
   .ytwl-search-toolbar :is(.ytwl-search-chip, .ytwl-search-hide) { min-width: 44px; }

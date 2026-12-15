@@ -329,6 +329,11 @@ export class HorizontalRowSearchPanel {
     this.setMenu(null);
     this.renderSelection();
     this.renderVisibility(options.visible);
+    const syncTriggerTopEdge = (): void => {
+      this.trigger.dataset.atTop = String(window.scrollY <= 1);
+    };
+    syncTriggerTopEdge();
+    window.addEventListener('scroll', syncTriggerTopEdge, { passive: true, signal });
     this.trigger.addEventListener('click', event => {
       this.setOpen(true, event.detail === 0);
     }, { signal });
