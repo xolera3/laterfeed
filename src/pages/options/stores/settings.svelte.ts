@@ -4,7 +4,9 @@ import * as v from 'valibot';
 import { AppSettingsSchema, DEFAULT_SETTINGS, SessionInfoSchema } from '../../../shared/schemas';
 import { isSessionAnonymous } from '../../../shared/session';
 import type { AppSettings, SessionInfo } from '../../../shared/schemas';
-import type { SyncProgress, SyncMeta, SyncResult, SyncType } from '../../../shared/types';
+import type {
+  SyncProgress, SyncMeta, SyncResult, SyncType, UserPlaylist,
+} from '../../../shared/types';
 import {
   accountSettingsKey, loadAccountSettings, loadSessionInfo,
   loadSyncMeta, loadSyncProgress, DEFAULT_SYNC_META,
@@ -22,6 +24,25 @@ const ACCOUNT_TAB_TIMEOUT_MS = 500;
 type AccountSessionResolution =
   | { state: 'resolved'; session: SessionInfo }
   | { state: 'loading' | 'unavailable' };
+
+function isUserPlaylist(value: unknown): value is UserPlaylist {
+  if (typeof value !== 'object' || value === null) return false;
+  return 'id' in value && typeof value.id === 'string'
+    && 'title' in value && typeof value.title === 'string'
+    && 'kind' in value && typeof value.kind === 'string';
+}
+
+function parseFetchPlaylistsResponse(raw: unknown): { ok: true; playlists: UserPlaylist[] } | { ok: false; error?: string } | null {
+  if (typeof raw !== 'object' || raw === null || !('ok' in raw)) return null;
+  if (raw.ok === true && 'playlists' in raw && Array.isArray(raw.playlists)) {
+    return { ok: true, playlists: raw.playlists.filter(isUserPlaylist) };
+  }
+  if (raw.ok === false) {
+    const error = 'error' in raw && typeof raw.error === 'string' && raw.error ? raw.error : undefined;
+    return { ok: false, error };
+  }
+  return null;
+}
 
 function storageFailureCode(error: unknown): StorageErrorCode {
   if (error instanceof StorageAccessError) return error.code;
@@ -81,6 +102,9 @@ export class SettingsStore {
   accountNotice = $state<'visit-needed' | 'unavailable' | 'signed-out' | null>(null);
   toastMessage = $state<string | null>(null);
   toastIsError = $state(false);
+  userPlaylists = $state<UserPlaylist[]>([]);
+  userPlaylistsStatus = $state<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+  userPlaylistsError = $state<string | null>(null);
   private requestedSync = $state<{ id: string; type: SyncType } | null>(null);
   private displayedSync = $derived(this.syncProgress
     ? { id: this.syncProgress.runId, type: this.syncProgress.type, phase: this.syncProgress.phase }
@@ -100,6 +124,9 @@ export class SettingsStore {
   private syncStatusResetTimeout: ReturnType<typeof setTimeout> | undefined;
   private toastTimeout: ReturnType<typeof setTimeout> | undefined;
   private listenersCleanup: (() => void) | undefined;
+  private userPlaylistsAccountId: string | null = null;
+  private userPlaylistsRequestId = 0;
+  private userPlaylistsPromise: Promise<void> | null = null;
 
   async loadAll(): Promise<void> {
     const revision = ++this.loadRevision;
@@ -148,6 +175,9 @@ export class SettingsStore {
       }
       this.syncMeta = syncMeta;
       this.syncProgress = this.selectedAccountIsActive && progress?.dataSyncId === this.selectedAccountId ? progress : null;
+      if (this.userPlaylistsAccountId !== null && this.userPlaylistsAccountId !== this.selectedAccountId) {
+        this.resetUserPlaylistsCache();
+      }
       this.loaded = true;
       this.storageError = null;
     } catch (error) {
@@ -268,6 +298,84 @@ export class SettingsStore {
     this.updateSetting('archivePlaylistId', archivePlaylistId);
     this.updateSetting('archivePlaylistTitle', archivePlaylistTitle);
     await this.save();
+  }
+
+  protected resetUserPlaylistsCache(): void {
+    this.userPlaylistsRequestId += 1;
+    this.userPlaylistsPromise = null;
+    this.userPlaylistsAccountId = null;
+    this.userPlaylists = [];
+    this.userPlaylistsStatus = 'idle';
+    this.userPlaylistsError = null;
+  }
+
+  getKnownPlaylistTitle(playlistId: string): string | undefined {
+    if (!playlistId) return undefined;
+    return this.userPlaylists.find(playlist => playlist.id === playlistId)?.title;
+  }
+
+  async loadUserPlaylists(options?: { force?: boolean }): Promise<void> {
+    const accountId = this.selectedAccountId;
+    if (!accountId || !this.selectedAccountIsActive) {
+      this.resetUserPlaylistsCache();
+      this.userPlaylistsStatus = 'error';
+      this.userPlaylistsError = 'Open this account on YouTube to load playlists.';
+      return;
+    }
+
+    if (!options?.force) {
+      if (this.userPlaylistsStatus === 'loaded' && this.userPlaylistsAccountId === accountId) return;
+      if (this.userPlaylistsPromise && this.userPlaylistsAccountId === accountId) {
+        return this.userPlaylistsPromise;
+      }
+    }
+
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+      this.userPlaylistsStatus = 'error';
+      this.userPlaylistsError = 'Could not load playlists from YouTube.';
+      return;
+    }
+
+    const requestId = ++this.userPlaylistsRequestId;
+    this.userPlaylistsAccountId = accountId;
+    this.userPlaylistsStatus = 'loading';
+    this.userPlaylistsError = null;
+
+    const request = (async () => {
+      try {
+        const raw: unknown = await chrome.runtime.sendMessage(withStorageVersion({
+          type: 'FETCH_USER_PLAYLISTS',
+          dataSyncId: accountId,
+        }));
+        if (requestId !== this.userPlaylistsRequestId || this.destroyed || this.selectedAccountId !== accountId) return;
+
+        const parsed = parseFetchPlaylistsResponse(raw);
+        if (parsed?.ok) {
+          this.userPlaylists = parsed.playlists;
+          this.userPlaylistsStatus = 'loaded';
+          this.userPlaylistsError = null;
+          return;
+        }
+
+        const errorMessage = parsed && !parsed.ok && parsed.error
+          ? parsed.error
+          : 'Could not load playlists from YouTube.';
+        this.userPlaylistsStatus = 'error';
+        this.userPlaylistsError = errorMessage;
+      } catch (error) {
+        if (requestId !== this.userPlaylistsRequestId || this.destroyed || this.selectedAccountId !== accountId) return;
+        logger.debug('Could not load user playlists:', error);
+        this.userPlaylistsStatus = 'error';
+        this.userPlaylistsError = 'Could not load playlists from YouTube.';
+      }
+    })().finally(() => {
+      if (this.userPlaylistsPromise === request) {
+        this.userPlaylistsPromise = null;
+      }
+    });
+
+    this.userPlaylistsPromise = request;
+    return request;
   }
 
   updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
@@ -409,6 +517,8 @@ export class SettingsStore {
   destroy(): void {
     this.destroyed = true;
     this.loadRevision += 1;
+    this.userPlaylistsRequestId += 1;
+    this.userPlaylistsPromise = null;
     clearTimeout(this.syncStatusResetTimeout);
     clearTimeout(this.toastTimeout);
     this.listenersCleanup?.();

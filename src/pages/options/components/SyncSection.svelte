@@ -26,7 +26,8 @@
   const syncedTargetId = $derived(store.syncMeta.syncedPlaylistId);
   const isPlaylistChanged = $derived(currentTargetId !== syncedTargetId);
   const activePlaylistTitle = $derived(
-    !isPlaylistChanged ? store.syncMeta.syncedPlaylistTitle : undefined
+    (!isPlaylistChanged ? store.syncMeta.syncedPlaylistTitle : undefined)
+    ?? store.getKnownPlaylistTitle(currentTargetId)
   );
   const playlistDisplayName = $derived(
     getPlaylistDisplayName(currentTargetId, activePlaylistTitle)
@@ -78,6 +79,15 @@
     editBlocked={needsPlaylistAccess}
     showPlusMarker={showPlaylistPlusMarker}
     clearDraftWhenValue={DEFAULT_PLAYLIST_ID}
+    picker={plus?.hasAccess === false ? undefined : {
+      mode: 'source',
+      playlists: store.userPlaylists,
+      status: store.userPlaylistsStatus,
+      error: store.userPlaylistsError,
+      canRefresh: store.selectedAccountIsActive,
+      onOpen: () => { void store.loadUserPlaylists(); },
+      onRefresh: () => { void store.loadUserPlaylists({ force: true }); },
+    }}
     extractId={extractPlaylistId}
     onEditorChange={(next) => { editor = next; }}
     onBlockedEdit={() => plus?.request()}

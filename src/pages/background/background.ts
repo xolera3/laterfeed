@@ -31,6 +31,7 @@ import { handleLaterFeedAccount, handlePlusExpiryAlarm, handleSessionRenewalAlar
 import { initSupportLogging } from '../../shared/supportLogging';
 import { appendSupportLog, controlSupportRecording } from './supportRecorder';
 import { moveVideoToArchivePlaylist, verifyArchivePlaylist } from './playlistActions';
+import { fetchUserPlaylists } from './userPlaylists';
 
 const APPEND_LOG_WINDOW_MS = 10_000;
 const APPEND_LOG_MAX_PER_TAB = 20;
@@ -310,6 +311,20 @@ function dispatchDomainMessage(
       .catch((error: unknown) => {
         bgLogger.warn('Archive', 'Could not verify archive playlist', error);
         sendResponse({ status: 'skipped' });
+      });
+    return;
+  }
+
+  if (validMessage.type === 'FETCH_USER_PLAYLISTS') {
+    if (!isOptionsSender(sender)) {
+      sendResponse({ ok: false, reason: 'unavailable', error: 'forbidden' });
+      return;
+    }
+    fetchUserPlaylists(validMessage.dataSyncId)
+      .then(sendResponse)
+      .catch((error: unknown) => {
+        bgLogger.warn('Playlists', 'Could not load user playlists', error);
+        sendResponse({ ok: false, reason: 'unavailable', error: 'Could not load playlists from YouTube.' });
       });
     return;
   }

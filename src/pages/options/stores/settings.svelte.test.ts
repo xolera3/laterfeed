@@ -788,4 +788,54 @@ describe('SettingsStore scoped sync results', () => {
     expect(reopenedStore.canSync).toBe(false);
     reopenedStore.destroy();
   });
+
+  it('caches user playlists in memory per page session and supports forced refresh', async () => {
+    const firstBatch = [
+      { id: 'WL', title: 'Watch Later', kind: 'playlist' as const },
+      { id: 'PL_ONE', title: 'First', kind: 'playlist' as const },
+    ];
+    const refreshedBatch = [
+      ...firstBatch,
+      { id: 'PL_TWO', title: 'Second', kind: 'playlist' as const },
+    ];
+    sendMessage
+      .mockResolvedValueOnce({ ok: true, playlists: firstBatch })
+      .mockResolvedValueOnce({ ok: true, playlists: refreshedBatch });
+
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    await Promise.all([store.loadUserPlaylists(), store.loadUserPlaylists()]);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'FETCH_USER_PLAYLISTS',
+      dataSyncId: ACCOUNT_A,
+    }));
+    expect(store.userPlaylistsStatus).toBe('loaded');
+    expect(store.getKnownPlaylistTitle('PL_ONE')).toBe('First');
+
+    // Second call uses the in-memory cache.
+    await store.loadUserPlaylists();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    // Force refresh bypasses the cache.
+    await store.loadUserPlaylists({ force: true });
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(store.getKnownPlaylistTitle('PL_TWO')).toBe('Second');
+    store.destroy();
+  });
+
+  it('skips network requests when loading playlists for an inactive account', async () => {
+    stubChrome(tabApi('https://www.youtube.com/'));
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.selectedAccountId).toBe(ACCOUNT_B);
+    expect(store.selectedAccountIsActive).toBe(false);
+
+    await store.loadUserPlaylists();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(store.userPlaylistsStatus).toBe('error');
+    expect(store.userPlaylistsError).toContain('Open this account on YouTube');
+    store.destroy();
+  });
 });

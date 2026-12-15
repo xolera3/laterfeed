@@ -1,7 +1,20 @@
 <script lang="ts">
+  import type { UserPlaylist } from '../../../shared/types';
   import ExternalLinkIcon from '../icons/ExternalLinkIcon.svelte';
   import EditIcon from '../icons/EditIcon.svelte';
   import PlusEditIcon from '../icons/PlusEditIcon.svelte';
+  import PlaylistPicker from './PlaylistPicker.svelte';
+
+  export interface PlaylistPickerProps {
+    mode: 'source' | 'destination';
+    sourcePlaylistId?: string;
+    playlists: UserPlaylist[];
+    status: 'idle' | 'loading' | 'loaded' | 'error';
+    error?: string | null;
+    canRefresh?: boolean;
+    onOpen: () => void;
+    onRefresh: () => void;
+  }
 
   interface Props {
     playlistId: string;
@@ -16,6 +29,7 @@
     editBlocked?: boolean;
     showPlusMarker?: boolean;
     clearDraftWhenValue?: string;
+    picker?: PlaylistPickerProps;
     extractId: (raw?: string) => string;
     onBlockedEdit?: () => void;
     onEditorChange?: (state: 'view' | 'edit' | 'saving') => void;
@@ -35,6 +49,7 @@
     editBlocked = false,
     showPlusMarker = false,
     clearDraftWhenValue,
+    picker,
     extractId,
     onBlockedEdit,
     onEditorChange,
@@ -43,8 +58,10 @@
 
   let editor = $state<'view' | 'edit' | 'saving'>('view');
   let draftPlaylistId = $state('');
+  let fieldRef = $state<HTMLDivElement | null>(null);
   let inputRef = $state<HTMLInputElement | null>(null);
   let editButton = $state<HTMLButtonElement | null>(null);
+  let pickerRef = $state<PlaylistPicker | null>(null);
 
   function setEditor(next: 'view' | 'edit' | 'saving') {
     editor = next;
@@ -61,7 +78,9 @@
 
   export async function commitPendingEdit(raw = draftPlaylistId): Promise<void> {
     if (editor !== 'edit') return;
-    const restoreFocus = document.activeElement === inputRef;
+    const activeElement = document.activeElement;
+    const restoreFocus = activeElement === inputRef
+      || (activeElement instanceof Node && Boolean(fieldRef?.contains(activeElement)));
     const nextId = extractId(raw);
     setEditor('saving');
     try {
@@ -82,6 +101,7 @@
     }
     draftPlaylistId = clearDraftWhenValue !== undefined && playlistId === clearDraftWhenValue ? '' : playlistId;
     setEditor('edit');
+    picker?.onOpen();
     queueMicrotask(() => {
       inputRef?.focus();
       inputRef?.select();
@@ -93,7 +113,18 @@
     queueMicrotask(() => editButton?.focus());
   }
 
-  function handleBlur() {
+  function isFocusInsideField(target: EventTarget | null): boolean {
+    return target instanceof Node && Boolean(fieldRef?.contains(target));
+  }
+
+  function handleBlur(e: FocusEvent) {
+    if (isFocusInsideField(e.relatedTarget)) return;
+    void commitPendingEdit();
+  }
+
+  function handleFieldFocusOut(e: FocusEvent) {
+    if (editor !== 'edit' || e.target === inputRef) return;
+    if (isFocusInsideField(e.relatedTarget)) return;
     void commitPendingEdit();
   }
 
@@ -104,6 +135,10 @@
     } else if (e.key === 'Escape' && editor === 'edit') {
       e.preventDefault();
       cancelEditing();
+    } else if (e.key === 'ArrowDown' && editor === 'edit' && picker) {
+      if (pickerRef?.focusFirstOption()) {
+        e.preventDefault();
+      }
     }
   }
 
@@ -124,82 +159,111 @@
 </script>
 
 <div
-  class="playlist-card {editor !== 'view' ? 'editing' : ''}"
-  role="button"
-  tabindex={!disabled && editor === 'view' ? 0 : -1}
-  aria-disabled={disabled}
-  onclick={startEditing}
-  onkeydown={handleCardKeyDown}
-  title={editor !== 'view' ? '' : cardTitle}
+  bind:this={fieldRef}
+  class="playlist-field"
+  onfocusout={handleFieldFocusOut}
 >
-  {#if editor === 'view'}
-    <div class="playlist-meta">
-      {#if playlistId}
-        <span class="playlist-title" title={displayName}>
-          {displayName}
-        </span>
-        <span class="playlist-separator" aria-hidden="true">|</span>
-        <span class="playlist-id" title={`Playlist ID: ${playlistId}`}>
-          {playlistId}
-        </span>
-      {:else}
-        <span class="playlist-empty">{emptyLabel}</span>
-      {/if}
-    </div>
-
-    <div class="playlist-actions">
-      {#if playlistId}
-        <a
-          href={playlistUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="ghost-icon-btn"
-          title="Open playlist on YouTube"
-          aria-label="Open playlist on YouTube"
-          onclick={(e) => e.stopPropagation()}
-        >
-          <ExternalLinkIcon size={14} />
-        </a>
-      {/if}
-      <button
-        bind:this={editButton}
-        type="button"
-        class="ghost-icon-btn"
-        class:playlist-edit-plus={showPlusMarker}
-        title={showPlusMarker ? `${editTitle} · Available with LaterFeed Plus` : editTitle}
-        aria-label={editTitle}
-        onclick={(e) => {
-          e.stopPropagation();
-          startEditing();
-        }}
-      >
-        {#if showPlusMarker}
-          <PlusEditIcon />
+  <div
+    class="playlist-card {editor !== 'view' ? 'editing' : ''}"
+    role="button"
+    tabindex={!disabled && editor === 'view' ? 0 : -1}
+    aria-disabled={disabled}
+    aria-expanded={picker ? editor === 'edit' : undefined}
+    onclick={startEditing}
+    onkeydown={handleCardKeyDown}
+    title={editor !== 'view' ? '' : cardTitle}
+  >
+    {#if editor === 'view'}
+      <div class="playlist-meta">
+        {#if playlistId}
+          <span class="playlist-title" title={displayName}>
+            {displayName}
+          </span>
+          <span class="playlist-separator" aria-hidden="true">|</span>
+          <span class="playlist-id" title={`Playlist ID: ${playlistId}`}>
+            {playlistId}
+          </span>
         {:else}
-          <EditIcon size={14} />
+          <span class="playlist-empty">{emptyLabel}</span>
         {/if}
-      </button>
-    </div>
-  {:else}
-    <input
-      bind:this={inputRef}
-      type="text"
-      id={inputId}
-      aria-label={inputAriaLabel}
-      placeholder={inputPlaceholder}
-      class="playlist-inline-input"
-      autocomplete="off"
-      spellcheck="false"
-      readonly={editor === 'saving'}
-      bind:value={draftPlaylistId}
-      onblur={handleBlur}
-      onkeydown={handleKeyDown}
-      onpaste={handlePlaylistIdPaste}
+      </div>
+
+      <div class="playlist-actions">
+        {#if playlistId}
+          <a
+            href={playlistUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ghost-icon-btn"
+            title="Open playlist on YouTube"
+            aria-label="Open playlist on YouTube"
+            onclick={(e) => e.stopPropagation()}
+          >
+            <ExternalLinkIcon size={14} />
+          </a>
+        {/if}
+        <button
+          bind:this={editButton}
+          type="button"
+          class="ghost-icon-btn"
+          class:playlist-edit-plus={showPlusMarker}
+          title={showPlusMarker ? `${editTitle} · Available with LaterFeed Plus` : editTitle}
+          aria-label={editTitle}
+          onclick={(e) => {
+            e.stopPropagation();
+            startEditing();
+          }}
+        >
+          {#if showPlusMarker}
+            <PlusEditIcon />
+          {:else}
+            <EditIcon size={14} />
+          {/if}
+        </button>
+      </div>
+    {:else}
+      <input
+        bind:this={inputRef}
+        type="text"
+        id={inputId}
+        aria-label={inputAriaLabel}
+        placeholder={inputPlaceholder}
+        class="playlist-inline-input"
+        autocomplete="off"
+        spellcheck="false"
+        readonly={editor === 'saving'}
+        bind:value={draftPlaylistId}
+        onblur={handleBlur}
+        onkeydown={handleKeyDown}
+        onpaste={handlePlaylistIdPaste}
+      />
+    {/if}
+  </div>
+
+  {#if editor === 'edit' && picker}
+    <PlaylistPicker
+      bind:this={pickerRef}
+      mode={picker.mode}
+      selectedPlaylistId={playlistId}
+      sourcePlaylistId={picker.sourcePlaylistId}
+      playlists={picker.playlists}
+      status={picker.status}
+      error={picker.error}
+      canRefresh={picker.canRefresh}
+      onSelect={(playlist) => { void commitPendingEdit(playlist.id); }}
+      onRefresh={picker.onRefresh}
+      onEscape={cancelEditing}
+      onNavigateOutTop={() => { inputRef?.focus(); }}
     />
   {/if}
 </div>
 
 <style>
+.playlist-field {
+    width: 100%;
+    min-width: 0;
+}
+
 .playlist-card {
     display: flex;
     align-items: center;

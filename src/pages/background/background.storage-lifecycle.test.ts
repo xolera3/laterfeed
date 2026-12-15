@@ -11,6 +11,9 @@ vi.mock('./playlistActions', () => ({
   moveVideoToArchivePlaylist: vi.fn(async () => ({ ok: true })),
   verifyArchivePlaylist: vi.fn(async () => ({ status: 'verified', title: 'Archive' })),
 }));
+vi.mock('./userPlaylists', () => ({
+  fetchUserPlaylists: vi.fn(async () => ({ ok: true, playlists: [] })),
+}));
 vi.mock('./remoteConfig', () => ({ fetchRemoteConfig: vi.fn(() => Promise.resolve()) }));
 vi.mock('./sessionCoordinator', () => ({
   handleSessionReport: vi.fn(() => Promise.resolve({ status: 'unchanged' })),
