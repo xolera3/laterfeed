@@ -1,11 +1,6 @@
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
 import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
 import {
-  observeSearchTriggerEnvironment,
-  positionHorizontalSearchTrigger,
-  resetHorizontalSearchTrigger,
-} from '../../adapters/youtube/horizontalSearchTrigger';
-import {
   HOME_READINESS_TIMEOUT_MS,
   isHomeControlsReady,
   observeHomeReadinessTargets,
@@ -84,8 +79,6 @@ export class HorizontalRowView {
   private appliedSearch: RowSearchQuery | null = null;
   private searchReordered = false;
   private ordinaryOffset: number | null = null;
-  private needsTriggerPosition = true;
-  private triggerEnv: { sync(): void } | null = null;
   private probe: MutationObserver | null = null;
   private probeObserved = new WeakSet<Node>();
   private probeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -157,7 +150,6 @@ export class HorizontalRowView {
       changed: query => this.updateSearch(query),
       settingsChanged: (settings, query) => this.updateSettings(settings, query),
       opened: (open, query) => {
-        this.needsTriggerPosition = true;
         this.updateSearch(open ? query : null);
         searchSource.onVisibilityChange(open);
       },
@@ -216,12 +208,6 @@ export class HorizontalRowView {
     // RULE EXCEPTION: Extension-owned sibling of #contents; never move native items
     // or participate in YouTube's stamper/reflow collection (ADR 0004).
     grid.insertBefore(this.root, this.contents);
-    if (this.searchPanel) {
-      this.triggerEnv = observeSearchTriggerEnvironment(this.root, this.abort.signal, () => {
-        this.needsTriggerPosition = true;
-        this.schedule();
-      });
-    }
     log.event('row-mounted-hidden', { eligibleCount: this.videos.length });
     this.resize.observe(this.contents);
     this.resize.observe(this.sizingCard);
@@ -266,8 +252,6 @@ export class HorizontalRowView {
     for (const card of this.cards.values()) this.resize.observe(card);
     this.viewport.scrollLeft = this.offset;
     this.needsMeasure = true;
-    this.needsTriggerPosition = true;
-    this.triggerEnv?.sync();
     if (!this.ready) {
       const card = this.cards.get(0);
       if (card) this.startProbe(card);
@@ -332,7 +316,6 @@ export class HorizontalRowView {
     }
     const previousPitch = this.width + this.gap;
     if (this.width === width && this.gap === gap && this.columns === columns && this.rowWidth === rowWidth) return true;
-    this.needsTriggerPosition = true;
     this.searchPanel?.resize(rowWidth);
     const position = previousPitch > 0 ? this.viewport.scrollLeft / previousPitch : 0;
     if (previousPitch > 0 && this.ordinaryOffset !== null) this.ordinaryOffset *= (width + gap) / previousPitch;
@@ -429,16 +412,7 @@ export class HorizontalRowView {
     this.renderWindow();
     if (revealing) {
       if (!this.canRevealSearchControls()) return;
-      // Make the button hit-testable and resolve its position before this frame paints.
       this.root.style.visibility = 'visible';
-    }
-    if (this.needsTriggerPosition && this.searchPanel) {
-      this.needsTriggerPosition = false;
-      this.triggerEnv?.sync();
-      if (!this.searchPanel.visible) positionHorizontalSearchTrigger(this.root, this.searchPanel.trigger);
-      else resetHorizontalSearchTrigger(this.root);
-    }
-    if (revealing) {
       this.ready = true;
       this.root.dataset.ytwlReady = 'true';
       this.stopProbe();

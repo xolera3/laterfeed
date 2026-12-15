@@ -60,55 +60,34 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-full-feed-search[data-trigger-lane='true'] {
-  min-height: var(--ytwl-row-trigger-lane);
+  min-height: max(0px, calc(var(--ytwl-row-trigger-lane) - var(--ytwl-row-native-top-padding, 0px)));
 }
 
 .ytwl-search-trigger {
   position: absolute;
-  z-index: var(--ytwl-search-trigger-layer, 3);
-  inset-inline-start: var(--ytwl-search-trigger-left, 0px);
-  top: var(--ytwl-search-trigger-top, 0px);
+  z-index: 3;
+  inset-inline-end: 0;
+  top: 0;
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: 24px;
+  width: 40px;
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 999px;
   background: transparent;
   color: var(--ytwl-search-ink);
   cursor: pointer;
 }
 
-.ytwl-search-trigger::before,
-.ytwl-search-trigger::after {
-  content: '';
-  grid-area: 1 / 1;
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.ytwl-search-trigger::before {
-  width: 16px;
-  height: 16px;
-  background: transparent;
-}
-
-.ytwl-search-trigger::after {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  opacity: .65;
-}
-
-.ytwl-search-trigger:hover::before {
+.ytwl-search-trigger:hover {
   background: var(--ytwl-search-hover);
 }
 
 .ytwl-search-trigger:focus-visible {
   outline: 2px solid var(--ytwl-search-focus);
-  outline-offset: -3px;
+  outline-offset: -2px;
 }
 
 .ytwl-search-shell {

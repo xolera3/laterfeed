@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readNativeGridGeometry } from './nativeGrid';
+import { readNativeGridGeometry, readNativeLeadingSpace } from './nativeGrid';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -45,5 +45,17 @@ describe('native grid geometry boundary', () => {
     const { contents } = fixture();
     contents.style.removeProperty('--ytd-rich-grid-item-margin');
     expect(readNativeGridGeometry(contents)).toBeNull();
+  });
+
+  it('measures rendered leading space across margin, padding, and preceding sibling gap', () => {
+    const { contents } = fixture();
+    const sibling = document.createElement('section');
+    contents.before(sibling);
+    vi.spyOn(sibling, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 112, 1728, 0));
+    vi.spyOn(contents, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 1728, 600));
+    const firstChild = contents.firstElementChild as HTMLElement;
+    vi.spyOn(firstChild, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 136, 420, 336));
+
+    expect(readNativeLeadingSpace(contents, sibling)).toBe(24);
   });
 });

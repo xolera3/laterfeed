@@ -1,3 +1,22 @@
+/** Measure leading space before the first visible grid item, resilient to padding/margin/gap changes. */
+export function readNativeLeadingSpace(contents: HTMLElement, precedingSibling?: HTMLElement): number {
+  const style = getComputedStyle(contents);
+  const cssLeading = (Number.parseFloat(style.marginTop) || 0) + (Number.parseFloat(style.paddingTop) || 0);
+  const contentsRect = contents.getBoundingClientRect();
+  if (contentsRect.height > 0) {
+    const prevRect = precedingSibling?.getBoundingClientRect();
+    const topEdge = prevRect && prevRect.width > 0 ? prevRect.bottom : contentsRect.top - (Number.parseFloat(style.marginTop) || 0);
+    for (const child of contents.children) {
+      if (!(child instanceof HTMLElement)) continue;
+      const childRect = child.getBoundingClientRect();
+      if (childRect.height <= 0) continue;
+      const measured = childRect.top - topEdge;
+      if (Number.isFinite(measured)) return Math.max(0, measured);
+    }
+  }
+  return Math.max(0, cssLeading);
+}
+
 /** Observed home-grid DOM/CSS contract; no inferred dimensions or layout formulas. */
 export function readNativeGridGeometry(contents: HTMLElement) {
   // Stop at the first regular video. Native continuations can grow this list;
@@ -14,7 +33,7 @@ export function readNativeGridGeometry(contents: HTMLElement) {
     const rowWidth = Math.min(contents.clientWidth - gap, columns * (bounds.width + gap) - gap);
     if (rowWidth <= 0) return null;
     return { reference: card, width: bounds.width, height: bounds.height, gap, columns, rowWidth,
-      direction: style.direction, topPadding: Number.parseFloat(style.paddingTop) || 0 };
+      direction: style.direction, topPadding: readNativeLeadingSpace(contents) };
   }
   return null;
 }

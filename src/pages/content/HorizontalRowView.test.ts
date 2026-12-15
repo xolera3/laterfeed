@@ -3,7 +3,6 @@ import { HorizontalRowView } from './HorizontalRowView';
 import { DEFAULT_SETTINGS, type CachedVideo } from '../../shared/types';
 import { pickPanelFeedSettings } from './horizontalRowSearch';
 import { createNativeCardElement } from '../../adapters/youtube/nativeCardElement';
-import * as searchTrigger from '../../adapters/youtube/horizontalSearchTrigger';
 
 // Simulate the native boundary, not YouTube's implementation. Browser verification
 // is still required to establish that real native cards satisfy this contract.
@@ -162,9 +161,6 @@ describe('custom viewport observable behavior', () => {
     const grid = document.getElementById('grid');
     if (!grid) throw new Error('Missing grid fixture');
     grid.querySelector('#header')?.remove();
-    const place = vi.spyOn(searchTrigger, 'positionHorizontalSearchTrigger').mockImplementation(root => {
-      root.style.setProperty('--ytwl-search-trigger-left', '-24px');
-    });
     vi.mocked(native.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 300));
     mountRow(true, open);
     const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
@@ -172,7 +168,6 @@ describe('custom viewport observable behavior', () => {
     await tick();
     expect(row.getDiagnostics().ready).toBe(false);
     expect(getComputedStyle(row.root).visibility).toBe('hidden');
-    expect(place).not.toHaveBeenCalled();
 
     const chip = addHomeChips(grid);
     chip.style.visibility = 'hidden';
@@ -186,11 +181,10 @@ describe('custom viewport observable behavior', () => {
     expect(row.root.querySelector('.ytwl-search-shell')?.getAttribute('data-collapsed')).toBe(String(!open));
     expect(row.root.querySelector('.ytwl-search-shell')?.hasAttribute('data-animate')).toBe(false);
     expect(track?.style.height).toBe('336px');
-    expect(place).toHaveBeenCalledTimes(open ? 0 : 1);
-    expect(row.root.style.getPropertyValue('--ytwl-search-trigger-left')).toBe(open ? '' : '-24px');
+    expect(row.root.querySelector<HTMLButtonElement>('.ytwl-search-trigger')?.hidden).toBe(open);
   });
 
-  it('uses the row edge after the existing deadline if Home has no visible chips', async () => {
+  it('reveals the row and trigger after the existing deadline if Home has no visible chips', async () => {
     row.dispose();
     document.getElementById('header')?.remove();
     mountRow(true, false);
@@ -199,7 +193,7 @@ describe('custom viewport observable behavior', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(row.getDiagnostics().ready).toBe(true);
     expect(getComputedStyle(row.root).visibility).toBe('visible');
-    expect(row.root.style.getPropertyValue('--ytwl-search-trigger-left')).toBe('');
+    expect(row.root.querySelector<HTMLButtonElement>('.ytwl-search-trigger')?.hidden).toBe(false);
     expect(failure).not.toHaveBeenCalled();
   });
 

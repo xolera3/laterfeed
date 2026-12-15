@@ -472,9 +472,10 @@ describe('FullFeedSearch', () => {
     expect(idsFromReload(4)).toEqual(['v3', 'v1']);
   });
 
-  it('applies narrow placeholder on initial mount and updates trigger after returning from scrolled Home', async () => {
+  it('applies narrow placeholder on initial mount and tracks leading space and trigger lane across resize and visibility', async () => {
     const card = contents.querySelector('ytd-rich-item-renderer')!;
-    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 320));
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 136, 180, 320));
+    vi.spyOn(contents, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 112, 380, 500));
     Object.defineProperty(contents, 'clientWidth', { configurable: true, value: 380 });
     bridge.searchPanelVisible = false;
     mountHomeShell();
@@ -482,28 +483,26 @@ describe('FullFeedSearch', () => {
     await tick();
 
     const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 112, 364, 0));
+    resizeCallbacks.at(-1)?.([], {} as ResizeObserver);
+    await tick();
     expect(host.querySelector<HTMLInputElement>('input[type="search"]')?.placeholder).toBe('Search');
+    expect(host.dataset.triggerLane).toBe('true');
+    expect(host.style.getPropertyValue('--ytwl-row-native-top-padding')).toBe('24px');
 
-    // Scroll away, hide Home, return at scrollY=0, then scroll down again: trigger must still reset.
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 300 });
-    window.dispatchEvent(new Event('scroll'));
+    // Leading space updates when YouTube reduces top margin or changes gap without changing width.
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 128, 180, 320));
+    resizeCallbacks.at(-1)?.([], {} as ResizeObserver);
     await tick();
+    expect(host.style.getPropertyValue('--ytwl-row-native-top-padding')).toBe('16px');
 
-    const home = document.querySelector('ytd-browse')!;
-    home.setAttribute('hidden', '');
+    // Expanding clears trigger lane; collapsing restores it.
+    host.querySelector<HTMLButtonElement>('.ytwl-search-trigger')!.click();
     await tick();
+    expect(host.dataset.triggerLane).toBe('false');
 
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
-    home.removeAttribute('hidden');
+    host.querySelector<HTMLButtonElement>('.ytwl-search-hide')!.click();
     await tick();
-    host.style.setProperty('--ytwl-search-trigger-top', '-40px');
-    host.style.setProperty('--ytwl-search-trigger-left', '-24px');
-
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 250 });
-    window.dispatchEvent(new Event('scroll'));
-    await tick();
-    expect(host.style.getPropertyValue('--ytwl-search-trigger-top')).toBe('');
-    expect(host.style.getPropertyValue('--ytwl-search-trigger-left')).toBe('');
     expect(host.dataset.triggerLane).toBe('true');
   });
 });

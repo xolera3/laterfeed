@@ -11,13 +11,13 @@ const HOME_CONTROL_MUTATIONS: MutationObserverInit = {
   attributeFilter: ['class', 'hidden', 'role', 'style'],
 };
 
-export function isPainted(element: Element): boolean {
+function isPainted(element: Element): boolean {
   if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
   const { width, height } = element.getBoundingClientRect();
   return width > 0 && height > 0;
 }
 
-export function readVisibleHomeChips(container: Element) {
+function readVisibleHomeChips(container: Element) {
   const legacyBar = container.querySelector(CHIP_BAR);
   const tablist = (legacyBar ?? container).querySelector('[role="tablist"]');
   const firstTab = tablist?.querySelector('[role="tab"]');

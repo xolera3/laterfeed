@@ -47,9 +47,9 @@ describe('saved-video search controls', () => {
     expect(toolbar.inert).toBe(true);
     expect(panel.trigger.hidden).toBe(false);
     expect(callbacks.opened).not.toHaveBeenCalled();
-    panel.trigger.click();
+    panel.trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     expect(panel.trigger.hidden).toBe(true);
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement).not.toBe(input);
     expect(callbacks.opened).toHaveBeenLastCalledWith(true, DEFAULT_ROW_SEARCH_QUERY);
 
     input.value = 'Search terms';
@@ -59,6 +59,7 @@ describe('saved-video search controls', () => {
     expect(document.activeElement).toBe(panel.trigger);
     expect(callbacks.opened).toHaveBeenLastCalledWith(false, { ...DEFAULT_ROW_SEARCH_QUERY, text: 'Search terms' });
     panel.trigger.click();
+    expect(document.activeElement).toBe(hide);
     expect(input.value).toBe('Search terms');
     expect(callbacks.opened).toHaveBeenLastCalledWith(true, { ...DEFAULT_ROW_SEARCH_QUERY, text: 'Search terms' });
   });

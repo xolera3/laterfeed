@@ -4,12 +4,7 @@ import {
   observeHomeOwnership,
   observeHomeReadinessTargets,
 } from '../../adapters/youtube/homeReadiness';
-import {
-  observeSearchTriggerEnvironment,
-  positionHorizontalSearchTrigger,
-  resetHorizontalSearchTrigger,
-} from '../../adapters/youtube/horizontalSearchTrigger';
-import { readNativeGridGeometry } from '../../adapters/youtube/nativeGrid';
+import { readNativeGridGeometry, readNativeLeadingSpace } from '../../adapters/youtube/nativeGrid';
 import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { logger } from '../../shared/logger';
 import { isActivePage } from '../../shared/pageRouter';
@@ -31,12 +26,11 @@ const HOME = 'ytd-browse[page-subtype="home"]';
 const WAIT_TIMEOUT_MS = 15_000;
 const TEXT_SEARCH_DEBOUNCE_MS = 180;
 
-function readFallbackWidth(contents: HTMLElement): { width: number; ltr: boolean } | null {
+function readFallbackWidth(contents: HTMLElement): number | null {
   const style = getComputedStyle(contents);
   const gap = Number.parseFloat(style.getPropertyValue('--ytd-rich-grid-item-margin'));
   const width = Number.isFinite(gap) && gap >= 0 ? contents.clientWidth - gap : contents.clientWidth;
-  if (width <= 0) return null;
-  return { width, ltr: style.direction !== 'rtl' };
+  return width > 0 ? width : null;
 }
 
 interface MountedSearch {
@@ -47,12 +41,10 @@ interface MountedSearch {
   contents: HTMLElement;
   abort: AbortController;
   resize: ResizeObserver;
-  triggerEnv: { sync(): void };
   rowWidth: number;
-  ltr: boolean;
+  leadingSpace: number;
   ready: boolean;
   active: boolean;
-  needsTriggerPosition: boolean;
   probe: MutationObserver | null;
   probeObserved: WeakSet<Node>;
   probeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -190,10 +182,9 @@ export class FullFeedSearch {
       return;
     }
 
-    const rowWidth = geometry ? geometry.rowWidth : fallback!.width;
-    const ltr = geometry ? geometry.direction !== 'rtl' : fallback!.ltr;
+    const rowWidth = geometry ? geometry.rowWidth : fallback!;
     this.stopWaiting();
-    this.mountPanel(home, grid, contents, rowWidth, ltr,
+    this.mountPanel(home, grid, contents, rowWidth,
       bridge.searchPanelVisible ?? true, source.settings, source.baseVideos.some(isInProgressVideo));
     if (this.needsUnfilteredReload && this.mounted) {
       this.needsUnfilteredReload = false;
@@ -206,7 +197,6 @@ export class FullFeedSearch {
     grid: HTMLElement,
     contents: HTMLElement,
     rowWidth: number,
-    ltr: boolean,
     persistedVisibility: boolean,
     settings: PanelFeedSettings,
     hasInProgress: boolean,
@@ -218,8 +208,10 @@ export class FullFeedSearch {
     grid.insertBefore(root, contents);
 
     const abort = new AbortController();
-    const signal = abort.signal;
     const visible = this.searchPanelVisible ?? persistedVisibility;
+    const leadingSpace = readNativeLeadingSpace(contents, root);
+    root.style.setProperty('--ytwl-row-native-top-padding', `${leadingSpace}px`);
+    root.dataset.triggerLane = String(!visible);
     const panel = new HorizontalRowSearchPanel(root, root, {
       visible,
       settings,
@@ -236,16 +228,19 @@ export class FullFeedSearch {
         const mount = this.mounted;
         if (!mount || !mount.active) return;
         const geometry = readNativeGridGeometry(mount.contents);
-        const measured = geometry
-          ? { width: geometry.rowWidth, ltr: geometry.direction !== 'rtl' }
-          : readFallbackWidth(mount.contents);
-        if (!measured) return;
-        if (measured.width === mount.rowWidth && measured.ltr === mount.ltr) return;
-        mount.rowWidth = measured.width;
-        mount.ltr = measured.ltr;
-        mount.root.style.width = `${measured.width}px`;
-        mount.panel.resize(measured.width);
-        mount.needsTriggerPosition = true;
+        const width = geometry ? geometry.rowWidth : readFallbackWidth(mount.contents);
+        if (!width) return;
+        const nextLeadingSpace = readNativeLeadingSpace(mount.contents, mount.root);
+        if (width === mount.rowWidth && nextLeadingSpace === mount.leadingSpace) return;
+        if (width !== mount.rowWidth) {
+          mount.rowWidth = width;
+          mount.root.style.width = `${width}px`;
+          mount.panel.resize(width);
+        }
+        if (nextLeadingSpace !== mount.leadingSpace) {
+          mount.leadingSpace = nextLeadingSpace;
+          mount.root.style.setProperty('--ytwl-row-native-top-padding', `${nextLeadingSpace}px`);
+        }
         this.scheduleMountFrame(mount);
       } catch (error) {
         this.fail('row-render-failed', error);
@@ -253,16 +248,9 @@ export class FullFeedSearch {
     });
     resize.observe(contents);
 
-    const triggerEnv = observeSearchTriggerEnvironment(root, signal, () => {
-      const mount = this.mounted;
-      if (!mount || !mount.active) return;
-      mount.needsTriggerPosition = true;
-      this.scheduleMountFrame(mount);
-    });
-
     const mount: MountedSearch = {
-      root, panel, home, grid, contents, abort, resize, triggerEnv, rowWidth, ltr,
-      ready: false, active: true, needsTriggerPosition: true,
+      root, panel, home, grid, contents, abort, resize, rowWidth, leadingSpace,
+      ready: false, active: true,
       probe: null, probeObserved: new WeakSet(), probeTimer: undefined, probeFrame: 0,
       debounceTimer: undefined, lastText: '', appliedQuery: null, isModifiedFeed: false,
     };
@@ -321,17 +309,12 @@ export class FullFeedSearch {
       if (!this.canReveal(mount)) return;
       mount.root.style.visibility = 'visible';
     }
-    if (mount.needsTriggerPosition) {
-      mount.needsTriggerPosition = false;
-      mount.triggerEnv.sync();
-      if (!mount.panel.visible && mount.ltr) {
-        positionHorizontalSearchTrigger(mount.root, mount.panel.trigger);
-      } else {
-        resetHorizontalSearchTrigger(mount.root);
-      }
-      const inRow = !mount.panel.visible && mount.root.style.getPropertyValue('--ytwl-search-trigger-top') === '';
-      mount.root.dataset.triggerLane = String(inRow);
+    const leadingSpace = readNativeLeadingSpace(mount.contents, mount.root);
+    if (leadingSpace !== mount.leadingSpace) {
+      mount.leadingSpace = leadingSpace;
+      mount.root.style.setProperty('--ytwl-row-native-top-padding', `${leadingSpace}px`);
     }
+    mount.root.dataset.triggerLane = String(!mount.panel.visible);
     if (revealing) {
       mount.ready = true;
       mount.root.dataset.ytwlReady = 'true';
@@ -366,8 +349,6 @@ export class FullFeedSearch {
       return;
     }
     mount.resize.observe(mount.contents);
-    mount.triggerEnv.sync();
-    mount.needsTriggerPosition = true;
     if (!mount.ready) this.startProbe(mount);
     this.scheduleMountFrame(mount);
   }
@@ -421,7 +402,7 @@ export class FullFeedSearch {
     if (!mount || !mount.active) return;
     clearTimeout(mount.debounceTimer);
     mount.debounceTimer = undefined;
-    mount.needsTriggerPosition = true;
+    mount.root.dataset.triggerLane = String(!open);
     this.scheduleMountFrame(mount);
     this.applyQuery(open ? query : null);
   }

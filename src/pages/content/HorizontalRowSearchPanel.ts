@@ -188,6 +188,7 @@ export class HorizontalRowSearchPanel {
     this.trigger.setAttribute('aria-controls', id);
     this.trigger.setAttribute('aria-label', 'Show saved video controls');
     this.trigger.title = 'Show saved video controls';
+    this.trigger.append(chevronIcon('down'));
 
     const search = element('label', 'ytwl-search-field');
     this.input.type = 'search';
@@ -329,8 +330,7 @@ export class HorizontalRowSearchPanel {
     this.renderSelection();
     this.renderVisibility(options.visible);
     this.trigger.addEventListener('click', event => {
-      const focusSearch = event.detail === 0 || !matchMedia('(pointer: coarse)').matches;
-      this.setOpen(true, focusSearch);
+      this.setOpen(true, event.detail === 0);
     }, { signal });
     this.hide.addEventListener('click', () => this.setOpen(false), { signal });
     this.input.addEventListener('input', () => this.notifyChanged(), { signal });
@@ -530,13 +530,13 @@ export class HorizontalRowSearchPanel {
     this.trigger.setAttribute('aria-expanded', String(open));
   }
 
-  private setOpen(open: boolean, focusSearch = false): void {
+  private setOpen(open: boolean, focusControl = false): void {
     if (this.visible === open) return;
     this.shell.dataset.animate = '';
     this.closeMenu();
     this.renderVisibility(open);
     if (open) {
-      if (focusSearch) this.input.focus({ preventScroll: true });
+      if (focusControl) this.hide.focus({ preventScroll: true });
     } else {
       this.durationControl.clearTransientState();
       clearTimeout(this.countTimer);
