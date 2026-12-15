@@ -88,152 +88,174 @@ describe('saved-video search controls', () => {
     expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
   });
 
-  it('selects, extends, shrinks, and clears duration spans with plain clicks, plus drag and narrow popover sync', () => {
+  it('applies inline duration presets in one click, syncs narrow chip/clear, and opens the shared popover for extra presets', () => {
     mount();
-    const inlineTrack = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-track');
-    const inlineBlocks = [...inlineTrack.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
-    const inlineValue = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-value');
+    const inlinePresets = [...root.querySelectorAll<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-preset')];
+    const moreTrigger = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-more');
+    const customClear = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-custom-clear');
     const durationChip = find<HTMLButtonElement>('.ytwl-search-duration');
+    const durationClear = find<HTMLButtonElement>('.ytwl-search-duration-clear');
     const menu = find<HTMLElement>('.ytwl-search-duration-menu');
 
-    expect(inlineBlocks).toHaveLength(6);
-    expect(inlineValue.hidden).toBe(true);
+    expect(inlinePresets.map(button => button.textContent)).toEqual(['≤5m', '≤10m', '≤20m', '≤30m', '1h+']);
+    expect(customClear.hidden).toBe(true);
+    expect(durationClear.hidden).toBe(true);
 
-    // Plain click on block 1 (5–10m)
-    inlineBlocks[1].click();
+    // 1-click inline upper-bound preset (≤ 20m)
+    inlinePresets[2].click();
     expect(callbacks.changed).toHaveBeenLastCalledWith({
       ...DEFAULT_ROW_SEARCH_QUERY,
-      durationRange: { minMinutes: 5, maxMinutes: 10 },
+      durationRange: { minMinutes: 0, maxMinutes: 20 },
     });
-    expect(inlineValue.hidden).toBe(false);
-    expect(inlineValue.textContent).toBe('5–10m');
-    expect(durationChip.textContent).toBe('5–10m');
+    expect(inlinePresets[2].getAttribute('aria-pressed')).toBe('true');
+    expect(customClear.hidden).toBe(true);
+    expect(durationChip.textContent).toBe('≤ 20m');
+    expect(durationClear.hidden).toBe(false);
 
-    // Plain click on block 3 (20–30m) extends range to 5–30m (no Shift required)
-    inlineBlocks[3].click();
+    // 1-click switches directly to another inline preset (1h+)
+    inlinePresets[4].click();
     expect(callbacks.changed).toHaveBeenLastCalledWith({
       ...DEFAULT_ROW_SEARCH_QUERY,
-      durationRange: { minMinutes: 5, maxMinutes: 30 },
+      durationRange: { minMinutes: 60, maxMinutes: null },
     });
-    expect(durationChip.textContent).toBe('5–30m');
+    expect(inlinePresets[2].getAttribute('aria-pressed')).toBe('false');
+    expect(inlinePresets[4].getAttribute('aria-pressed')).toBe('true');
+    expect(durationChip.textContent).toBe('1h+');
 
-    // Plain click on start edge (block 1) shrinks left edge to 10–30m
-    inlineBlocks[1].click();
+    // Clicking active inline preset toggles it off
+    inlinePresets[4].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(durationChip.textContent).toBe('Duration');
+    expect(durationClear.hidden).toBe(true);
+
+    // Selecting a popover-only preset (2h+) closes menu, returns focus to trigger, and shows inline custom badge + clear
+    moreTrigger.click();
+    expect(menu.hidden).toBe(false);
+    expect(moreTrigger.getAttribute('aria-expanded')).toBe('true');
+    const popoverOver2h = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-popover-chip')]
+      .find(button => button.textContent === '2h+');
+    expect(popoverOver2h).toBeDefined();
+    popoverOver2h!.click();
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(moreTrigger);
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 120, maxMinutes: null },
+    });
+    expect(moreTrigger.textContent).toBe('2h+');
+    expect(customClear.hidden).toBe(false);
+    expect(durationChip.textContent).toBe('2h+');
+
+    // Inline custom clear resets in 1 click without opening the popover
+    customClear.click();
+    expect(menu.hidden).toBe(true);
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(customClear.hidden).toBe(true);
+    expect(moreTrigger.textContent).toBe('');
+
+    // Narrow chip opens the same popover and narrow clear resets directly
+    durationChip.click();
+    expect(menu.hidden).toBe(false);
+    const popoverUnder1h = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-popover-chip')]
+      .find(button => button.textContent === '≤ 1h');
+    popoverUnder1h!.click();
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(durationChip);
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 0, maxMinutes: 60 },
+    });
+    expect(durationChip.textContent).toBe('≤ 1h');
+
+    durationClear.click();
+    expect(menu.hidden).toBe(true);
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(durationChip.textContent).toBe('Duration');
+  });
+
+  it('supports dual-thumb custom duration slider drag, cancel, ticks, keyboard, and Escape focus restore', () => {
+    mount();
+    const moreTrigger = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-more');
+    const menu = find<HTMLElement>('.ytwl-search-duration-menu');
+    const summary = find<HTMLElement>('.ytwl-duration-popover-summary');
+    const readout = find<HTMLElement>('.ytwl-duration-slider-readout');
+    const track = find<HTMLElement>('.ytwl-duration-slider-track');
+    const minThumb = find<HTMLButtonElement>('.ytwl-duration-slider-thumb-min');
+    const maxThumb = find<HTMLButtonElement>('.ytwl-duration-slider-thumb-max');
+    const ticks = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-slider-tick')];
+
+    moreTrigger.click();
+    expect(menu.hidden).toBe(false);
+    expect(summary.textContent).toBe('Any duration');
+    expect(readout.textContent).toBe('0 – ∞');
+    expect(ticks.map(tick => tick.textContent)).toEqual(['0', '5m', '10m', '20m', '30m', '1h', '2h', '∞']);
+
+    // Drag min thumb from 0 -> 10m (stop 2) previews live and commits once on pointerup without closing popover
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 210, 28));
+    minThumb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: 0 }));
+    track.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 60 }));
+    expect(callbacks.changed).not.toHaveBeenCalled();
+    expect(readout.textContent).toBe('10m+');
+    expect(summary.textContent).toBe('10 minutes or longer');
+    track.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 60 }));
+    expect(menu.hidden).toBe(false);
+    expect(callbacks.changed).toHaveBeenCalledTimes(1);
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 10, maxMinutes: null },
+    });
+
+    // Drag max thumb from ∞ -> 30m (stop 4) produces bounded 10–30m range
+    callbacks.changed.mockClear();
+    maxThumb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 2, clientX: 210 }));
+    track.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 120 }));
+    expect(callbacks.changed).not.toHaveBeenCalled();
+    expect(readout.textContent).toBe('10–30m');
+    expect(summary.textContent).toBe('10 to 30 minutes');
+    track.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 120 }));
+    expect(callbacks.changed).toHaveBeenCalledTimes(1);
     expect(callbacks.changed).toHaveBeenLastCalledWith({
       ...DEFAULT_ROW_SEARCH_QUERY,
       durationRange: { minMinutes: 10, maxMinutes: 30 },
     });
-    expect(durationChip.textContent).toBe('10–30m');
-
-    // Narrow menu stays in sync and clicking active value clears filter
-    durationChip.click();
-    expect(menu.hidden).toBe(false);
-    const menuBlocks = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
-    expect(menuBlocks[2].getAttribute('aria-pressed')).toBe('true');
-    expect(menuBlocks[3].getAttribute('aria-pressed')).toBe('true');
-    inlineValue.click();
-    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
-    expect(durationChip.textContent).toBe('Duration');
-
-    // Pointer drag across blocks 0..2 still works and selects ≤ 20m
-    vi.spyOn(inlineTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 144, 28));
-    inlineBlocks[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: 5 }));
-    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 60 }));
-    inlineTrack.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 60 }));
-    expect(callbacks.changed).toHaveBeenLastCalledWith({
-      ...DEFAULT_ROW_SEARCH_QUERY,
-      durationRange: { minMinutes: 0, maxMinutes: 20 },
-    });
-    expect(durationChip.textContent).toBe('≤ 20m');
-
-    // Plain click on interior block 1 narrows to 5–10m; clicking it again toggles off
-    inlineBlocks[1].click();
-    expect(callbacks.changed).toHaveBeenLastCalledWith({
-      ...DEFAULT_ROW_SEARCH_QUERY,
-      durationRange: { minMinutes: 5, maxMinutes: 10 },
-    });
-    inlineBlocks[1].click();
-    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
-  });
-
-  it('commits pointer clicks and drags once across microtask checkpoints, handles pointercancel, and clears hover on Escape/hide', async () => {
-    mount();
-    const inlineControl = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-control');
-    const inlineTrack = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-track');
-    const inlineBlocks = [...inlineTrack.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
-    const inlineTooltip = find<HTMLElement>('.ytwl-search-duration-inline .ytwl-duration-tooltip');
-    const inlineValue = find<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-value');
-    const durationChip = find<HTMLButtonElement>('.ytwl-search-duration');
-    const menu = find<HTMLElement>('.ytwl-search-duration-menu');
-    const menuControl = menu.querySelector<HTMLElement>('.ytwl-duration-control')!;
-    const menuBlocks = [...menu.querySelectorAll<HTMLButtonElement>('.ytwl-duration-block')];
-    const menuTooltip = menu.querySelector<HTMLElement>('.ytwl-duration-tooltip')!;
-
-    // Real browser pointer click: pointerdown -> pointerup -> microtask checkpoint -> click (detail: 1)
-    inlineBlocks[2].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1 }));
-    inlineTrack.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
-    await Promise.resolve();
-    inlineBlocks[2].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    expect(callbacks.changed).toHaveBeenCalledTimes(1);
-    expect(callbacks.changed).toHaveBeenLastCalledWith({
-      ...DEFAULT_ROW_SEARCH_QUERY,
-      durationRange: { minMinutes: 10, maxMinutes: 20 },
-    });
-
-    // Clear the macrotask click-suppression guard before starting drag checks
-    vi.runOnlyPendingTimers();
-    callbacks.changed.mockClear();
-
-    // Drag previews visually during pointermove and commits once on pointerup
-    vi.spyOn(inlineTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 144, 28));
-    inlineBlocks[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 2, clientX: 5 }));
-    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 35 }));
-    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 60 }));
-    expect(callbacks.changed).not.toHaveBeenCalled();
-    expect(inlineValue.textContent).toBe('≤ 20m');
-    inlineTrack.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 60 }));
-    await Promise.resolve();
-    inlineBlocks[2].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    expect(callbacks.changed).toHaveBeenCalledTimes(1);
-    expect(callbacks.changed).toHaveBeenLastCalledWith({
-      ...DEFAULT_ROW_SEARCH_QUERY,
-      durationRange: { minMinutes: 0, maxMinutes: 20 },
-    });
+    expect(moreTrigger.textContent).toBe('10–30m');
 
     // Cancelled drag restores previous committed selection without firing onChange
     callbacks.changed.mockClear();
-    inlineBlocks[4].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 3, clientX: 105 }));
-    inlineTrack.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 3, clientX: 135 }));
-    expect(inlineValue.textContent).toBe('30m+');
-    inlineTrack.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 3 }));
+    maxThumb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 3, clientX: 120 }));
+    track.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 3, clientX: 180 }));
+    expect(readout.textContent).toBe('10m–2h');
+    track.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 3 }));
     expect(callbacks.changed).not.toHaveBeenCalled();
-    expect(inlineValue.textContent).toBe('≤ 20m');
+    expect(readout.textContent).toBe('10–30m');
 
-    // Keyboard focus reveals tooltip and blur hides it
-    inlineBlocks[4].focus();
-    expect(inlineControl.dataset.hovering).toBe('true');
-    expect(inlineTooltip.hidden).toBe(false);
-    expect(inlineTooltip.textContent).toBe('≤ 1h');
-    inlineBlocks[4].blur();
-    expect(inlineControl.dataset.hovering).toBe('false');
-    expect(inlineTooltip.hidden).toBe(true);
+    // Keyboard stepping adjusts bounds cleanly and formats mixed/hour ranges
+    maxThumb.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' }));
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 10, maxMinutes: 60 },
+    });
+    expect(readout.textContent).toBe('10m–1h');
 
-    // Closing duration menu via Escape clears menu hover state
-    durationChip.click();
-    menuBlocks[3].dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
-    expect(menuControl.dataset.hovering).toBe('true');
-    expect(menuTooltip.hidden).toBe(false);
-    menuBlocks[3].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    // Clicking a tick label moves the closer thumb (stop 5 = 1h -> stop 6 = 2h via maxThumb)
+    ticks[6].click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({
+      ...DEFAULT_ROW_SEARCH_QUERY,
+      durationRange: { minMinutes: 10, maxMinutes: 120 },
+    });
+    expect(readout.textContent).toBe('10m–2h');
+
+    // Popover Clear resets to Any duration while keeping popover open
+    find<HTMLButtonElement>('.ytwl-duration-popover-clear').click();
+    expect(menu.hidden).toBe(false);
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(summary.textContent).toBe('Any duration');
+
+    // Escape closes popover and restores focus to the trigger that opened it
+    maxThumb.focus();
+    maxThumb.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
     expect(menu.hidden).toBe(true);
-    expect(menuControl.dataset.hovering).toBe('false');
-    expect(menuTooltip.hidden).toBe(true);
-
-    // Hiding the toolbar clears inline hover state
-    inlineBlocks[1].dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
-    expect(inlineControl.dataset.hovering).toBe('true');
-    find<HTMLButtonElement>('.ytwl-search-hide').click();
-    expect(inlineControl.dataset.hovering).toBe('false');
-    expect(inlineTooltip.hidden).toBe(true);
+    expect(document.activeElement).toBe(moreTrigger);
   });
 
   it('shows visually separated Sort options without text headers, updates the Sort label, and closes on Escape', () => {

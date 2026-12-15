@@ -2,6 +2,7 @@ import styleText from './horizontalRowSearch.css?inline';
 import {
   DEFAULT_ROW_SEARCH_QUERY,
   hasActiveRowQuery,
+  type DurationRange,
   type PanelFeedSettings,
   type RowSearchQuery,
   type RowSortOrder,
@@ -9,10 +10,11 @@ import {
 import {
   DurationRangeControl,
   createClockIcon,
+  createSmallClearIcon,
   describeDurationRange,
-  durationRangeFromBlocks,
+  durationRangesEqual,
   formatDurationRange,
-  type BlockRange,
+  type DurationChangeMeta,
 } from './DurationRangeControl';
 
 const COUNT_ANNOUNCEMENT_DELAY_MS = 220;
@@ -133,10 +135,11 @@ export class HorizontalRowSearchPanel {
   private readonly input = document.createElement('input');
   private readonly clearSearch = button('ytwl-search-clear', '');
   private readonly hide = button('ytwl-search-hide', '');
+  private readonly durationChipGroup = element('div', 'ytwl-search-duration-chip-group');
   private readonly duration = button('ytwl-search-chip ytwl-search-duration', '');
   private readonly durationLabel = element('span', 'ytwl-search-duration-label');
-  private readonly inlineDuration: DurationRangeControl;
-  private readonly menuDuration: DurationRangeControl;
+  private readonly durationClear = button('ytwl-search-duration-clear', '');
+  private readonly durationControl: DurationRangeControl;
   private readonly inProgressButton = button('ytwl-search-chip ytwl-search-in-progress', 'In progress');
   private readonly narrowInProgressButton = button('ytwl-search-option ytwl-search-narrow-in-progress', 'In progress');
   private readonly sort = button('ytwl-search-chip ytwl-search-sort', '');
@@ -157,7 +160,8 @@ export class HorizontalRowSearchPanel {
   private feedSettings: PanelFeedSettings;
   private readonly hasInProgress: boolean;
   private activeMenu: MenuKind | null = null;
-  private durationBlocks: BlockRange | null = null;
+  private activeMenuTrigger: HTMLButtonElement | null = null;
+  private durationRange: DurationRange | null = null;
   private inProgress = false;
   private order: RowSortOrder = 'playlist';
   private countTimer: ReturnType<typeof setTimeout> | undefined;
@@ -202,26 +206,32 @@ export class HorizontalRowSearchPanel {
     }, { signal });
     search.append(searchIcon(), this.input, this.clearSearch);
 
-    const inlineDurationHost = element('div', 'ytwl-search-duration-inline');
-    this.inlineDuration = new DurationRangeControl({
+    this.durationControl = new DurationRangeControl({
       signal,
-      showClock: true,
-      onChange: blocks => this.setDurationBlocks(blocks),
+      onChange: (range, meta) => this.setDurationRange(range, meta),
+      onToggleMenu: trigger => this.toggleMenu('duration', trigger),
     });
-    inlineDurationHost.append(this.inlineDuration.element);
 
-    this.duration.append(createClockIcon(), this.durationLabel);
+    const inlineDurationHost = element('div', 'ytwl-search-duration-inline');
+    inlineDurationHost.append(this.durationControl.inlineElement);
+
+    this.duration.append(createClockIcon(), this.durationLabel, chevronIcon('down'));
+    this.durationClear.append(createSmallClearIcon());
+    this.durationClear.hidden = true;
+    this.durationClear.addEventListener('click', () => {
+      if (!this.durationRange) return;
+      this.setDurationRange(null, { closeMenu: true });
+    }, { signal });
+    this.durationChipGroup.append(this.duration, this.durationClear);
+
     this.durationMenu.id = `${id}-duration`;
     this.durationMenu.setAttribute('role', 'group');
     this.durationMenu.setAttribute('aria-label', 'Duration');
-    this.menuDuration = new DurationRangeControl({
-      signal,
-      showClock: false,
-      onChange: blocks => this.setDurationBlocks(blocks),
-    });
-    this.durationMenu.append(this.menuDuration.element);
+    this.durationMenu.append(this.durationControl.popoverElement);
+    this.durationControl.moreTrigger.setAttribute('aria-controls', this.durationMenu.id);
+
     const durationHost = element('div', 'ytwl-search-menu-host ytwl-search-duration-host');
-    durationHost.append(this.duration, this.durationMenu);
+    durationHost.append(inlineDurationHost, this.durationChipGroup, this.durationMenu);
 
     this.inProgressButton.hidden = !this.hasInProgress;
     this.inProgressButton.title = 'Show started videos';
@@ -297,7 +307,7 @@ export class HorizontalRowSearchPanel {
     this.hide.title = 'Hide saved video controls';
     this.hide.append(chevronIcon('up'));
     this.toolbar.append(
-      search, inlineDurationHost, durationHost, this.inProgressButton, orderHost, settingsGroup,
+      search, durationHost, this.inProgressButton, orderHost, settingsGroup,
       this.visibleCount, this.resetInline, this.status, this.hide,
     );
     const clip = element('div', 'ytwl-search-clip');
@@ -362,7 +372,7 @@ export class HorizontalRowSearchPanel {
 
   closeMenu(restoreFocus = false): void {
     if (!this.activeMenu) return;
-    const trigger = this.menuTriggers[this.activeMenu];
+    const trigger = this.activeMenuTrigger ?? this.menuTriggers[this.activeMenu];
     this.setMenu(null);
     if (restoreFocus) trigger.focus({ preventScroll: true });
   }
@@ -381,11 +391,20 @@ export class HorizontalRowSearchPanel {
     this.empty.remove();
   }
 
-  private setDurationBlocks(blocks: BlockRange | null): void {
-    this.durationBlocks = blocks;
-    this.inlineDuration.setSelection(blocks);
-    this.menuDuration.setSelection(blocks);
-    this.notifyChanged();
+  private setDurationRange(range: DurationRange | null, meta: DurationChangeMeta): void {
+    const changed = !durationRangesEqual(this.durationRange, range);
+    this.durationRange = range ? { ...range } : null;
+    this.durationControl.setRange(this.durationRange);
+    if (meta.closeMenu && this.activeMenu === 'duration') {
+      this.closeMenu(true);
+    }
+    if (changed) {
+      this.notifyChanged();
+    }
+  }
+
+  private toggleMenu(kind: MenuKind, trigger: HTMLButtonElement): void {
+    this.setMenu(this.activeMenu === kind ? null : kind, trigger);
   }
 
   private selectOrder(value: RowSortOrder): void {
@@ -402,20 +421,27 @@ export class HorizontalRowSearchPanel {
     const trigger = this.menuTriggers[kind];
     const signal = this.abort.signal;
     trigger.setAttribute('aria-controls', menu.id);
-    trigger.addEventListener('click', () => this.setMenu(this.activeMenu === kind ? null : kind), { signal });
+    trigger.addEventListener('click', () => this.toggleMenu(kind, trigger), { signal });
   }
 
   private readonly closeOnOutsidePointer = (event: PointerEvent): void => {
     if (!this.activeMenu || !(event.target instanceof Node)) return;
     const target = event.target;
-    if (!this.menuTriggers[this.activeMenu].contains(target)
-      && !this.durationMenu.contains(target) && !this.orderMenu.contains(target)) this.closeMenu();
+    const activeTrigger = this.activeMenuTrigger ?? this.menuTriggers[this.activeMenu];
+    if (!activeTrigger.contains(target)
+      && !this.durationControl.moreTrigger.contains(target)
+      && !this.duration.contains(target)
+      && !this.durationMenu.contains(target)
+      && !this.orderMenu.contains(target)) {
+      this.closeMenu();
+    }
   };
 
-  private setMenu(kind: MenuKind | null): void {
+  private setMenu(kind: MenuKind | null, trigger?: HTMLButtonElement): void {
     this.activeMenu = kind;
+    this.activeMenuTrigger = kind ? (trigger ?? this.menuTriggers[kind]) : null;
     this.durationMenu.hidden = kind !== 'duration';
-    if (kind !== 'duration') this.menuDuration.clearTransientState();
+    this.durationControl.setMenuOpen(kind === 'duration');
     this.orderMenu.hidden = kind !== 'sort' && kind !== 'more';
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
     this.sort.setAttribute('aria-expanded', String(kind === 'sort'));
@@ -427,7 +453,7 @@ export class HorizontalRowSearchPanel {
   private currentQuery(): RowSearchQuery {
     return {
       text: this.input.value,
-      durationRange: durationRangeFromBlocks(this.durationBlocks),
+      durationRange: this.durationRange ? { ...this.durationRange } : null,
       inProgress: this.inProgress,
       order: this.order,
     };
@@ -449,12 +475,22 @@ export class HorizontalRowSearchPanel {
   private renderSelection(): void {
     this.clearSearch.hidden = this.input.value.length === 0;
 
-    const range = durationRangeFromBlocks(this.durationBlocks);
-    const durationDescription = range ? describeDurationRange(range) : 'Duration';
+    const range = this.durationRange;
+    const hasDuration = range !== null;
+    const durationDescription = hasDuration ? describeDurationRange(range) : 'Duration';
     this.durationLabel.textContent = formatDurationRange(range, 'Duration');
     this.duration.title = durationDescription;
     this.duration.setAttribute('aria-label', durationDescription);
-    this.duration.dataset.active = String(range !== null);
+    this.duration.dataset.active = String(hasDuration);
+    this.durationChipGroup.dataset.active = String(hasDuration);
+    this.durationClear.hidden = !hasDuration;
+    if (hasDuration) {
+      this.durationClear.setAttribute('aria-label', `Clear duration filter: ${durationDescription}`);
+      this.durationClear.title = `Clear duration (${durationDescription})`;
+    } else {
+      this.durationClear.removeAttribute('aria-label');
+      this.durationClear.removeAttribute('title');
+    }
 
     this.inProgressButton.setAttribute('aria-pressed', String(this.inProgress));
     this.narrowInProgressButton.setAttribute('aria-pressed', String(this.inProgress));
@@ -479,9 +515,8 @@ export class HorizontalRowSearchPanel {
 
   private reset(focusInput = true): void {
     this.input.value = DEFAULT_ROW_SEARCH_QUERY.text;
-    this.durationBlocks = null;
-    this.inlineDuration.setSelection(null);
-    this.menuDuration.setSelection(null);
+    this.durationRange = null;
+    this.durationControl.setRange(null);
     this.inProgress = DEFAULT_ROW_SEARCH_QUERY.inProgress;
     this.order = DEFAULT_ROW_SEARCH_QUERY.order;
     this.notifyChanged();
@@ -503,8 +538,7 @@ export class HorizontalRowSearchPanel {
     if (open) {
       if (focusSearch) this.input.focus({ preventScroll: true });
     } else {
-      this.inlineDuration.clearTransientState();
-      this.menuDuration.clearTransientState();
+      this.durationControl.clearTransientState();
       clearTimeout(this.countTimer);
       this.visibleCount.textContent = '';
       this.status.textContent = '';

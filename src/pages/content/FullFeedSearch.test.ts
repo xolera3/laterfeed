@@ -181,7 +181,7 @@ describe('FullFeedSearch', () => {
     expect(document.activeElement).toBe(input);
 
     // Duration filter applies immediately without waiting for debounce
-    host.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="5 to 10 minutes"]')!.click();
+    host.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="Up to 10 minutes"]')!.click();
     expect(reloadActions).toHaveLength(2);
     expect(reloadActions[1].continuationItems).toHaveLength(1);
     expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('1 result');
@@ -208,7 +208,7 @@ describe('FullFeedSearch', () => {
     search.refresh();
     await tick();
     const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
-    host.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="5 to 10 minutes"]')!.click();
+    host.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="Up to 10 minutes"]')!.click();
     expect(reloadActions).toHaveLength(1);
 
     host.querySelector<HTMLButtonElement>('.ytwl-search-hide')!.click();
@@ -223,7 +223,7 @@ describe('FullFeedSearch', () => {
     search.refresh();
     await tick();
     const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
-    host.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="5 to 10 minutes"]')!.click();
+    host.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="Up to 10 minutes"]')!.click();
     expect(reloadActions).toHaveLength(1);
     expect(context.feedSession.fullFeedVideos).toHaveLength(2);
 
