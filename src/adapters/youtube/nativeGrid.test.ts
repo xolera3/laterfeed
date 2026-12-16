@@ -35,6 +35,35 @@ describe('native grid geometry boundary', () => {
     for (const measure of measurements.slice(1)) expect(measure).not.toHaveBeenCalled();
   });
 
+  it('measures CoW rich-item cards with a direct yt-lockup-view-model child while still skipping ads', () => {
+    const contents = document.createElement('div');
+    contents.style.cssText = '--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:3';
+    Object.defineProperty(contents, 'clientWidth', { value: 1371 });
+    const ad = document.createElement('ytd-rich-item-renderer');
+    ad.className = 'ytdRichItemRendererHost';
+    ad.innerHTML = '<ytd-ad-slot-renderer><yt-lockup-view-model><h3><a href="/watch?v=ad">Ad</a></h3></yt-lockup-view-model></ytd-ad-slot-renderer>';
+    const measureAd = vi.spyOn(ad, 'getBoundingClientRect');
+    const card = document.createElement('ytd-rich-item-renderer');
+    card.className = 'ytdRichItemRendererHost';
+    card.innerHTML = '<yt-lockup-view-model class="ytdRichItemRendererLockup"><h3><a href="/watch?v=v1">Video</a></h3></yt-lockup-view-model>';
+    const measureCard = vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 441, 324));
+    contents.append(ad, card);
+    contents.style.paddingTop = '24px';
+    document.body.append(contents);
+
+    expect(readNativeGridGeometry(contents)).toMatchObject({
+      reference: card,
+      width: 441,
+      height: 324,
+      gap: 16,
+      columns: 3,
+      rowWidth: 1355,
+      topPadding: 24,
+    });
+    expect(measureAd).not.toHaveBeenCalled();
+    expect(measureCard).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['', '0', '3.5', 'unavailable'])('does not infer missing/unsupported columns: %s', columns => {
     const { contents } = fixture();
     contents.style.setProperty('--ytd-rich-grid-items-per-row', columns);

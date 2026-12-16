@@ -80,6 +80,29 @@ function addMasthead(): HTMLButtonElement {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  const isCardSlot = (el: Element): boolean =>
+    el.classList.contains('ytwl-horizontal-card') || el.classList.contains('ytwl-horizontal-sizing-card');
+  Object.defineProperties(HTMLDivElement.prototype, {
+    getBoundingClientRect: {
+      configurable: true,
+      value(this: HTMLDivElement) {
+        if (isCardSlot(this) && this.firstElementChild) return this.firstElementChild.getBoundingClientRect();
+        return Element.prototype.getBoundingClientRect.call(this);
+      },
+    },
+    scrollWidth: {
+      configurable: true,
+      get(this: HTMLDivElement) {
+        return isCardSlot(this) && this.firstElementChild ? this.firstElementChild.scrollWidth : 0;
+      },
+    },
+    scrollHeight: {
+      configurable: true,
+      get(this: HTMLDivElement) {
+        return isCardSlot(this) && this.firstElementChild ? this.firstElementChild.scrollHeight : 0;
+      },
+    },
+  });
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) {
       notifyResize = targets => callback(targets.map(target => ({ target,
@@ -115,6 +138,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   row.dispose();
+  Reflect.deleteProperty(HTMLDivElement.prototype, 'getBoundingClientRect');
+  Reflect.deleteProperty(HTMLDivElement.prototype, 'scrollWidth');
+  Reflect.deleteProperty(HTMLDivElement.prototype, 'scrollHeight');
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -213,7 +239,7 @@ describe('custom viewport observable behavior', () => {
     expect(root.style.getPropertyValue('--ytwl-row-native-top-padding')).toBe('24px');
     expect(viewport.style.padding).toBe('12px');
     const height = track.style.height;
-    const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
+    const renderedIds = () => [...track.children].map(card => card.firstElementChild?.getAttribute('data-video-id'));
     viewport.scrollLeft = 100 * 436;
     viewport.dispatchEvent(new Event('scroll'));
     await tick();
@@ -275,18 +301,18 @@ describe('custom viewport observable behavior', () => {
     viewport.dispatchEvent(new Event('scroll'));
     await tick();
     const firstVisible = row.root.querySelector<HTMLElement>('[data-video-id="video3"]');
-    expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);
+    expect(firstVisible?.parentElement?.style.left).toBe(`${3 * pitch}px`);
 
     duration.click();
     await tick();
     expect(viewport.scrollLeft).toBe(pitch + 32);
     expect(row.root.querySelector('[data-video-id="video3"]')).toBe(firstVisible);
-    expect(firstVisible?.style.left).toBe(`${pitch}px`);
+    expect(firstVisible?.parentElement?.style.left).toBe(`${pitch}px`);
 
     hide.click();
     await tick();
     expect(viewport.scrollLeft).toBe(initialOffset);
-    expect(firstVisible?.style.left).toBe(`${3 * pitch}px`);
+    expect(firstVisible?.parentElement?.style.left).toBe(`${3 * pitch}px`);
     expect(failure).not.toHaveBeenCalled();
   });
 
@@ -298,7 +324,7 @@ describe('custom viewport observable behavior', () => {
     const duration = row.root.querySelector<HTMLButtonElement>('.ytwl-search-duration-inline [aria-label="Up to 5 minutes"]');
     const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track');
     if (!shuffle || !duration || !track) throw new Error('Missing shuffle fixture');
-    const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
+    const renderedIds = () => [...track.children].map(card => card.firstElementChild?.getAttribute('data-video-id'));
     const initialIds = renderedIds();
     expect(initialIds.slice(0, 4)).toEqual(['video0', 'video1', 'video2', 'video3']);
 
@@ -441,7 +467,7 @@ describe('custom viewport observable behavior', () => {
   });
 
   it('pauses an incomplete render probe while cached and bounds its resumed attempt', async () => {
-    const card = row.root.querySelector('.ytwl-horizontal-card');
+    const card = row.root.querySelector('.ytwl-horizontal-card > *');
     const contents = document.getElementById('contents');
     if (!(card instanceof HTMLElement) || !contents) throw new Error('Missing fixture');
     card.querySelector('img')?.remove();
@@ -459,17 +485,18 @@ describe('custom viewport observable behavior', () => {
 
   it('fits taller saved metadata and retains its height after those cards are recycled', async () => {
     await tick();
-    const card = row.root.querySelector('.ytwl-horizontal-card');
-    if (!card) throw new Error('Missing saved card');
+    const slot = row.root.querySelector('.ytwl-horizontal-card');
+    const card = slot?.firstElementChild;
+    if (!slot || !card) throw new Error('Missing saved card');
     vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 371.4));
-    notifyResize([card]);
+    notifyResize([slot]);
     await tick();
     const track = row.root.querySelector('.ytwl-horizontal-track');
     expect(track?.getAttribute('style')).toContain('height: 372px');
     viewport.scrollLeft = 100 * 436;
     viewport.dispatchEvent(new Event('scroll'));
     await tick();
-    expect(card.isConnected).toBe(false);
+    expect(slot.isConnected).toBe(false);
     expect(track?.getAttribute('style')).toContain('height: 372px');
     expect(failure).not.toHaveBeenCalled();
   });
@@ -515,10 +542,11 @@ describe('custom viewport observable behavior', () => {
 
   it('allows a smaller row height after a geometry change and uses measured thumbnail height', async () => {
     await tick();
-    const card = row.root.querySelector('.ytwl-horizontal-card');
-    if (!card) throw new Error('Missing saved card');
+    const slot = row.root.querySelector('.ytwl-horizontal-card');
+    const card = slot?.firstElementChild;
+    if (!slot || !card) throw new Error('Missing saved card');
     vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 420, 400));
-    notifyResize([card]);
+    notifyResize([slot]);
     await tick();
     expect(row.root.querySelector('.ytwl-horizontal-track')?.getAttribute('style')).toContain('height: 400px');
     vi.mocked(card.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 380.5, 280));
@@ -555,7 +583,7 @@ describe('custom viewport observable behavior', () => {
     await tick();
     expect(viewport.scrollLeft).toBe(0);
     expect(row.root.querySelector('[data-video-id="video0"]')).not.toBeNull();
-    expect(Array.from(row.root.querySelectorAll('.ytwl-horizontal-card')).map(card => card.getAttribute('data-video-id')))
+    expect(Array.from(row.root.querySelectorAll('.ytwl-horizontal-card')).map(card => card.firstElementChild?.getAttribute('data-video-id')))
       .toEqual(Array.from({ length: 8 }, (_, index) => `video${index}`));
     expect(failure).not.toHaveBeenCalled();
   });
@@ -704,7 +732,7 @@ describe('custom viewport observable behavior', () => {
     mountRow(true, true);
     await tick();
     const track = row.root.querySelector<HTMLElement>('.ytwl-horizontal-track')!;
-    const renderedIds = () => [...track.children].map(card => card.getAttribute('data-video-id'));
+    const renderedIds = () => [...track.children].map(card => card.firstElementChild?.getAttribute('data-video-id'));
     expect(renderedIds().slice(0, 3)).toEqual(['video0', 'video1', 'video2']);
 
     row.videoRemoved('video0');
@@ -749,5 +777,56 @@ describe('custom viewport observable behavior', () => {
     await tick();
     expect(row.getDiagnostics().ready).toBe(true);
     expect(getComputedStyle(row.root).visibility).toBe('visible');
+  });
+
+  it('preserves slot layout, inert sizing and popup handling when a CoW card wipes host attributes on connect', async () => {
+    const tag = 'ytd-rich-item-cow-stub';
+    if (!customElements.get(tag)) {
+      customElements.define(tag, class extends HTMLElement {
+        connectedCallback() {
+          for (const attr of [...this.attributes]) {
+            if (attr.name !== 'slot' && attr.name !== 'data-sourcecode-loc' && attr.name !== 'hidden') {
+              this.removeAttribute(attr.name);
+            }
+          }
+          this.className = 'ytdRichItemRendererHost';
+          this.innerHTML = '<yt-lockup-view-model><h3><a href="/watch">Title</a></h3><yt-thumbnail-view-model><img></yt-thumbnail-view-model><yt-lockup-metadata-view-model><button>Menu</button></yt-lockup-metadata-view-model></yt-lockup-view-model>';
+        }
+      });
+    }
+    const createCard = vi.mocked(createNativeCardElement);
+    await createCard.withImplementation((video) => {
+      const card = document.createElement(tag);
+      card.dataset.videoId = video.id;
+      vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 348));
+      Object.defineProperties(card, { scrollWidth: { value: 432 }, scrollHeight: { value: 360 } });
+      return card;
+    }, async () => {
+      row.dispose();
+      mountRow(true, true);
+      await tick();
+
+      expect(row.getDiagnostics().ready).toBe(true);
+      const sizingSlot = row.root.querySelector<HTMLElement>('.ytwl-horizontal-sizing-card');
+      expect(sizingSlot?.inert).toBe(true);
+      expect(sizingSlot?.style.width).toBe('420px');
+      expect(sizingSlot?.firstElementChild?.className).toBe('ytdRichItemRendererHost');
+
+      const slots = row.root.querySelectorAll<HTMLElement>('.ytwl-horizontal-card');
+      expect(slots.length).toBeGreaterThan(0);
+      expect(slots[0]?.style.width).toBe('420px');
+      expect(slots[1]?.style.left).toBe('436px');
+      expect(slots[0]?.firstElementChild?.className).toBe('ytdRichItemRendererHost');
+      expect(slots[0]?.firstElementChild?.getAttribute('style')).toBeNull();
+
+      const actions: unknown[] = [];
+      row.root.addEventListener('yt-action', event => { if (event instanceof CustomEvent) actions.push(event.detail); });
+      slots[0]?.querySelector<HTMLElement>('yt-lockup-metadata-view-model button')?.click();
+      viewport.scrollLeft = 436;
+      viewport.dispatchEvent(new Event('scroll'));
+      await tick();
+      expect(actions).toEqual([expect.objectContaining({ actionName: 'yt-close-popup-action', args: null })]);
+      expect(failure).not.toHaveBeenCalled();
+    });
   });
 });

@@ -40,6 +40,14 @@ interface SearchSource {
   onSettingsChange?: (settings: PanelFeedSettings, currentOrder: readonly CachedVideo[]) => void;
 }
 
+function createCardSlot(card: HTMLElement, className: string, inert = false): HTMLElement {
+  const slot = document.createElement('div');
+  slot.className = className;
+  if (inert) slot.inert = true;
+  slot.append(card);
+  return slot;
+}
+
 const STYLE = `
 .ytwl-horizontal-row { position:relative; display:flow-root; flex:none; margin:0 auto 12px; visibility:hidden; }
 .ytwl-horizontal-carousel {
@@ -51,8 +59,9 @@ const STYLE = `
 .ytwl-horizontal-viewport { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; direction:ltr; }
 .ytwl-horizontal-viewport::-webkit-scrollbar { display:none; }
 .ytwl-horizontal-track { position:relative; }
-.ytwl-horizontal-card,.ytwl-horizontal-sizing-card { position:absolute !important; top:0; margin:0 !important; min-width:0 !important; max-width:none !important; }
-.ytwl-horizontal-sizing-card { visibility:hidden !important; }
+.ytwl-horizontal-card,.ytwl-horizontal-sizing-card { position:absolute; top:0; margin:0; min-width:0; max-width:none; }
+.ytwl-horizontal-card > ytd-rich-item-renderer,.ytwl-horizontal-sizing-card > ytd-rich-item-renderer { width:100% !important; margin:0 !important; min-width:0 !important; max-width:none !important; }
+.ytwl-horizontal-sizing-card { visibility:hidden; }
 .ytwl-horizontal-arrow { position:absolute; z-index:2; width:40px; height:40px; transform:translateY(-50%); }
 .ytwl-horizontal-arrow[hidden] { display:none !important; }
 .ytwl-horizontal-arrow-fallback { border:1px solid var(--yt-spec-10-percent-layer,#555); border-radius:50%; background:var(--yt-spec-raised-background,#212121); color:var(--yt-spec-text-primary,#fff); cursor:pointer; font:28px/1 Arial; padding:0; box-shadow:0 2px 6px #0003; }
@@ -123,9 +132,7 @@ export class HorizontalRowView {
       publishedTimeText: 'Date',
     }, { ...options, archivePlaylistId: '' });
     if (!sizingCard) throw new Error('Native rich item data property unavailable');
-    this.sizingCard = sizingCard;
-    sizingCard.classList.add('ytwl-horizontal-sizing-card');
-    sizingCard.inert = true;
+    this.sizingCard = createCardSlot(sizingCard, 'ytwl-horizontal-sizing-card', true);
     this.root.className = 'ytwl-horizontal-row';
     this.root.setAttribute('aria-label', 'Saved videos');
     this.viewport.className = 'ytwl-horizontal-viewport';
@@ -139,7 +146,7 @@ export class HorizontalRowView {
     this.viewport.append(this.track);
     const carousel = document.createElement('div');
     carousel.className = 'ytwl-horizontal-carousel';
-    carousel.append(this.viewport, sizingCard, this.previous.element, this.next.element);
+    carousel.append(this.viewport, this.sizingCard, this.previous.element, this.next.element);
     this.root.append(style, carousel);
     if (searchSource?.visible) this.appliedSearch = DEFAULT_ROW_SEARCH_QUERY;
     this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, {
@@ -338,15 +345,15 @@ export class HorizontalRowView {
   }
 
   private position(card: HTMLElement, index: number): void {
-    card.style.setProperty('width', `${this.width}px`, 'important');
+    card.style.width = `${this.width}px`;
     card.style.left = `${index * (this.width + this.gap)}px`;
   }
 
   private addCard(index: number): HTMLElement {
     const card = createNativeCardElement(this.videos[index], this.options);
     if (!card) throw new Error('Native rich item data property unavailable');
-    card.classList.add('ytwl-horizontal-card');
-    this.position(card, index);
+    const slot = createCardSlot(card, 'ytwl-horizontal-card');
+    this.position(slot, index);
     let before: HTMLElement | null = null;
     let nextIndex = Infinity;
     for (const [existing, element] of this.cards) {
@@ -355,10 +362,10 @@ export class HorizontalRowView {
         nextIndex = existing;
       }
     }
-    this.cards.set(index, card);
-    this.track.insertBefore(card, before);
-    this.resize.observe(card);
-    return card;
+    this.cards.set(index, slot);
+    this.track.insertBefore(slot, before);
+    this.resize.observe(slot);
+    return slot;
   }
 
   private waitForGeometry(): void {
