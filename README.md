@@ -6,9 +6,9 @@
 
 A Chrome and Firefox extension that brings your Watch Later playlist into the YouTube home feed using native YouTube cards.
 
-[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Available-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh)
-[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Available-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/)
-[![Website](https://img.shields.io/badge/Website-later.pp.ua-18181B?style=for-the-badge)](https://later.pp.ua)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh)
+[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/)
+[![later.pp.ua](https://img.shields.io/badge/later.pp.ua-18181B?style=for-the-badge)](https://later.pp.ua)
 
 <br clear="left" />
 
