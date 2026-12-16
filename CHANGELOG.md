@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-16
+
+### Fixed
+- Restored Scrollable Top Row compatibility with YouTube’s updated home-grid card renderer (`ytd-rich-item-renderer`).
+
 ## [1.0.0] - 2026-12-06
 
 ### Added
