@@ -26,7 +26,14 @@ Keep these distinct from the extension release version:
 
 ## Workflow and changelog
 
-- **Trunk-based development on `main`**: regular work and hotfixes commit directly to `main`. Create a temporary branch only when an unfinished change must stay out of an upcoming release.
+- **Keep `main` release-ready**: regular fixes and finished features land on `main`. Keep unfinished features and new `storageSchemaVersion` migrations on feature branches until the target minor/major release is ready so urgent `1.0.x` patches can ship directly from `main`.
+- **Hotfix when `main` already holds `1.x.0` changes**:
+  1. Create an isolated worktree from the latest release tag (or maintenance branch):
+     ```bash
+     git worktree add ../yt-watchlater-<version> -b hotfix/<version> v<prev-version>
+     ```
+  2. Apply only the minimal fix, bump `package.json`, add `## [<version>] - YYYY-MM-DD` to `CHANGELOG.md`, verify (`yarn verify`), commit (`Release v<version>`), tag (`v<version>`), build, and package from that worktree.
+  3. Port the fix commit back to `main` (`git cherry-pick <fix-commit>`), record the released `## [<version>]` section in `main`'s `CHANGELOG.md` (avoiding duplicate `[Unreleased]` entries), merge `main` into active feature branches, verify both, and remove the temporary worktree (`git worktree remove ../yt-watchlater-<version>`).
 - **Curated `CHANGELOG.md`**: maintain user-facing notes in [`../CHANGELOG.md`](../CHANGELOG.md) under `## [Unreleased]` using `Added`, `Changed`, `Fixed`, `Removed`, and `Security` subsections. Record user-facing changes as they land and change the version in `package.json` when preparing a release. Highlight manifest permission additions explicitly because Chrome may prompt existing users to re-approve.
 - Conventional Commits are not required; when preparing a release, curate `CHANGELOG.md` from `git log <prev-tag>..HEAD` and actual diffs in clear end-user language.
 
@@ -61,7 +68,17 @@ yarn package:release --tag v<version>
 `scripts/package-release.mjs` checks the release manifests against the production origin loaded for that packaging run and rejects `.map` files. It produces three archives in `dist_release/`:
 - `laterfeed-v<version>-chrome.zip` — Chrome Web Store upload / manual install package
 - `laterfeed-v<version>-firefox.zip` — Firefox Add-ons (AMO) upload package
-- `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`) for Mozilla AMO source review
+- `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`)
+
+### Self-contained Firefox AMO source archive
+
+`vite.config.base.ts` requires `LATERFEED_API_ORIGIN` and `LATERFEED_RECEIPT_PUBLIC_JWK` during `yarn build:firefox`, and `.env.production.local` is gitignored and absent from `laterfeed-v<version>-firefox-source.zip`. Before uploading source code to AMO, create `laterfeed-v<version>-firefox-amo-source.zip` from the exact `git archive HEAD` snapshot with three extra files so reviewers can reproduce `dist_firefox/` with zero manual setup:
+
+1. `amo-build/receipt-public.jwk.json` — the public ES256 receipt-verification JWK matching the release build.
+2. `.env.production` — setting `LATERFEED_API_ORIGIN` to the production origin and `LATERFEED_RECEIPT_PUBLIC_JWK=amo-build/receipt-public.jwk.json`.
+3. `README-AMO.md` — exact source commit hash, Node.js (`.nvmrc`) and Yarn Classic versions, the two build commands (`yarn install --frozen-lockfile` and `yarn build:firefox`), and a note that `web-ext lint`'s `innerHTML` warning comes from Svelte's static template construction (`svelte/src/internal/client/dom/reconciler.js`, with no `{@html}` usage).
+
+Verify by extracting `laterfeed-v<version>-firefox-amo-source.zip` into an empty directory, running `yarn install --frozen-lockfile && yarn build:firefox`, and confirming all files in `dist_firefox/` match `laterfeed-v<version>-firefox.zip` by SHA-256. In AMO **Notes to Reviewer**, keep text minimal: reference `README-AMO.md`, list the Node/Yarn versions and two build commands, and note the Svelte `innerHTML` warning origin (release changes belong in **Release Notes**).
 
 ### Chrome tester package
 
