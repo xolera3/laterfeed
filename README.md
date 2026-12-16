@@ -6,8 +6,9 @@
 
 A Chrome and Firefox extension that brings your Watch Later playlist into the YouTube home feed using native YouTube cards.
 
-[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Coming_Soon-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh)
-[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Coming_Soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Available-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh)
+[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Available-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/)
+[![Website](https://img.shields.io/badge/Website-later.pp.ua-18181B?style=for-the-badge)](https://later.pp.ua)
 
 <br clear="left" />
 
@@ -36,8 +37,8 @@ The core extension is free and requires no account. An optional **LaterFeed Plus
 
 ## Install
 
-- **Chrome / Chromium:** [Chrome Web Store](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh) *(publication pending)*
-- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/) *(publication pending)*
+- **Chrome / Chromium:** [Chrome Web Store](https://chromewebstore.google.com/detail/lcgjbccpkkcbndhdgddmpgpnippcmfeh)
+- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/laterfeed-youtube/)
 
 **Requirements:** Chrome 124+ or Firefox 140+ (desktop).
 
