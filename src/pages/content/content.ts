@@ -1,5 +1,5 @@
 import { loadAccountSnapshot } from '../../shared/storage';
-import { profileSyncMetaKey, profileVideosKey } from '../../shared/storageSchemas/v2';
+import { profileSyncMetaKey, profileVideosKey } from '../../shared/storageSchemas/current';
 import * as v from 'valibot';
 import { DataSyncIdSchema, DEFAULT_PLAYLIST_ID } from '../../shared/schemas';
 import { PageSessionInfoSchema, type PageSessionInfo } from '../../shared/pageSession';
@@ -309,7 +309,7 @@ function initStorageBridgeSync(): void {
 
     const dataSyncId = pageSession?.dataSyncId;
     const cacheChanged = dataSyncId && (changes[profileVideosKey(dataSyncId)] || changes[profileSyncMetaKey(dataSyncId)]);
-    if (changes.storageSchemaVersion || changes.storageMigration || changes.accountSettings || cacheChanged) {
+    if (changes.storageSchemaVersion || changes.accountSettings || cacheChanged) {
       void dispatchBridgeData();
     }
   });

@@ -92,7 +92,7 @@ Verify the exact generated archives in clean browser profiles:
 
 1. Inspect `manifest.json` in both archives for `incognito`, `permissions`, `host_permissions`, `web_accessible_resources`, and Firefox-specific settings.
 2. Smoke-test homepage injection, sync, options/popup and diagnostics export in Chrome and Firefox.
-3. After the first public release, test upgrading from the previous package with existing profiles and cache intact (see [storage migrations release gate](./storage-migrations.md#developer-workflow-for-persisted-data-changes)).
+3. After the first public release, test upgrading from the previous package with existing profiles and cache intact (see [storage migrations release gate](./storage-migrations.md#5-developer--agent-checklist-for-persisted-data-changes)).
 4. Verify the Firefox install-time permission/data-collection prompt on Firefox 140 or newer. Temporary `about:debugging` installs do not show install-time prompts.
 
 ## GitHub repository settings

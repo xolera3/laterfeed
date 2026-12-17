@@ -13,11 +13,15 @@ import type {
   RemoteConfigState,
 } from './types';
 import * as v from 'valibot';
-import { AccountSettingsSchema, AppSettingsSchema, DataSyncIdSchema, LogEntrySchema, SessionInfoSchema, DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS } from './schemas';
+import {
+  AppSettingsSchema, DataSyncIdSchema, LogEntrySchema, SessionInfoSchema,
+  DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS,
+  parsePersistedAccountSettings, parsePersistedAppSettings,
+} from './schemas';
 import { logger } from './logger';
 import { AnnouncementIdSchema } from './announcement';
 import { StorageAccessError, ensureStorageAccess, readLocalStorage, writeLocalStorage, removeLocalStorage, requireBackgroundStorageAccess, runStorageIO } from './storageAccess';
-import { profileSyncMetaKey, profileVideosKey } from './storageSchemas/v2';
+import { profileSyncMetaKey, profileVideosKey } from './storageSchemas/current';
 
 type StorageResult = Partial<StorageSchema>;
 
@@ -56,7 +60,7 @@ export async function loadAccountSettings(): Promise<AccountSettings> {
 }
 
 function readAccountSettings(result: StorageResult): AccountSettings {
-  if (result.accountSettings !== undefined) return v.parse(AccountSettingsSchema, result.accountSettings);
+  if (result.accountSettings !== undefined) return parsePersistedAccountSettings(result.accountSettings);
   return { version: 1, profiles: {} };
 }
 
@@ -72,7 +76,7 @@ function readSettings(result: StorageResult, dataSyncId?: string | null): AppSet
     const state = readAccountSettings(result);
     return state.profiles[accountSettingsKey(dataSyncId)]?.settings ?? { ...DEFAULT_SETTINGS };
   }
-  return v.parse(AppSettingsSchema, result.settings ?? {});
+  return parsePersistedAppSettings(result.settings ?? {});
 }
 
 /** Caller serializes profile writes with session transitions in the background. */

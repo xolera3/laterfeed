@@ -67,7 +67,7 @@ function createChrome() {
       local: {
         getBytesInUse: vi.fn(async () => 1024),
         get: vi.fn(async (keys?: string | string[] | null) => {
-          const data: Record<string, unknown> = { storageSchemaVersion: 2,
+          const data: Record<string, unknown> = { storageSchemaVersion: 1,
             laterfeedSession: { version: 1, origin: 'https://api.example.test', session: { accessToken: PRIVATE_LATERFEED_TOKEN } },
             [INNERTUBE_CONTEXT_CACHE_KEY]: {
             [PRIVATE_CONTEXT_KEY]: { data: 'private-cache-payload', cachedAt: NOW - 1_000 },
@@ -147,16 +147,28 @@ afterEach(() => {
 });
 
 describe('diagnostics report', () => {
-  it('exposes only migration metadata while preferences and journal data stay private', async () => {
+  it('exposes storage version and initialization failure code/stage while keeping user data private', async () => {
+    configureStorageAccess(undefined as unknown as () => Promise<void>);
     vi.mocked(storage.loadSettings).mockRejectedValue(new Error('Storage blocked'));
     fakeChrome.storage.local.get.mockResolvedValue({
       storageSchemaVersion: 2,
-      storageMigration: { fromVersion: 1, toVersion: 2, data: { privatePreference: PRIVATE_ACCOUNT_ID } },
+      accountSettings: { version: 1, profiles: { [`yt:${PRIVATE_ACCOUNT_ID}`]: { settings: {} } } },
     });
+    (fakeChrome.runtime as Record<string, unknown>).sendMessage = vi.fn(async () => ({
+      status: 'error',
+      code: 'unsupported-version',
+      stage: 'schema-version',
+      message: 'This storage requires a newer extension version.',
+    }));
     const payload = payloadOf(await generateDiagnosticsPayload());
-    expect(payload.storage.schema).toEqual({ supportedVersion: 2, storedVersion: 2, pendingMigration: true, fromVersion: 1, toVersion: 2 });
+    expect(payload.storage.schema).toEqual({
+      supportedVersion: 1,
+      storedVersion: 2,
+      status: 'error',
+      errorCode: 'unsupported-version',
+      errorStage: 'schema-version',
+    });
     expect(JSON.stringify(payload.storage)).not.toContain(PRIVATE_ACCOUNT_ID);
-    expect(JSON.stringify(payload.storage)).not.toContain('privatePreference');
   });
   it('projects trusted sources and a schema-validated live tab snapshot without private identifiers or content', async () => {
     setTabResponse({
@@ -331,11 +343,11 @@ describe('diagnostics report', () => {
   it('exports saved support history without a live YouTube tab and retains other sources on support read failure', async () => {
     fakeChrome.tabs.query.mockImplementation((_query, callback) => callback([]));
     const capture = { status: 'stopped', id: '58dc656b-2b0c-41c8-9365-123456789abc', startedAt: 1, stoppedAt: 2 };
-    fakeChrome.storage.local.get.mockResolvedValue({ storageSchemaVersion: 2, supportCapture: capture, supportLogs: [] });
+    fakeChrome.storage.local.get.mockResolvedValue({ storageSchemaVersion: 1, supportCapture: capture, supportLogs: [] });
     let report = payloadOf(await generateDiagnosticsPayload());
     expect(report.supportRecording).toMatchObject({ capture, records: [], coverage: 'bounded-best-effort' });
     expect(report.youtubeTab.status).toBe('no_tab');
-    fakeChrome.storage.local.get.mockResolvedValue({ storageSchemaVersion: 2, supportCapture: { invalid: true } });
+    fakeChrome.storage.local.get.mockResolvedValue({ storageSchemaVersion: 1, supportCapture: { invalid: true } });
     report = payloadOf(await generateDiagnosticsPayload());
     expect(report.supportRecording).toBeNull();
     expect(report.collection.supportRecording).toBe('error');

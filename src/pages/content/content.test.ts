@@ -101,7 +101,7 @@ describe('profile-bound isolated content bridge', () => {
     expect(reply).toHaveBeenCalledWith(null);
     await report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     expect(boundary.messages).toHaveBeenCalledWith({
-      type: 'REPORT_SESSION', storageSchemaVersion: 2, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+      type: 'REPORT_SESSION', storageSchemaVersion: 1, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     });
   });
 
@@ -176,7 +176,7 @@ describe('profile-bound isolated content bridge', () => {
     await remove?.({ videoId: 'saved-a', dataSyncId: 'profile-a||', playlistId: 'WL' });
     expect(boundary.messages).not.toHaveBeenCalled();
     await remove?.({ videoId: 'saved-b', dataSyncId: 'profile-b||', playlistId: 'WL' });
-    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 2, videoId: 'saved-b', dataSyncId: 'profile-b||', playlistId: 'WL' });
+    expect(boundary.messages).toHaveBeenCalledWith({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 1, videoId: 'saved-b', dataSyncId: 'profile-b||', playlistId: 'WL' });
   });
 
   it('ignores a delayed report completion after the tab has selected another profile', async () => {
@@ -184,7 +184,7 @@ describe('profile-bound isolated content bridge', () => {
     boundary.messages.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     const first = report({ sessionIndex: 0, dataSyncId: 'profile-a||' });
     await vi.waitFor(() => expect(boundary.messages).toHaveBeenCalledWith({
-      type: 'REPORT_SESSION', storageSchemaVersion: 2, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
+      type: 'REPORT_SESSION', storageSchemaVersion: 1, payload: { sessionIndex: 0, dataSyncId: 'profile-a||' },
     }));
     // Existing preferences/cache reach MAIN while the worker's transition is pending.
     expect(latestBridge().settingsAccountId).toBe('profile-a||');
@@ -236,7 +236,7 @@ it('relays valid move events, handles failure toasts, and reports results back t
   await moveHandler?.({ videoId: 'vid-2', dataSyncId: 'profile-a||', playlistId: 'WL' });
   expect(boundary.messages).toHaveBeenCalledWith({
     type: 'MOVE_PLAYLIST_VIDEO',
-    storageSchemaVersion: 2,
+    storageSchemaVersion: 1,
     videoId: 'vid-2',
     dataSyncId: 'profile-a||',
     playlistId: 'WL',

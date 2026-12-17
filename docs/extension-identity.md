@@ -74,7 +74,7 @@ The session is stored in the optional `storage.local.laterfeedSession` record:
 }
 ```
 
-The configured origin is recorded with the session; a session for another origin is ignored. Saved data is validated when loaded. Reads do not refresh or rewrite the session. Credential-bearing values are excluded from DOM/page bridges, logs, diagnostics and public IPC replies. The display email is also excluded from YouTube bridges, sync data, logs and diagnostics.
+The configured origin is recorded with the session; a session for another origin is ignored. Saved data is validated when loaded; valid reads do not refresh or rewrite the session, while an invalid or incompatible persisted record logs a warning, clears itself safely under the write queue, and degrades to signed out so re-authentication can never deadlock. Credential-bearing values are excluded from DOM/page bridges, logs, diagnostics and public IPC replies. The display email is also excluded from YouTube bridges, sync data, logs and diagnostics.
 
 Missing data means signed out. The session schema and persisted-data compatibility rules are documented in [storage migrations](storage-migrations.md).
 

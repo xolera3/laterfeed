@@ -11,9 +11,9 @@ import {
   accountSettingsKey, loadAccountSettings, loadSessionInfo,
   loadSyncMeta, loadSyncProgress, DEFAULT_SYNC_META,
 } from '../../../shared/storage';
-import { profileSyncMetaKey } from '../../../shared/storageSchemas/v2';
+import { profileSyncMetaKey } from '../../../shared/storageSchemas/current';
 import { logger } from '../../../shared/logger';
-import { StorageAccessError, requestStorageReady, withStorageVersion } from '../../../shared/storageAccess';
+import { StorageAccessError, requestStorageReady, requestStorageReset, withStorageVersion } from '../../../shared/storageAccess';
 import type { StorageErrorCode } from '../../../shared/storageAccess';
 
 const SYNC_SUCCESS_RESET_DELAY_MS = 3500;
@@ -90,6 +90,7 @@ export class SettingsStore {
   loaded = $state(false);
   storageError = $state<StorageErrorCode | null>(null);
   isRetryingStorage = $state(false);
+  isResettingStorage = $state(false);
   hasSettings = $derived(this.displayedAccountId !== null);
   canEdit = $derived(this.loaded && this.selectedAccountId !== null);
   selectedAccountIsActive = $derived(this.selectedAccountId !== null && this.selectedAccountId === this.activeAccountId);
@@ -189,7 +190,7 @@ export class SettingsStore {
   }
 
   async recoverStorage(): Promise<void> {
-    if (this.isRetryingStorage || this.destroyed) return;
+    if (this.isRetryingStorage || this.isResettingStorage || this.destroyed) return;
     const code = this.storageError;
     if (code !== 'storage-io-failed' && code !== 'readiness-timeout') return;
     this.isRetryingStorage = true;
@@ -203,6 +204,33 @@ export class SettingsStore {
       this.storageError = storageFailureCode(error);
     } finally {
       if (!this.destroyed) this.isRetryingStorage = false;
+    }
+  }
+
+  async resetStorage(): Promise<boolean> {
+    if (this.isResettingStorage || this.isRetryingStorage || this.destroyed) return false;
+    this.isResettingStorage = true;
+    try {
+      await requestStorageReset();
+      this.boundAccount = false;
+      this.displayedAccountId = null;
+      this.selectedAccountId = null;
+      this.activeAccountId = null;
+      this.resetUserPlaylistsCache();
+      await this.loadAll();
+      if (!this.destroyed && this.storageError === null) {
+        this.showToast('Extension data reset');
+        return true;
+      }
+      return false;
+    } catch (error) {
+      if (this.destroyed) return false;
+      logger.error('Could not reset extension storage:', error);
+      this.loaded = false;
+      this.storageError = storageFailureCode(error);
+      return false;
+    } finally {
+      if (!this.destroyed) this.isResettingStorage = false;
     }
   }
 
@@ -236,6 +264,13 @@ export class SettingsStore {
         type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId, settings, ...(syncChangedPlaylist ? { syncChangedPlaylist } : {}),
       }));
       if (typeof result !== 'object' || result === null || !('ok' in result) || result.ok !== true) {
+        if (typeof result === 'object' && result !== null && 'code' in result && result.code === 'client-version-mismatch') {
+          if (!this.destroyed) {
+            this.loaded = false;
+            this.storageError = 'client-version-mismatch';
+          }
+          return;
+        }
         throw new Error('Account settings were not saved');
       }
       if (this.selectedAccountId === dataSyncId && !this.destroyed) this.showToast('Settings saved for this account');
@@ -492,7 +527,7 @@ export class SettingsStore {
       }
     };
     const onLocalChange = (changes: { [key: string]: chrome.storage.StorageChange }) => {
-      if (changes.storageSchemaVersion || changes.storageMigration) {
+      if (changes.storageSchemaVersion) {
         this.loaded = false;
         void this.loadAll();
       } else if (changes.accountSettings || changes.sessionInfo

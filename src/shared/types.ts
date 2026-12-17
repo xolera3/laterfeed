@@ -6,7 +6,7 @@ export type { AccountSettings, AppSettings, DisplayMode, VideoOrder, SessionInfo
 import { DEFAULT_PLAYLIST_ID } from './schemas';
 import type { AccountSettings, AppSettings, LogEntry, SessionInfo } from './schemas';
 import type { SupportCapture, SupportRecord } from './supportDiagnostics';
-import type { ProfileSyncMetaKey, ProfileVideosKey } from './storageSchemas/v2';
+import type { ProfileSyncMetaKey, ProfileVideosKey } from './storageSchemas/current';
 
 export const WATCH_LATER_PLAYLIST_ID = DEFAULT_PLAYLIST_ID;
 

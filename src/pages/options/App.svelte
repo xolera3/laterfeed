@@ -54,12 +54,13 @@
 
   let currentView = $state<'settings' | 'about' | 'plus'>(viewFromHash());
 
-  type StorageRecoveryAction = 'retry' | 'reload' | 'help';
+  type StorageRecoveryAction = 'retry' | 'reload' | 'reset';
   const storageRecovery: Record<StorageErrorCode, {
     message: string;
     action: StorageRecoveryAction;
     label: string;
     pendingLabel: string;
+    showHelp?: boolean;
   }> = {
     'storage-io-failed': {
       message: 'The extension could not access saved settings. Retry storage access.',
@@ -74,22 +75,25 @@
       pendingLabel: 'Checking…',
     },
     'invalid-storage': {
-      message: 'Saved settings could not be read. Open help to view diagnostics.',
-      action: 'help',
-      label: 'Open help & diagnostics',
-      pendingLabel: 'Open help & diagnostics',
+      message: 'Saved settings could not be read. Reset extension data to recover, or view diagnostics first.',
+      action: 'reset',
+      label: 'Reset extension data',
+      pendingLabel: 'Resetting…',
+      showHelp: true,
     },
     'unsupported-version': {
-      message: 'These settings need a compatible extension update. Open help to view diagnostics.',
-      action: 'help',
-      label: 'Open help & diagnostics',
-      pendingLabel: 'Open help & diagnostics',
+      message: 'These settings were created by a newer version. Update the extension or reset extension data.',
+      action: 'reset',
+      label: 'Reset extension data',
+      pendingLabel: 'Resetting…',
+      showHelp: true,
     },
     'migration-failed': {
-      message: 'The extension could not safely prepare saved settings. Open help to view diagnostics.',
-      action: 'help',
-      label: 'Open help & diagnostics',
-      pendingLabel: 'Open help & diagnostics',
+      message: 'The extension could not prepare saved settings. Reset extension data to recover, or view diagnostics first.',
+      action: 'reset',
+      label: 'Reset extension data',
+      pendingLabel: 'Resetting…',
+      showHelp: true,
     },
     'client-version-mismatch': {
       message: 'This options page is out of date. Reload it to continue.',
@@ -102,6 +106,7 @@
   const selectedStorageRecovery = $derived(
     store.storageError ? storageRecovery[store.storageError] : undefined,
   );
+  const isStorageActionPending = $derived(store.isRetryingStorage || store.isResettingStorage);
 
   function runStorageRecovery() {
     switch (selectedStorageRecovery?.action) {
@@ -111,8 +116,10 @@
       case 'reload':
         window.location.reload();
         break;
-      case 'help':
-        navigateTo('about');
+      case 'reset':
+        void store.resetStorage().then(reset => {
+          if (reset) void plus.initialize();
+        });
         break;
     }
   }
@@ -196,16 +203,28 @@
             <strong>Settings are unavailable</strong>
             <p>{selectedStorageRecovery?.message ?? ''}</p>
           </div>
-          <button
-            type="button"
-            class="retry-storage-btn"
-            onclick={runStorageRecovery}
-            disabled={selectedStorageRecovery?.action !== 'help' && store.isRetryingStorage}
-          >
-            {store.isRetryingStorage
-              ? (selectedStorageRecovery?.pendingLabel ?? '')
-              : (selectedStorageRecovery?.label ?? '')}
-          </button>
+          <div class="storage-error-actions">
+            <button
+              type="button"
+              class="retry-storage-btn"
+              onclick={runStorageRecovery}
+              disabled={isStorageActionPending}
+            >
+              {isStorageActionPending
+                ? (selectedStorageRecovery?.pendingLabel ?? '')
+                : (selectedStorageRecovery?.label ?? '')}
+            </button>
+            {#if selectedStorageRecovery?.showHelp}
+              <button
+                type="button"
+                class="retry-storage-btn storage-help-btn"
+                onclick={() => navigateTo('about')}
+                disabled={isStorageActionPending}
+              >
+                Open help & diagnostics
+              </button>
+            {/if}
+          </div>
         </section>
       {/if}
 
@@ -350,6 +369,13 @@
   color: var(--text-muted);
 }
 
+.storage-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .retry-storage-btn {
   flex: 0 0 auto;
   padding: 8px 14px;
@@ -359,6 +385,10 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.storage-help-btn {
+  background: transparent;
 }
 
 .retry-storage-btn:disabled {

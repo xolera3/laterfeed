@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { DataSyncIdSchema } from './storageSchemas/v1';
+import { DataSyncIdSchema } from './storageSchemas/current';
 
 export const QUICK_ALARM_NAME = 'yt-wl-quick-sync';
 export const FULL_ALARM_NAME = 'yt-wl-full-sync';

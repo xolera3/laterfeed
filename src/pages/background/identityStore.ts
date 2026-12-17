@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { readLocalStorage, writeLocalStorage, removeLocalStorage, StorageAccessError } from '../../shared/storageAccess';
+import { readLocalStorage, writeLocalStorage, removeLocalStorage } from '../../shared/storageAccess';
 import { PlusSessionSchema, type PlusSession } from '../../shared/laterfeedPlus';
 import { LaterFeedSessionSchema } from '../../shared/laterfeedAuth';
 import { formatValidationIssues } from '../../shared/logFormatter';
@@ -29,17 +29,37 @@ export function createIdentityStore(origin: string): IdentityStore {
     writes = next.catch(() => {});
     return next;
   }
-  async function load(): Promise<IdentitySession | null> {
+
+  async function clearIfStillInvalid(): Promise<void> {
+    try {
+      const current = (await readLocalStorage([IDENTITY_STORAGE_KEY]))[IDENTITY_STORAGE_KEY];
+      if (current !== undefined && !v.safeParse(StoredSessionSchema, current).success) {
+        await removeLocalStorage(IDENTITY_STORAGE_KEY);
+      }
+    } catch (error) {
+      logger.warn('Could not clear invalid LaterFeed session', error);
+    }
+  }
+
+  async function readNormalized(scheduleCleanup: boolean): Promise<IdentitySession | null> {
     const raw = (await readLocalStorage([IDENTITY_STORAGE_KEY]))[IDENTITY_STORAGE_KEY];
     if (raw === undefined) return null;
     const result = v.safeParse(StoredSessionSchema, raw);
     if (!result.success) {
-      logger.warn('Saved LaterFeed session validation failed', formatValidationIssues(result.issues));
-      throw new StorageAccessError('invalid-storage', 'The saved LaterFeed session is invalid.');
+      logger.warn('Saved LaterFeed session is invalid or incompatible; treating as signed out', formatValidationIssues(result.issues));
+      if (scheduleCleanup) {
+        // Serialize cleanup behind queued writes so a concurrent save() is never erased.
+        await write(clearIfStillInvalid);
+      } else {
+        await clearIfStillInvalid();
+      }
+      return null;
     }
     // A different configured API must never receive this server's bearer.
     return result.output.origin === origin ? result.output.session : null;
   }
+
+  const load = (): Promise<IdentitySession | null> => readNormalized(true);
   const persist = (session: IdentitySession) => writeLocalStorage({
     [IDENTITY_STORAGE_KEY]: { version: 1, origin, session },
   });
@@ -49,7 +69,7 @@ export function createIdentityStore(origin: string): IdentityStore {
     updatePlusIfCurrent: async (accessToken, plus) => {
       let updated = false;
       await write(async () => {
-        const current = await load();
+        const current = await readNormalized(false);
         if (current?.accessToken !== accessToken) return;
         await persist({ ...current, plus });
         updated = true;
@@ -57,14 +77,14 @@ export function createIdentityStore(origin: string): IdentityStore {
       return updated;
     },
     updateStatusIfCurrent: (accessToken, { account, renewAfter }) => write(async () => {
-      const current = await load();
+      const current = await readNormalized(false);
       if (current?.accessToken !== accessToken) return;
       if (current.account.email !== account.email || current.renewAfter !== renewAfter) {
         await persist({ ...current, account, renewAfter });
       }
     }),
     updateRenewalIfCurrent: (accessToken, { expiresAt, renewAfter }) => write(async () => {
-      const current = await load();
+      const current = await readNormalized(false);
       if (current?.accessToken !== accessToken) return;
       const extension = Date.parse(expiresAt) - Date.parse(current.expiresAt);
       if (extension > 0) {
@@ -74,7 +94,7 @@ export function createIdentityStore(origin: string): IdentityStore {
       }
     }),
     removeIfCurrent: accessToken => write(async () => {
-      if ((await load())?.accessToken === accessToken) await removeLocalStorage(IDENTITY_STORAGE_KEY);
+      if ((await readNormalized(false))?.accessToken === accessToken) await removeLocalStorage(IDENTITY_STORAGE_KEY);
     }),
   };
 }
