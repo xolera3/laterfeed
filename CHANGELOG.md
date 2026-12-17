@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
 ### Added
 - **Move videos without deleting:** Move videos from your synced playlist to another playlist in one click, right from YouTube video cards and three-dot menus (once a destination playlist is set in Video Actions).
 - **Visual playlist picker:** Choose your source or destination playlist directly from a list of your YouTube playlists in settings, alongside pasting a playlist URL or ID.
