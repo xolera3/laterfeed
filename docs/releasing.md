@@ -35,7 +35,17 @@ Keep these distinct from the extension release version:
   2. Apply only the minimal fix, bump `package.json`, add `## [<version>] - YYYY-MM-DD` to `CHANGELOG.md`, verify (`yarn verify`), commit (`Release v<version>`), tag (`v<version>`), build, and package from that worktree.
   3. Port the fix commit back to `main` (`git cherry-pick <fix-commit>`), record the released `## [<version>]` section in `main`'s `CHANGELOG.md` (avoiding duplicate `[Unreleased]` entries), merge `main` into active feature branches, verify both, and remove the temporary worktree (`git worktree remove ../yt-watchlater-<version>`).
 - **Curated `CHANGELOG.md`**: maintain user-facing notes in [`../CHANGELOG.md`](../CHANGELOG.md) under `## [Unreleased]` using `Added`, `Changed`, `Fixed`, `Removed`, and `Security` subsections. Record user-facing changes as they land and change the version in `package.json` when preparing a release. Highlight manifest permission additions explicitly because Chrome may prompt existing users to re-approve.
-- Conventional Commits are not required; when preparing a release, curate `CHANGELOG.md` from `git log <prev-tag>..HEAD` and actual diffs in clear end-user language.
+- Conventional Commits are not required; when preparing a release, curate `CHANGELOG.md` from `git log <prev-tag>..HEAD` and actual diffs, and reuse the finalized section for GitHub Releases, Chrome Web Store "What's new", and Firefox Add-ons **Release Notes**.
+
+### Changelog writing rules
+
+`CHANGELOG.md` is written for end users, not developers. Every entry should make sense to someone who has never seen the codebase and be ready to copy into store release notes with minimal editing:
+
+- **Lead with user outcomes, not implementation:** For `Added` and `Changed` items, explain what the user can now do and why it helps, plus where to find it in plain UI terms (e.g. "on YouTube video cards and three-dot menus", "in settings").
+- **Describe visible symptoms for fixes:** For `Fixed` items, state what broke for the user and what now works properly — not the internal mechanism (avoid terms like cache, profile state, schema version, or migration carry-over unless user action is required).
+- **No developer or DOM jargon:** Omit internal identifiers, component/renderer names (`ytd-rich-item-renderer`), API/protocol names (`InnerTube`, `Kevlar`), and words like "injected overlays".
+- **Concise, scannable, and fluff-free:** Write short, direct sentences that are effortless to skim—no filler words, marketing fluff, or redundant explanations. Keep each bullet to 1–2 short sentences, and avoid inline code backticks, raw HTML, or heavy Markdown so entries paste cleanly into plain-text store fields (Chrome Web Store "What's new").
+- **Omit internal-only work:** Exclude refactors, test/tooling updates, and code cleanup that have no visible effect for users.
 
 ## Preparing a release
 
