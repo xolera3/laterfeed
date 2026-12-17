@@ -27,13 +27,15 @@ In either top-row mode, you can also enable **Scrollable Top Row** *(Plus)* to b
 
 ## Features
 
-- **Native rendering:** Updates YouTube's feed data before it renders, so video cards match YouTube's grid, light/dark theme, watch progress bars, hover actions (Watch Later and Add to queue), and three-dot menu. Homepage topic chips keep working normally.
+- **Native rendering:** Updates YouTube's feed data before it renders, so video cards match YouTube's grid, light/dark theme, watch progress bars, hover actions (Watch Later, Add to queue, and optional Move to playlist), and three-dot menu. Homepage topic chips keep working normally.
+- **Video Actions (`Move to playlist`):** Set a destination playlist in settings to add a one-click **Move to playlist** button to YouTube cards and three-dot menus, moving videos out of your synced playlist and local cache immediately. Leave the destination empty to hide the button (automatically disabled for Liked or read-only source playlists).
+- **Inline playlist picker:** Pick your destination playlist—or a custom source playlist with Plus—directly from a visual list of your YouTube account's playlists alongside pasting a URL or ID.
 - **Sorting and filtering:** Follows your playlist's YouTube sort order by default, or shuffles it on each load. Optionally hides videos past a configurable watch-progress threshold (1–100%) and strips sponsored/ad cards from the feed.
 - **Background sync:** Keeps a local cache up to date with periodic quick syncs and scheduled full syncs, plus one-click manual sync. Removing a video from Watch Later clears it from the local cache right away.
 - **Multi-account support:** Tracks YouTube account and brand-account switches, keeping settings and video caches isolated per profile.
 - **Keyboard shortcuts:** `Alt+Shift+S` runs a quick sync, and `Alt+Shift+F` toggles between Full Feed and your previous display mode (`Option+Shift+S` and `Option+Shift+F` on macOS; customizable in browser extension shortcuts).
 
-The core extension is free and requires no account. An optional **LaterFeed Plus** upgrade adds Full Feed, Scrollable Top Row, custom playlists (any playlist URL or ID), and syncing more than 500 videos (up to 5,000).
+The core extension is free and requires no account. An optional **LaterFeed Plus** upgrade adds Full Feed, Scrollable Top Row, custom source playlists (via the inline playlist picker or any playlist URL/ID), and syncing more than 500 videos (up to 5,000).
 
 ## Install
 

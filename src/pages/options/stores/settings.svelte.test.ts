@@ -869,4 +869,74 @@ describe('SettingsStore scoped sync results', () => {
     expect(store.loaded).toBe(false);
     store.destroy();
   });
+
+  it('preserves known playlist title when VERIFY_ARCHIVE_PLAYLIST skips or returns an empty title, and prefers verified titles', async () => {
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    sendMessage
+      .mockResolvedValueOnce({ ok: true, playlists: [{ id: 'PL_ONE', title: 'Known Picker Title', kind: 'playlist' }] })
+      .mockResolvedValueOnce({ status: 'skipped' })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ status: 'verified', title: '' })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ status: 'verified', title: 'Verified Title' })
+      .mockResolvedValueOnce({ ok: true });
+
+    await store.loadUserPlaylists();
+
+    await store.saveArchivePlaylistId('PL_ONE');
+    expect(store.settings.archivePlaylistId).toBe('PL_ONE');
+    expect(store.settings.archivePlaylistTitle).toBe('Known Picker Title');
+
+    await store.saveArchivePlaylistId('PL_ONE');
+    expect(store.settings.archivePlaylistTitle).toBe('Known Picker Title');
+
+    await store.saveArchivePlaylistId('PL_ONE');
+    expect(store.settings.archivePlaylistTitle).toBe('Verified Title');
+    store.destroy();
+  });
+
+  it('preserves an existing title when re-saving offline and clears both when emptied', async () => {
+    stubChrome(tabApi('https://www.youtube.com/'));
+    vi.mocked(storage.loadAccountSettings).mockResolvedValueOnce({
+      version: 1,
+      profiles: {
+        [storage.accountSettingsKey(ACCOUNT_A)]: { settings: { ...DEFAULT_SETTINGS } },
+        [storage.accountSettingsKey(ACCOUNT_B)]: {
+          settings: {
+            ...DEFAULT_SETTINGS,
+            archivePlaylistId: 'PL_EXISTING',
+            archivePlaylistTitle: 'Saved Title',
+          },
+        },
+      },
+    });
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    sendMessage.mockResolvedValue({ ok: true });
+    await store.saveArchivePlaylistId('PL_EXISTING');
+    expect(store.settings.archivePlaylistTitle).toBe('Saved Title');
+
+    await store.saveArchivePlaylistId('');
+    expect(store.settings.archivePlaylistId).toBe('');
+    expect(store.settings.archivePlaylistTitle).toBe('');
+
+    store.destroy();
+  });
+
+  it('shows an error toast without saving when VERIFY_ARCHIVE_PLAYLIST rejects the destination', async () => {
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    sendMessage.mockResolvedValueOnce({ status: 'invalid', error: 'You do not have permission to edit this playlist' });
+    await store.saveArchivePlaylistId('PL_READONLY');
+
+    expect(store.settings.archivePlaylistId).toBe('');
+    expect(store.toastMessage).toBe('You do not have permission to edit this playlist');
+    expect(store.toastIsError).toBe(true);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
 });

@@ -298,7 +298,9 @@ export class SettingsStore {
       return;
     }
 
-    let archivePlaylistTitle = '';
+    const knownTitle = this.getKnownPlaylistTitle(archivePlaylistId);
+    let archivePlaylistTitle = knownTitle
+      ?? (archivePlaylistId === this.settings.archivePlaylistId ? this.settings.archivePlaylistTitle : '');
     const dataSyncId = this.selectedAccountId;
     if (
       this.selectedAccountIsActive
@@ -321,7 +323,10 @@ export class SettingsStore {
             return;
           }
           if (result.status === 'verified' && 'title' in result && typeof result.title === 'string') {
-            archivePlaylistTitle = result.title;
+            const verifiedTitle = result.title.trim();
+            if (verifiedTitle) {
+              archivePlaylistTitle = verifiedTitle;
+            }
           }
         }
       } catch (error) {

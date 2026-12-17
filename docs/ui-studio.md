@@ -11,6 +11,7 @@ Run `yarn preview:ui` and open `http://127.0.0.1:4173/src/pages/options/preview/
 - Use `scenario=free|trial|purchased|ended` to initialize Plus preview data on each entry or reload. Omit it to continue the saved preview session.
 - Use `profile=personal|work` to select a synthetic YouTube profile after a scenario reset.
 - Use `offer=ready|paused|loading|unavailable`, `checkout=none|saved|pending|unknown|ready|failed|expired|completed`, and `ui=ready|checking|signing-in|worker-busy|cancelled|access-error|signout-error|signed-in-free|long-email` for Plus states.
+- Use `picker=loading|error|empty` to preview inline playlist picker loading, error, and empty states on Settings (omitting `picker` loads the mock account playlists).
 - Use `identityScenario=signed-in|no-email|long-email|cancelled|unavailable|session-unavailable|busy` for the account surface.
 - Use `announcement=incident|onboarding` on the direct settings preview and `diagnostics=recording|stopped|error` on the diagnostics preview.
 
