@@ -78,17 +78,14 @@ yarn package:release --tag v<version>
 `scripts/package-release.mjs` checks the release manifests against the production origin loaded for that packaging run and rejects `.map` files. It produces three archives in `dist_release/`:
 - `laterfeed-v<version>-chrome.zip` — Chrome Web Store upload / manual install package
 - `laterfeed-v<version>-firefox.zip` — Firefox Add-ons (AMO) upload package
-- `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`)
+- `laterfeed-v<version>-firefox-amo-source.zip` — self-contained Firefox AMO source archive built from the exact `git archive HEAD` snapshot plus the three files reviewers need to reproduce `dist_firefox/` with zero manual setup:
+  1. `amo-build/receipt-public.jwk.json` — the public ES256 receipt-verification JWK matching the release build.
+  2. `.env.production` — setting `LATERFEED_API_ORIGIN` to the production origin and `LATERFEED_RECEIPT_PUBLIC_JWK=amo-build/receipt-public.jwk.json`.
+  3. `README-AMO.md` — exact source commit hash, Node.js (`.nvmrc`) and Yarn Classic versions, the two build commands (`yarn install --frozen-lockfile` and `yarn build:firefox`), and a note explaining `web-ext lint`'s `innerHTML` (`svelte/src/internal/client/dom/reconciler.js`, no `{@html}`) and Android minimum-version (desktop-only) warnings.
 
-### Self-contained Firefox AMO source archive
+### Verifying the Firefox AMO source archive
 
-`vite.config.base.ts` requires `LATERFEED_API_ORIGIN` and `LATERFEED_RECEIPT_PUBLIC_JWK` during `yarn build:firefox`, and `.env.production.local` is gitignored and absent from `laterfeed-v<version>-firefox-source.zip`. Before uploading source code to AMO, create `laterfeed-v<version>-firefox-amo-source.zip` from the exact `git archive HEAD` snapshot with three extra files so reviewers can reproduce `dist_firefox/` with zero manual setup:
-
-1. `amo-build/receipt-public.jwk.json` — the public ES256 receipt-verification JWK matching the release build.
-2. `.env.production` — setting `LATERFEED_API_ORIGIN` to the production origin and `LATERFEED_RECEIPT_PUBLIC_JWK=amo-build/receipt-public.jwk.json`.
-3. `README-AMO.md` — exact source commit hash, Node.js (`.nvmrc`) and Yarn Classic versions, the two build commands (`yarn install --frozen-lockfile` and `yarn build:firefox`), and a note that `web-ext lint`'s `innerHTML` warning comes from Svelte's static template construction (`svelte/src/internal/client/dom/reconciler.js`, with no `{@html}` usage).
-
-Verify by extracting `laterfeed-v<version>-firefox-amo-source.zip` into an empty directory, running `yarn install --frozen-lockfile && yarn build:firefox`, and confirming all files in `dist_firefox/` match `laterfeed-v<version>-firefox.zip` by SHA-256. In AMO **Notes to Reviewer**, keep text minimal: reference `README-AMO.md`, list the Node/Yarn versions and two build commands, and note the Svelte `innerHTML` warning origin (release changes belong in **Release Notes**).
+Extract `laterfeed-v<version>-firefox-amo-source.zip` into an empty directory, run `yarn install --frozen-lockfile && yarn build:firefox`, and confirm all files in `dist_firefox/` match `laterfeed-v<version>-firefox.zip` by SHA-256. In AMO **Notes to Reviewer**, keep text minimal: reference `README-AMO.md`, list the Node/Yarn versions and two build commands, and note the Svelte `innerHTML` warning origin (release changes belong in **Release Notes**).
 
 ### Chrome tester package
 
