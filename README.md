@@ -65,7 +65,7 @@ cd laterfeed
 yarn install
 ```
 
-Configure the desired [build mode](docs/extension-identity.md#build-modes) before building.
+Production builds work out of the box via [`.env.production`](.env.production); for local development or QA, configure the desired [build mode](docs/extension-identity.md#build-modes) before building.
 
 ### Scripts
 

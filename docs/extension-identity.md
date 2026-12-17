@@ -12,7 +12,7 @@ This document covers the extension's client-side integration only. The extension
 
 Testing uses minified bundles without source maps for QA and has separate output directories. Stop the corresponding development watcher before building for production because both modes write to the same browser-specific output directory.
 
-Every live build uses the same two settings, loaded for the selected Vite mode. Put production values in the gitignored `.env.production.local`, development values in `.env.development.local`, and QA values in `.env.testing.local`. Set `LATERFEED_API_ORIGIN` to the environment's HTTPS origin and `LATERFEED_RECEIPT_PUBLIC_JWK` to its public P-256 JWK file. Multiple public JWK file paths can be supplied for a key rotation, separated by `;` on Windows or `:` on macOS/Linux. Shell variables can supply the same values in CI.
+Every live build uses the same two settings, loaded for the selected Vite mode. Production defaults live in the tracked [`.env.production`](../.env.production) pointing to [`config/receipt-public.jwk.json`](../config/receipt-public.jwk.json); put local production overrides in the gitignored `.env.production.local`, development values in `.env.development.local`, and QA values in `.env.testing.local`. Set `LATERFEED_API_ORIGIN` to the environment's HTTPS origin and `LATERFEED_RECEIPT_PUBLIC_JWK` to its public P-256 JWK file. Multiple public JWK file paths can be supplied for a key rotation, separated by `;` on Windows or `:` on macOS/Linux. Shell variables can supply the same values in CI.
 
 Use an HTTPS origin without a path, credentials, query or trailing slash. Relative key paths are resolved from the extension repository.
 

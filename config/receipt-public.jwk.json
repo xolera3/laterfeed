@@ -1,0 +1,9 @@
+{
+  "kty": "EC",
+  "crv": "P-256",
+  "kid": "laterfeed-access-2026-12-03",
+  "x": "JtEQKwAiIclISl2SinswRKpx8Ym6yOqH_VCEkM-fDOs",
+  "y": "ZM3K_jmoS931Ii9YC4mpWSzo3c67jO6lKgLATz_-3BQ",
+  "alg": "ES256",
+  "use": "sig"
+}
