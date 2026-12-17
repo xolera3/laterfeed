@@ -24,16 +24,22 @@ export async function buildSapisidCookie(): Promise<string> {
   throw new Error('Authentication missing: No SAPISID cookie found');
 }
 
+const DEFAULT_MWEB_VERSION = Constants.CLIENTS.MWEB.VERSION;
+const DEFAULT_WEB_VERSION = Constants.CLIENTS.WEB.VERSION;
 let configuredClientVersion: string | null = null;
 
 function applyInnertubeOverrides(clientVersion: string): void {
   Log.setLevel(Log.Level.WARNING);
   if (clientVersion !== configuredClientVersion) {
     configuredClientVersion = clientVersion;
-    // RULE EXCEPTION: youtubei.js exposes this compatibility value as readonly
+    // RULE EXCEPTION: youtubei.js exposes these compatibility values as readonly
     // but does not provide a public per-client version configuration API.
     (Constants.CLIENTS.MWEB as { VERSION: string }).VERSION = clientVersion;
-    logger.debug(`[InnertubeClient] Configured MWEB clientVersion: ${clientVersion}`);
+    // Remote config versions share YouTube's 2.YYYYMMDD.XX.YY format across MWEB and WEB.
+    // Keep youtubei.js's built-in WEB version when falling back to the default MWEB version.
+    (Constants.CLIENTS.WEB as { VERSION: string }).VERSION =
+      clientVersion !== DEFAULT_MWEB_VERSION ? clientVersion : DEFAULT_WEB_VERSION;
+    logger.debug(`[InnertubeClient] Configured clientVersion: ${clientVersion}`);
   }
 }
 

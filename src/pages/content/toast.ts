@@ -113,6 +113,8 @@ export function createToastNotifier() {
     brand.src = toastIconUrl;
     toast.append(brand, message, dismiss);
     shadow.append(toast);
+    // Replace any orphaned host left behind when Firefox re-injects content scripts on reload.
+    document.getElementById('laterfeed-toast')?.remove();
     // Mount the empty live region at document_start, before the first message.
     document.documentElement.append(host);
   } catch (error) {

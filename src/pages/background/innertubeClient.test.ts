@@ -3,7 +3,7 @@
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Innertube } from 'youtubei.js/web';
+import { ClientType, Innertube } from 'youtubei.js/web';
 import { createWatchLaterClient } from './innertubeClient';
 import { DEFAULT_SETTINGS } from '../../shared/schemas';
 import * as storage from '../../shared/storage';
@@ -110,14 +110,19 @@ async function getFetch(signal = new AbortController().signal) {
 }
 
 describe('Innertube response lifecycle', () => {
-  it('uses the configured MWEB version', async () => {
+  it('uses the configured MWEB and WEB versions from remote config', async () => {
     const clientVersion = '2.20261117.01.00';
     vi.mocked(getEffectiveClientVersion).mockResolvedValueOnce(clientVersion);
-    const client = await createWatchLaterClient(
+    const mwebClient = await createWatchLaterClient(
       'SAPISID=test', { sessionIndex: 0, dataSyncId: 'account-a' }, 'WL', new AbortController().signal,
     );
+    expect(mwebClient.session.client_version).toBe(clientVersion);
 
-    expect(client.session.client_version).toBe(clientVersion);
+    vi.mocked(getEffectiveClientVersion).mockResolvedValueOnce(clientVersion);
+    const webClient = await createWatchLaterClient(
+      'SAPISID=test', { sessionIndex: 0, dataSyncId: 'account-a' }, undefined, new AbortController().signal, ClientType.WEB,
+    );
+    expect(webClient.session.client_version).toBe(clientVersion);
   });
 
   it('cancels a native response body after headers when the sync is aborted', async () => {

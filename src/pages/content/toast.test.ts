@@ -101,4 +101,11 @@ describe('tab notifications', () => {
       else Reflect.deleteProperty(ShadowRoot.prototype, 'adoptedStyleSheets');
     }
   });
+
+  it('replaces an orphaned toast host when re-initialized on the same document', () => {
+    const replacement = createToastNotifier();
+    expect(replacement).not.toBeNull();
+    expect(document.querySelectorAll('#laterfeed-toast')).toHaveLength(1);
+    host = document.querySelector<HTMLDivElement>('#laterfeed-toast')!;
+  });
 });

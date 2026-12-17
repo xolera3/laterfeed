@@ -176,7 +176,12 @@ export async function fetchUserPlaylists(dataSyncId: string): Promise<FetchUserP
     for (let page = 1; page <= MAX_PLAYLIST_PAGES; page++) {
       playlists.push(...extractUserPlaylistsFromFeed(feed, seenIds));
       if (!feed.has_continuation || page === MAX_PLAYLIST_PAGES) break;
-      feed = await feed.getContinuation();
+      try {
+        feed = await feed.getContinuation();
+      } catch (error) {
+        bgLogger.warn('Playlists', 'Failed to load next playlist page; returning partial list', error);
+        break;
+      }
     }
 
     return { ok: true, playlists };

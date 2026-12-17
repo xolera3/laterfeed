@@ -115,9 +115,13 @@
     }
   }
 
-  function handlePointerDown(e: PointerEvent) {
+  function handleMouseDown(e: MouseEvent) {
+    // Allow native scrollbar dragging inside the scrollable playlist list.
+    if (e.target === listRef && listRef && (e.offsetX >= listRef.clientWidth || e.offsetY >= listRef.clientHeight)) {
+      return;
+    }
     // Keep focus on the input for mouse clicks inside the picker so Refresh, disabled rows,
-    // scrollbars, or transient error buttons never trigger focus-outside closing.
+    // or transient error buttons never trigger focus-outside closing.
     e.preventDefault();
   }
 
@@ -139,7 +143,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="playlist-picker"
-  onpointerdown={handlePointerDown}
+  onmousedown={handleMouseDown}
   onkeydown={handleKeyDown}
 >
   <div class="picker-header">

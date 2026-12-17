@@ -115,6 +115,7 @@ export class HorizontalRowView {
       const amount = moves[event.key];
       if (amount === undefined) return;
       event.preventDefault();
+      event.stopPropagation();
       this.move(amount, event.key !== 'Home' && event.key !== 'End');
     }, { signal });
     this.root.addEventListener('click', (event) => {

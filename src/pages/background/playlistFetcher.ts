@@ -1,5 +1,6 @@
 import { YTNodes, type Innertube, type YT } from 'youtubei.js/web';
 import { DEFAULT_PLAYLIST_ID, type CachedVideo } from '../../shared/types';
+import { isSystemLikedPlaylist } from '../../shared/schemas';
 import { mapPageVideos, readNonEmptyString, textOf } from './videoMapper';
 import { logger } from '../../shared/logger';
 
@@ -35,18 +36,18 @@ export function extractPlaylistTitle(playlist: YT.Playlist): string | undefined 
 }
 
 /**
- * Determines playlist editability strictly from YouTube's server-side signals:
- * - `WL` is always editable;
+ * Determines playlist editability strictly from YouTube's explicit server-side signals:
+ * - `WL` is always editable; `LL`/`LM` are read-only;
  * - explicit `is_editable` on PlaylistVideoList or PlaylistHeader is authoritative;
- * - non-empty playlists without `is_editable` are read-only (`lockupViewModel` items);
- * - empty playlists without `is_editable` return `undefined` (unknown) to avoid false blocks.
+ * - playlists without legacy `is_editable` (including Wiz PageHeader + LockupView and empty playlists)
+ *   return `undefined` (unknown) so user-owned playlists are never falsely blocked.
  */
 export function detectPlaylistEditable(
   playlist: YT.Playlist,
   playlistId: string,
-  hasMappedVideos?: boolean,
 ): boolean | undefined {
   if (playlistId === DEFAULT_PLAYLIST_ID) return true;
+  if (isSystemLikedPlaylist(playlistId)) return false;
   if (typeof playlist.info?.is_editable === 'boolean') return playlist.info.is_editable;
 
   try {
@@ -58,8 +59,7 @@ export function detectPlaylistEditable(
     logger.warn('[detectPlaylistEditable] Failed to inspect playlist header:', err);
   }
 
-  const nonEmpty = hasMappedVideos ?? (Array.isArray(playlist.items) && playlist.items.length > 0);
-  return nonEmpty ? false : undefined;
+  return undefined;
 }
 
 /**
@@ -82,7 +82,7 @@ export async function* fetchPlaylistPages(
   while (true) {
     const mapped = mapPageVideos(playlist);
     if (pageNumber === 1) {
-      playlistEditable = detectPlaylistEditable(playlist, playlistId, mapped.videos.length > 0);
+      playlistEditable = detectPlaylistEditable(playlist, playlistId);
     }
 
     yield {

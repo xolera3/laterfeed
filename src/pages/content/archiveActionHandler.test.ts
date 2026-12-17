@@ -163,4 +163,38 @@ describe('archiveActionHandler', () => {
     expect(getButton().getAttribute('aria-label')).toBe(MOVED_TO_ARCHIVE_LABEL);
     document.removeEventListener('yt-action', ytActionListener);
   });
+
+  it('ignores stale move results after reset and syncs all visible duplicate cards while skipping hidden pages', () => {
+    const hiddenPage = document.createElement('ytd-browse');
+    hiddenPage.hidden = true;
+    const hiddenCard = buildLockupCard('vid_1');
+    hiddenPage.appendChild(hiddenCard.lockup);
+    document.body.appendChild(hiddenPage);
+
+    const visibleCard1 = buildLockupCard('vid_1');
+    const visibleCard2 = buildLockupCard('vid_1');
+
+    // Stale result when no move is in flight must be ignored
+    emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId: 'vid_1', ok: true });
+    expect(handler.movedVideoIds.has('vid_1')).toBe(false);
+    expect(onMoved).not.toHaveBeenCalled();
+
+    // Start move via 3-dots menu -> both visible cards toggle, hidden page stays untouched
+    const menuItem = document.createElement('yt-list-item-view-model');
+    menuItem.setAttribute('data-target-id', `${MOVE_MENU_TARGET_ID_PREFIX}vid_1`);
+    document.body.appendChild(menuItem);
+    menuItem.click();
+    emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId: 'vid_1', ok: true });
+
+    expect(visibleCard1.getButton().getAttribute('aria-label')).toBe(MOVED_TO_ARCHIVE_LABEL);
+    expect(visibleCard2.getButton().getAttribute('aria-label')).toBe(MOVED_TO_ARCHIVE_LABEL);
+    expect(hiddenCard.getButton().getAttribute('aria-label')).toBe(MOVE_TO_ARCHIVE_LABEL);
+
+    // Reset clears in-flight state so a delayed result cannot affect the new session
+    handler.reset();
+    onMoved.mockClear();
+    emit(MOVE_PLAYLIST_VIDEO_RESULT_EVENT, { videoId: 'vid_1', ok: true });
+    expect(handler.movedVideoIds.has('vid_1')).toBe(false);
+    expect(onMoved).not.toHaveBeenCalled();
+  });
 });

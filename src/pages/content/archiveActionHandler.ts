@@ -72,14 +72,23 @@ function findArchiveButtonInLockup(lockup: Element): HTMLButtonElement | null {
   return null;
 }
 
-function findHoverButtonForVideo(doc: Document, videoId: string): HTMLButtonElement | null {
+function resolveClickTarget(event: Event): Element | null {
+  for (const node of event.composedPath()) {
+    if (node instanceof Element) return node;
+  }
+  return event.target instanceof Element ? event.target : null;
+}
+
+function findVisibleHoverButtonsForVideo(doc: Document, videoId: string): HTMLButtonElement[] {
+  const matches: HTMLButtonElement[] = [];
   const lockups = doc.querySelectorAll('yt-lockup-view-model');
   for (const lockup of lockups) {
+    if (lockup.closest('[hidden]')) continue;
     if (extractVideoIdFromLockup(lockup) !== videoId) continue;
     const button = findArchiveButtonInLockup(lockup);
-    if (button) return button;
+    if (button) matches.push(button);
   }
-  return null;
+  return matches;
 }
 
 export interface ArchiveActionHandler {
@@ -162,7 +171,7 @@ export function createArchiveActionHandler(
 
   const handleCaptureClick = (event: Event) => {
     if (event instanceof MouseEvent && event.button !== 0) return;
-    const target = event.target instanceof Element ? event.target : null;
+    const target = resolveClickTarget(event);
     if (!target) return;
 
     const menuItem = target.closest<HTMLElement>(`[data-target-id^="${MOVE_MENU_TARGET_ID_PREFIX}"]`);
@@ -210,6 +219,7 @@ export function createArchiveActionHandler(
     const parsed = v.safeParse(MoveResultSchema, rawPayload);
     if (!parsed.success) return;
     const { videoId, ok } = parsed.output;
+    if (!inFlightVideoIds.has(videoId)) return;
     inFlightVideoIds.delete(videoId);
 
     const trackedLockup = lockupByVideoId.get(videoId)?.deref();
@@ -220,9 +230,12 @@ export function createArchiveActionHandler(
     if (ok) {
       movedVideoIds.add(videoId);
       options.onMoved?.(videoId);
-      const cardButton = trackedButton ?? findHoverButtonForVideo(doc, videoId);
-      if (cardButton && cardButton.isConnected && !isButtonInMovedState(cardButton)) {
-        toggleButtonProgrammatically(videoId, cardButton);
+      const buttons = new Set<HTMLButtonElement>(findVisibleHoverButtonsForVideo(doc, videoId));
+      if (trackedButton && trackedButton.isConnected) buttons.add(trackedButton);
+      for (const cardButton of buttons) {
+        if (cardButton.isConnected && !isButtonInMovedState(cardButton)) {
+          toggleButtonProgrammatically(videoId, cardButton);
+        }
       }
       return;
     }

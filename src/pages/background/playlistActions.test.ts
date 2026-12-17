@@ -227,9 +227,9 @@ describe('verifyArchivePlaylist', () => {
     expect(result).toEqual({ status: 'verified', title: 'Fresh Empty Archive' });
   });
 
-  it('rejects a non-empty read-only playlist without is_editable', async () => {
+  it('rejects a playlist explicitly marked read-only (is_editable === false)', async () => {
     getPlaylistMock.mockResolvedValueOnce({
-      info: { is_editable: undefined },
+      info: { is_editable: false },
       items: [{ id: 'vid-1' }],
       page: {
         header: {
@@ -241,6 +241,23 @@ describe('verifyArchivePlaylist', () => {
     expect(await verifyArchivePlaylist('account-a||', 'PL_READONLY')).toEqual({
       status: 'invalid',
       error: 'You do not have permission to edit this playlist',
+    });
+  });
+
+  it('allows a non-empty Wiz playlist without legacy is_editable instead of falsely blocking it', async () => {
+    getPlaylistMock.mockResolvedValueOnce({
+      info: { is_editable: undefined },
+      items: [{ id: 'vid-1' }],
+      page: {
+        header: {
+          item: () => fakeNode('PageHeader', { page_title: 'Wiz Archive' }),
+        },
+      },
+    });
+
+    expect(await verifyArchivePlaylist('account-a||', 'PL_WIZ_OWN')).toEqual({
+      status: 'verified',
+      title: 'Wiz Archive',
     });
   });
 
