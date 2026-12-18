@@ -30,11 +30,11 @@ describe('popup announcements', () => {
   it('appears below onboarding and remembers only an explicit dismissal', async () => {
     let lastDismissedAnnouncementId: string | undefined;
     const sendMessage = vi.fn(async (message: { type: string; id?: string }) => {
-      if (message.type === 'GET_STORAGE_STATUS') return { status: 'ready', version: 2 };
+      if (message.type === 'GET_STORAGE_STATUS') return { status: 'ready', version: 1 };
       lastDismissedAnnouncementId = message.id;
       return { ok: true };
     });
-    const get = vi.fn(async () => ({ storageSchemaVersion: 2, lastDismissedAnnouncementId }));
+    const get = vi.fn(async () => ({ storageSchemaVersion: 1, lastDismissedAnnouncementId }));
     vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { local: { get } } });
     let announcement = { id: 'incident', title: 'Watch Later sync may fail', body: 'We are investigating.' };
     const firstResponse = Promise.withResolvers<Response>();
@@ -60,7 +60,7 @@ describe('popup announcements', () => {
     await fireEvent.click(dismiss);
     expect(screen.queryByText(announcement.title)).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveFocus();
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'DISMISS_ANNOUNCEMENT', id: 'incident', storageSchemaVersion: 2 });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'DISMISS_ANNOUNCEMENT', id: 'incident', storageSchemaVersion: 1 });
     second.unmount();
 
     announcement = { ...announcement, title: 'We identified the sync issue' };
@@ -106,12 +106,12 @@ describe('settings before account discovery', () => {
   });
 
   it.each([
-    ['readiness-timeout', 'Check again', 'Storage is taking longer than expected to respond. Check again.'],
-    ['client-version-mismatch', 'Reload page', 'This options page is out of date. Reload it to continue.'],
-    ['invalid-storage', 'Open help & diagnostics', 'Saved settings could not be read. Open help to view diagnostics.'],
-    ['migration-failed', 'Open help & diagnostics', 'The extension could not safely prepare saved settings. Open help to view diagnostics.'],
-    ['unsupported-version', 'Open help & diagnostics', 'These settings need a compatible extension update. Open help to view diagnostics.'],
-  ] as const)('shows recovery guidance for %s', async (code, action, message) => {
+    ['readiness-timeout', 'Check again', 'Storage is taking longer than expected to respond. Check again.', false],
+    ['client-version-mismatch', 'Reload page', 'This options page is out of date. Reload it to continue.', false],
+    ['invalid-storage', 'Reset extension data', 'Saved settings could not be read. Reset extension data to recover, or view diagnostics first.', true],
+    ['migration-failed', 'Reset extension data', 'The extension could not prepare saved settings. Reset extension data to recover, or view diagnostics first.', true],
+    ['unsupported-version', 'Reset extension data', 'These settings were created by a newer version. Update the extension or reset extension data.', true],
+  ] as const)('shows recovery guidance for %s', async (code, action, message, showsHelp) => {
     vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
       this.storageError = code;
       this.loaded = false;
@@ -121,7 +121,28 @@ describe('settings before account discovery', () => {
     await tick();
     expect(screen.getByRole('alert')).toHaveTextContent(message);
     expect(screen.getByRole('button', { name: action })).toBeEnabled();
+    if (showsHelp) {
+      expect(screen.getByRole('button', { name: 'Open help & diagnostics' })).toBeEnabled();
+    } else {
+      expect(screen.queryByRole('button', { name: 'Open help & diagnostics' })).not.toBeInTheDocument();
+    }
     expect(screen.getByRole('group', { name: 'Account settings' })).toBeDisabled();
+  });
+
+  it('resets extension data in one click and refreshes Plus state for fatal storage errors', async () => {
+    const reset = vi.spyOn(SettingsStore.prototype, 'resetStorage').mockResolvedValue(true);
+    const initPlus = vi.spyOn(PlusStore.prototype, 'initialize').mockResolvedValue();
+    vi.spyOn(SettingsStore.prototype, 'loadAll').mockImplementation(async function (this: SettingsStore) {
+      this.storageError = 'unsupported-version';
+      this.loaded = false;
+    });
+    vi.spyOn(SettingsStore.prototype, 'setupListeners').mockReturnValue(() => {});
+    render(App);
+    await tick();
+    initPlus.mockClear();
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset extension data' }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(initPlus).toHaveBeenCalledTimes(1));
   });
 
   it('checks readiness without retrying a failed initialization', async () => {

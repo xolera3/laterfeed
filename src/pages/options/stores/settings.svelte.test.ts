@@ -6,7 +6,7 @@ import {
 import * as storage from '../../../shared/storage';
 import { logger } from '../../../shared/logger';
 import { AccountSettingsSchema, DEFAULT_SETTINGS, type AccountSettings } from '../../../shared/schemas';
-import { requestStorageReady, StorageAccessError } from '../../../shared/storageAccess';
+import { requestStorageReady, requestStorageReset, StorageAccessError } from '../../../shared/storageAccess';
 import type { SyncResult } from '../../../shared/types';
 
 vi.mock('../../../shared/storage', async () => {
@@ -20,7 +20,8 @@ vi.mock('../../../shared/storage', async () => {
 vi.mock('../../../shared/storageAccess', async () => ({
   ...await vi.importActual<typeof import('../../../shared/storageAccess')>('../../../shared/storageAccess'),
   requestStorageReady: vi.fn().mockResolvedValue(undefined),
-  withStorageVersion: <T extends { type: string }>(message: T) => ({ ...message, storageSchemaVersion: 2 }),
+  requestStorageReset: vi.fn().mockResolvedValue(undefined),
+  withStorageVersion: <T extends { type: string }>(message: T) => ({ ...message, storageSchemaVersion: 1 }),
 }));
 
 const ACCOUNT_A = 'account-a||';
@@ -220,7 +221,7 @@ describe('SettingsStore account ownership', () => {
     expect(sendMessage).toHaveBeenCalledWith({
       type: 'SAVE_ACCOUNT_SETTINGS', dataSyncId: ACCOUNT_A,
       settings: { ...DEFAULT_SETTINGS, maxVideos: 200, enabled: false },
-      storageSchemaVersion: 2,
+      storageSchemaVersion: 1,
     });
     expect(store.canSync).toBe(false);
     store.destroy();
@@ -836,6 +837,106 @@ describe('SettingsStore scoped sync results', () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(store.userPlaylistsStatus).toBe('error');
     expect(store.userPlaylistsError).toContain('Open this account on YouTube');
+    store.destroy();
+  });
+
+  it('resets extension storage cleanly via resetStorage() and clears storageError', async () => {
+    vi.mocked(storage.loadAccountSettings)
+      .mockRejectedValueOnce(new StorageAccessError('unsupported-version', 'Newer version'))
+      .mockResolvedValueOnce({ version: 1, profiles: {} });
+    vi.mocked(storage.loadSessionInfo).mockResolvedValue({});
+
+    const store = new SettingsStore();
+    await store.loadAll();
+    expect(store.storageError).toBe('unsupported-version');
+
+    const ok = await store.resetStorage();
+    expect(ok).toBe(true);
+    expect(requestStorageReset).toHaveBeenCalledOnce();
+    expect(store.storageError).toBeNull();
+    expect(store.loaded).toBe(true);
+    expect(store.toastMessage).toBe('Extension data reset');
+    store.destroy();
+  });
+
+  it('surfaces client-version-mismatch from save() into storageError', async () => {
+    sendMessage.mockResolvedValueOnce({ ok: false, code: 'client-version-mismatch', error: 'Reload page' });
+    const store = new SettingsStore();
+    await store.loadAll();
+    store.updateSetting('filterAds', true);
+    await store.save();
+    expect(store.storageError).toBe('client-version-mismatch');
+    expect(store.loaded).toBe(false);
+    store.destroy();
+  });
+
+  it('preserves known playlist title when VERIFY_ARCHIVE_PLAYLIST skips or returns an empty title, and prefers verified titles', async () => {
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    sendMessage
+      .mockResolvedValueOnce({ ok: true, playlists: [{ id: 'PL_ONE', title: 'Known Picker Title', kind: 'playlist' }] })
+      .mockResolvedValueOnce({ status: 'skipped' })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ status: 'verified', title: '' })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ status: 'verified', title: 'Verified Title' })
+      .mockResolvedValueOnce({ ok: true });
+
+    await store.loadUserPlaylists();
+
+    await store.saveArchivePlaylistId('PL_ONE');
+    expect(store.settings.archivePlaylistId).toBe('PL_ONE');
+    expect(store.settings.archivePlaylistTitle).toBe('Known Picker Title');
+
+    await store.saveArchivePlaylistId('PL_ONE');
+    expect(store.settings.archivePlaylistTitle).toBe('Known Picker Title');
+
+    await store.saveArchivePlaylistId('PL_ONE');
+    expect(store.settings.archivePlaylistTitle).toBe('Verified Title');
+    store.destroy();
+  });
+
+  it('preserves an existing title when re-saving offline and clears both when emptied', async () => {
+    stubChrome(tabApi('https://www.youtube.com/'));
+    vi.mocked(storage.loadAccountSettings).mockResolvedValueOnce({
+      version: 1,
+      profiles: {
+        [storage.accountSettingsKey(ACCOUNT_A)]: { settings: { ...DEFAULT_SETTINGS } },
+        [storage.accountSettingsKey(ACCOUNT_B)]: {
+          settings: {
+            ...DEFAULT_SETTINGS,
+            archivePlaylistId: 'PL_EXISTING',
+            archivePlaylistTitle: 'Saved Title',
+          },
+        },
+      },
+    });
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    sendMessage.mockResolvedValue({ ok: true });
+    await store.saveArchivePlaylistId('PL_EXISTING');
+    expect(store.settings.archivePlaylistTitle).toBe('Saved Title');
+
+    await store.saveArchivePlaylistId('');
+    expect(store.settings.archivePlaylistId).toBe('');
+    expect(store.settings.archivePlaylistTitle).toBe('');
+
+    store.destroy();
+  });
+
+  it('shows an error toast without saving when VERIFY_ARCHIVE_PLAYLIST rejects the destination', async () => {
+    const store = new SettingsStore();
+    await store.loadAll();
+
+    sendMessage.mockResolvedValueOnce({ status: 'invalid', error: 'You do not have permission to edit this playlist' });
+    await store.saveArchivePlaylistId('PL_READONLY');
+
+    expect(store.settings.archivePlaylistId).toBe('');
+    expect(store.toastMessage).toBe('You do not have permission to edit this playlist');
+    expect(store.toastIsError).toBe(true);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
     store.destroy();
   });
 });

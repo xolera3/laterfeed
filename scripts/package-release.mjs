@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { delimiter as pathDelimiter, resolve } from 'node:path';
 import { loadEnv } from 'vite';
 import chromeManifest from '../manifest.chrome.json' with { type: 'json' };
 import firefoxManifest from '../manifest.firefox.json' with { type: 'json' };
@@ -172,6 +172,44 @@ function validateDist(dirName, expectedVersion, browser, { testing, expectedOrig
   }
 }
 
+function readPublicJwkKids(spec) {
+  return spec.split(pathDelimiter).filter(Boolean).map(relPath => {
+    const jwk = JSON.parse(readFileSync(resolve(rootDir, relPath), 'utf8'));
+    if (!jwk || typeof jwk !== 'object' || 'd' in jwk || typeof jwk.kid !== 'string') {
+      fail(`JWK "${relPath}" must be a public verification key without private field "d".`);
+    }
+    return jwk.kid;
+  });
+}
+
+function assertTrackedAmoConfig(expectedOrigin, expectedJwkSpec) {
+  const trackedFiles = ['.env.production', 'config/receipt-public.jwk.json'];
+  for (const file of trackedFiles) {
+    try {
+      execFileSync('git', ['ls-files', '--error-unmatch', file], { cwd: rootDir, stdio: 'ignore' });
+    } catch {
+      fail(`${file} must be committed to Git before packaging the AMO source archive.`);
+    }
+  }
+  const dirty = execFileSync('git', ['status', '--porcelain', ...trackedFiles], {
+    cwd: rootDir,
+    encoding: 'utf8',
+  }).trim();
+  if (dirty) {
+    fail(`Commit changes to ${trackedFiles.join(' and ')} before packaging so HEAD matches the build.`);
+  }
+
+  const committedEnv = readFileSync(resolve(rootDir, '.env.production'), 'utf8');
+  const originMatch = /^LATERFEED_API_ORIGIN=(.+)$/m.exec(committedEnv);
+  const jwkMatch = /^LATERFEED_RECEIPT_PUBLIC_JWK=(.+)$/m.exec(committedEnv);
+  if (originMatch?.[1].trim() !== expectedOrigin) {
+    fail('.env.production LATERFEED_API_ORIGIN does not match the active production build origin.');
+  }
+  if (!jwkMatch || readPublicJwkKids(jwkMatch[1].trim()).join(',') !== readPublicJwkKids(expectedJwkSpec).join(',')) {
+    fail('config/receipt-public.jwk.json does not match the active production LATERFEED_RECEIPT_PUBLIC_JWK key.');
+  }
+}
+
 function packExtension(sourceDir, filename) {
   execFileSync(
     process.execPath,
@@ -206,7 +244,7 @@ const { tag, chromeOnly, testing } = parseArgs(process.argv.slice(2));
 const mode = testing ? 'testing' : 'production';
 const modeEnv = loadEnv(mode, rootDir, 'LATERFEED_');
 if (!modeEnv.LATERFEED_API_ORIGIN || !modeEnv.LATERFEED_RECEIPT_PUBLIC_JWK) {
-  fail(`Configure LATERFEED_API_ORIGIN and LATERFEED_RECEIPT_PUBLIC_JWK in .env.${mode}.local or the environment before packaging.`);
+  fail(`Configure LATERFEED_API_ORIGIN and LATERFEED_RECEIPT_PUBLIC_JWK in .env.${mode} or the environment before packaging.`);
 }
 const expectedOrigin = modeEnv.LATERFEED_API_ORIGIN;
 const chromeDist = testing ? 'dist_testing/chrome' : 'dist_chrome';
@@ -233,6 +271,7 @@ if (tag !== null) {
 validateDist(chromeDist, pkg.version, 'chrome', { testing, expectedOrigin });
 if (!chromeOnly) {
   validateDist(firefoxDist, pkg.version, 'firefox', { testing, expectedOrigin });
+  assertTrackedAmoConfig(expectedOrigin, modeEnv.LATERFEED_RECEIPT_PUBLIC_JWK);
   rmSync(releaseDir, { recursive: true, force: true });
 }
 
@@ -245,9 +284,9 @@ console.log(`Packaged ${testing ? 'testing' : 'release'} artifacts in ${releaseP
 console.log(`  - ${chromeZip}`);
 if (!chromeOnly) {
   const firefoxZip = `${archivePrefix}-firefox.zip`;
-  const sourceZip = `${archivePrefix}-firefox-source.zip`;
+  const amoSourceZip = `${archivePrefix}-firefox-amo-source.zip`;
   packExtension(firefoxDist, firefoxZip);
-  packTrackedSource(sourceZip);
+  packTrackedSource(amoSourceZip);
   console.log(`  - ${firefoxZip}`);
-  console.log(`  - ${sourceZip}`);
+  console.log(`  - ${amoSourceZip}`);
 }

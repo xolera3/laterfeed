@@ -8,16 +8,30 @@ import { AnnouncementIdSchema } from './announcement';
 export { LogEntrySchema } from './logContracts';
 export type { LogEntry } from './logContracts';
 
-import { AppSettingsSchema, DataSyncIdSchema, SessionInfoSchema } from './storageSchemas/v1';
+import { AppSettingsSchema, DataSyncIdSchema, DEFAULT_PLAYLIST_ID, SessionInfoSchema } from './storageSchemas/current';
 export {
   DEFAULT_PLAYLIST_ID, DEFAULT_SETTINGS, AppSettingsSchema, DataSyncIdSchema,
   AccountSettingsSchema, SessionInfoSchema,
-  isSystemLikedPlaylist, canMoveBetweenPlaylists,
-} from './storageSchemas/v1';
+  parsePersistedAppSettings, parsePersistedAccountSettings,
+} from './storageSchemas/current';
+
+export function isSystemLikedPlaylist(playlistId: string): boolean {
+  const upper = playlistId.trim().toUpperCase();
+  return upper === 'LL' || upper === 'LM';
+}
+
+export function canMoveBetweenPlaylists(sourcePlaylistId: string, archivePlaylistId: string): boolean {
+  const source = sourcePlaylistId.trim();
+  const target = archivePlaylistId.trim();
+  if (!source || !target) return false;
+  if (isSystemLikedPlaylist(source) || isSystemLikedPlaylist(target)) return false;
+  if (source.toUpperCase() === DEFAULT_PLAYLIST_ID && target.toUpperCase() === DEFAULT_PLAYLIST_ID) return false;
+  return source !== target;
+}
 
 const VideoIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
 const PlaylistIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
-export type { AppSettings, DisplayMode, VideoOrder, AccountSettings, SessionInfo } from './storageSchemas/v1';
+export type { AppSettings, DisplayMode, VideoOrder, AccountSettings, SessionInfo } from './storageSchemas/current';
 
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
@@ -48,6 +62,7 @@ export const ExtensionMessageSchema = v.variant('type', [
   SupportControlSchema,
   v.object({ type: v.literal('GET_STORAGE_STATUS') }),
   v.object({ type: v.literal('RETRY_STORAGE_INITIALIZATION') }),
+  v.object({ type: v.literal('RESET_STORAGE_DATA') }),
   v.object({ type: v.literal('DISMISS_ANNOUNCEMENT'), id: AnnouncementIdSchema }),
   v.object({ type: v.literal('SET_SEARCH_PANEL_VISIBILITY'), payload: SearchPanelVisibilitySchema }),
   v.object({ type: v.literal('MANUAL_SYNC'), dataSyncId: v.optional(DataSyncIdSchema), runId: v.optional(v.pipe(v.string(), v.uuid())) }),

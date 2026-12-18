@@ -98,12 +98,24 @@ describe('LaterFeed session in local storage', () => {
     { version: 1, origin, session: { ...session, expiresAt: 'invalid' } },
     { version: 1, origin, session: { ...session, account: undefined } },
     { version: 1, origin, session: { ...session, renewAfter: undefined } },
-  ])('rejects invalid/future persisted documents without rewriting them', async document => {
+  ])('treats invalid/future persisted documents as signed out and clears them without deadlocking sign-in', async document => {
     data[IDENTITY_STORAGE_KEY] = document;
-    await expect(createIdentityStore(origin).load()).rejects.toMatchObject({ code: 'invalid-storage' });
-    expect(set).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-    expect(data[IDENTITY_STORAGE_KEY]).toEqual(document);
+    const store = createIdentityStore(origin);
+    expect(await store.load()).toBeNull();
+    expect(remove).toHaveBeenCalledWith(IDENTITY_STORAGE_KEY);
+    expect(data[IDENTITY_STORAGE_KEY]).toBeUndefined();
+    expect(data.settings).toEqual({ enabled: true });
+    // Subsequent sign-in save works cleanly.
+    await store.save(session);
+    expect(await store.load()).toEqual(session);
+  });
+
+  it('does not erase a concurrently saved valid session while clearing a stale invalid record', async () => {
+    data[IDENTITY_STORAGE_KEY] = { version: 99, origin, session };
+    const store = createIdentityStore(origin);
+    const [loaded] = await Promise.all([store.load(), store.save(session)]);
+    expect(loaded).toBeNull();
+    expect(await store.load()).toEqual(session);
   });
 
   it('keeps a newly saved token when a stale session check tries to clear the previous one', async () => {

@@ -12,7 +12,7 @@ This document covers the extension's client-side integration only. The extension
 
 Testing uses minified bundles without source maps for QA and has separate output directories. Stop the corresponding development watcher before building for production because both modes write to the same browser-specific output directory.
 
-Every live build uses the same two settings, loaded for the selected Vite mode. Put production values in the gitignored `.env.production.local`, development values in `.env.development.local`, and QA values in `.env.testing.local`. Set `LATERFEED_API_ORIGIN` to the environment's HTTPS origin and `LATERFEED_RECEIPT_PUBLIC_JWK` to its public P-256 JWK file. Multiple public JWK file paths can be supplied for a key rotation, separated by `;` on Windows or `:` on macOS/Linux. Shell variables can supply the same values in CI.
+Every live build uses the same two settings, loaded for the selected Vite mode. Production defaults live in the tracked [`.env.production`](../.env.production) pointing to [`config/receipt-public.jwk.json`](../config/receipt-public.jwk.json); put local production overrides in the gitignored `.env.production.local`, development values in `.env.development.local`, and QA values in `.env.testing.local`. Set `LATERFEED_API_ORIGIN` to the environment's HTTPS origin and `LATERFEED_RECEIPT_PUBLIC_JWK` to its public P-256 JWK file. Multiple public JWK file paths can be supplied for a key rotation, separated by `;` on Windows or `:` on macOS/Linux. Shell variables can supply the same values in CI.
 
 Use an HTTPS origin without a path, credentials, query or trailing slash. Relative key paths are resolved from the extension repository.
 
@@ -74,7 +74,7 @@ The session is stored in the optional `storage.local.laterfeedSession` record:
 }
 ```
 
-The configured origin is recorded with the session; a session for another origin is ignored. Saved data is validated when loaded. Reads do not refresh or rewrite the session. Credential-bearing values are excluded from DOM/page bridges, logs, diagnostics and public IPC replies. The display email is also excluded from YouTube bridges, sync data, logs and diagnostics.
+The configured origin is recorded with the session; a session for another origin is ignored. Saved data is validated when loaded; valid reads do not refresh or rewrite the session, while an invalid or incompatible persisted record logs a warning, clears itself safely under the write queue, and degrades to signed out so re-authentication can never deadlock. Credential-bearing values are excluded from DOM/page bridges, logs, diagnostics and public IPC replies. The display email is also excluded from YouTube bridges, sync data, logs and diagnostics.
 
 Missing data means signed out. The session schema and persisted-data compatibility rules are documented in [storage migrations](storage-migrations.md).
 

@@ -7,15 +7,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- One-click **Move to playlist** action on injected card overlays and 3-dots menus when a destination playlist is configured in settings.
-- Inline YouTube playlist picker for selecting source and destination playlists directly from your account alongside URL/ID input.
-- Search saved videos by title or channel in Scrollable Top Row and Full Feed using the toolbar above the cards. Apply duration filters, choose a sort order, toggle Shuffle dynamically for the current visit, or hide the toolbar and have LaterFeed remember your choice.
+- Search saved videos by title or channel in Scrollable Top Row and Full Feed. Use the toolbar to filter by duration, sort, or shuffle. LaterFeed remembers whether you show or hide the toolbar.
 
 ### Fixed
 - Scrolling to saved videos with longer titles in Scrollable Top Row keeps the YouTube recommendations below in place.
-- The Scrollable Top Row toolbar waits for the YouTube Home controls and feed during startup. The collapsed button appears in position without jumping into place.
-- Switching between YouTube accounts reuses each account’s saved playlist cache and only refreshes it when due. Existing cached videos and sync history carry over when updating from 1.0.0.
-- Removing a video updates the cache for the profile in that tab, even if another YouTube profile is active for background sync.
+- The Scrollable Top Row toolbar waits for the YouTube Home controls and feed during startup so the collapsed button appears in position.
+
+## [1.1.0] - 2026-12-17
+
+### Added
+- **Move videos without deleting:** Move videos from your synced playlist to another playlist in one click, right from YouTube video cards and three-dot menus (once a destination playlist is set in Video Actions).
+- **Visual playlist picker:** Choose your source or destination playlist directly from a list of your YouTube playlists in settings, alongside pasting a playlist URL or ID.
+
+### Fixed
+- Switching between YouTube accounts now keeps each account’s synced videos ready and avoids unnecessary re-syncs.
+- Removing a video from a YouTube tab now always updates the right account, even when another YouTube account is open or syncing in the background.
 
 ## [1.0.1] - 2026-12-16
 

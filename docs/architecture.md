@@ -53,7 +53,7 @@ sequenceDiagram
 Handles authenticated background fetching, playlist pagination, cache reconciliation, session transitions, and alarm scheduling:
 
 - **`background.ts`**: Entry point. Listens for runtime lifecycle events (`onInstalled`, `onStartup`), storage changes, alarms, and dispatches messages (`MANUAL_SYNC`, `FULL_SYNC`, `CANCEL_SYNC`, `OPPORTUNISTIC_SYNC` with a 5-minute session-storage cooldown per profile, `REPORT_SESSION`, `SAVE_ACCOUNT_SETTINGS`, `REMOVE_CACHED_VIDEO`, `MOVE_PLAYLIST_VIDEO`, `VERIFY_ARCHIVE_PLAYLIST`, `FETCH_USER_PLAYLISTS`, `APPEND_LOG`). Manual/opportunistic requests carry the intended profile. Cancellation from popup/options also identifies the exact running operation. Removal and archive moves check profile and playlist ownership (`playlistActions.ts` executes `ACTION_ADD_VIDEO` to `settings.archivePlaylistId` first outside the account queue, then `ACTION_REMOVE_VIDEO` / `ACTION_REMOVE_VIDEO_BY_VIDEO_ID` on the source playlist, then acquires the account queue briefly to remove from local cache; `VERIFY_ARCHIVE_PLAYLIST` checks editability and fetches the archive playlist title from the options page when the selected account is active; `FETCH_USER_PLAYLISTS` in `userPlaylists.ts` fetches the active account's `FEplaylist_aggregation` list via `client.getPlaylists()` for the options playlist picker). Settings writes come from extension controls.
-- **`storageMigrations.ts`**: Background-owned initialization and schema readiness coordinator. It gates background domain work; options/content clients use versioned readiness IPC. New installs start at version 2. Existing version-1 installs run the profile-cache migration before domain work. See [storage migrations](storage-migrations.md) for initialization, recovery, journal protocol and persisted-data workflow, and [ADR 0007](decisions.md#0007-background-owned-versioned-storage-migrations) for the architectural decision.
+- **`storageMigrations.ts`**: Background-owned initialization, schema readiness, and reset coordinator. Gates background domain work; read-only clients take a zero-worker-wakeup fast path when `storageSchemaVersion` matches and fall back to readiness IPC otherwise. Keeps `storageSchemaVersion: 1` across additive changes, migrates legacy v1.0.x global cache keys best-effort into profile-scoped keys, and supports atomic future breaking steps via `storageMigrationRunner.ts`. See [storage migrations](storage-migrations.md) for durability tiers, rollback rules, recovery, and persisted-data workflow, and [ADR 0007](decisions.md#0007-background-owned-versioned-storage-and-resilient-recovery) for the architectural decision.
 - **`alarms.ts`**: Quick, Full and retry alarm names identify their profile. Scheduling retains only the active enabled profile's playlist alarms. The sync runner rejects a queued alarm for a different profile. Profile activation reconstructs periodic deadlines from prior successful syncs. A missing Full Sync or a different selected playlist gets an early Full deadline. A stale Quick cache can refresh on tab activation. Worker reactivation preserves matching deadlines and repairs missing alarms. Diagnostics expose alarm labels without profile IDs.
 - **`syncErrorClassifier.ts`**: Implements YouTube Web Client's 3-tier error model (`kG`/`vSk`), classifying failures into Type 1 (Network drops in Chrome & Firefox, timeouts), Type 2 (Transient HTTP 429, 503, 504), and Type 3 (Fatal HTTP 400/401/403/404/500/502, alert errors, missing auth, schema drift).
 - **`sessionCoordinator.ts`**: Serializes profile transitions and preference writes with sync startup through `accountOperations.ts`. Unresolved reports leave the active routing alone. On a confirmed change, the coordinator cancels and drains the current run before committing the new `sessionInfo` and active settings projection. Switches, reindexing and logout preserve profile caches. Logout and disabled profiles stop playlist scheduling. The visible tab requests an opportunistic Quick Sync after the report. The runner captures the active profile and settings, checks playlist provenance and staleness, and claims the profile's cooldown before starting work outside the queue.
@@ -147,15 +147,15 @@ Built with **Svelte 5** runes (`$state`, `$derived`, `$effect`) using a multi-vi
 - **Layout selection (`layout.ts`)**: Before mounting, the shared entry point identifies action-popup windows with `chrome.extension?.getViews?.({ type: 'popup' })` and marks them with `is-popup`. Popups always use the `is-compact` layout, including when low browser zoom makes their CSS viewport wider than 600px. Options tabs toggle the same compact class with `matchMedia('(max-width: 600px)')`; their root fills the viewport and their centered body adapts to the available width up to 380px, with header subtitle wrapping on narrow tabs. Zero-specificity selector prefixes preserve the previous responsive cascade.
 - **Popup sizing**: Where CSS `zoom` is supported, the 100% browser-zoom baseline is a 0.9 body scale, 342px width (380px × 0.9) and 600px preferred height. On Chromium popups, `tabs.getZoomSettings().defaultZoomFactor` supplies the profile default rather than the active tab's per-site zoom; defaults below 100% apply an inverse compensation to both body scale and root dimensions, preserving the baseline screen size without cancelling system display scaling, while defaults at or above 100% retain user enlargement. Firefox action popups do not inherit tab `defaultZoomFactor`, so Firefox keeps baseline sizing without querying `tabs.getZoomSettings()`. Missing zoom information keeps baseline sizing; API errors are logged and do not block mounting. Body height accounts for CSS scale and available viewport height, with internal scrolling; view navigation resets both document and body scrolling. Options tabs retain their existing layout, browsers without CSS `zoom` retain the original popup sizing, and native popup limits still apply.
 - **Views**:
-  - `Settings`: Main configuration view with interactive SVG display mode cards, watched filter slider, living playlist card, sync status bar, and advanced timing settings.
+  - `Settings`: Main configuration view with interactive SVG display mode cards, living source/destination playlist cards, sync status bar, Video Actions, watched filter slider, and advanced timing settings.
   - `Help & FAQ` (`#help`, `#about`, `#faq`): User documentation (sorting rules, hover limitations and sync timing), GitHub resources, and embedded diagnostics.
-- **Living Playlist Card (`SyncSection.svelte`)**: Auto-parses pasted URLs (`?list=...`), displays canonical names and remote titles (`syncedPlaylistTitle`), and provides direct YouTube navigation.
+- **Living Playlist Cards & Inline Picker (`PlaylistCardField.svelte`, `PlaylistPicker.svelte`, `SyncSection.svelte`, `ArchiveSection.svelte`)**: Shared inline card/input field that auto-parses pasted URLs (`?list=...`), displays canonical names and resolved titles (`syncedPlaylistTitle` / `archivePlaylistTitle`), links directly to YouTube, and opens a keyboard-accessible list of the active account's YouTube playlists (`FETCH_USER_PLAYLISTS`, gated to Plus for custom source playlists and open for Video Actions destination playlists). `ArchiveSection.svelte` also blocks `LL`/`LM` and read-only sources, and `saveArchivePlaylistId` falls back to any picker-known or previously saved title when `VERIFY_ARCHIVE_PLAYLIST` skips verification offline.
 - **Onboarding & Auth Banners (`StatusBanner.svelte`)**: Proactive alerts for required YouTube tab activation or missing authentication.
 - **Account discovery (`stores/settings.svelte.ts`)**: The active YouTube tab's identity lookup has a 500ms deadline. Pending navigation (`tab.pendingUrl`) waits for the new document rather than reading the outgoing receiver on Chromium. While YouTube is loading, an unreadable identity leaves the banner area empty. A completed tab without readable identity or a failed tab lookup shows account recovery guidance. The onboarding banner appears when there is no active YouTube document to query and no usable stored session. Until an account is selected, tab activation, URL/load updates and existing content-script `REPORT_SESSION` messages trigger a fresh lookup, including same-account reloads that cause no storage change. Reports only trigger a lookup: the UI queries and validates the active tab, leaving report responses to the background coordinator. Listeners precede the initial load, are removed on disposal, and stale reads cannot replace a newer selection. Once selected, the profile stays bound for the lifetime of the UI. Firefox's pre-commit behavior is documented in [known limitations](tech-debt.md#firefox-popup-opened-during-navigation).
 - **Saved settings preview**: Local reads publish the last stored profile's settings before awaiting tab identity. `displayedAccountId` identifies the visible values; `selectedAccountId` remains null until selection resolves, so preview controls, writes and sync stay disabled. The preview owner stays stable across retries and other tabs' reports. Matching identity unlocks the same controls; different identity replaces them with that profile's settings or standard new-profile defaults. A confirmed anonymous session clears the preview. Header and settings sections are keyed by display identity, so the initial saved state and account replacement do not animate as user toggles, while same-account confirmation preserves DOM and focus. Preview values use the existing profile map; no additional persistent cache or storage version is introduced.
-- **Storage recovery diagnostics**: A metadata-only source reports supported/stored storage versions and pending transition versions even when domain reads are blocked. It omits the migration journal and profile identities; the diagnostics export format's `schemaVersion` remains independent.
-- **Storage recovery UI**: One exhaustive local table maps each storage error code to its message, action and button labels. Options read sync metadata for the selected profile without loading videos. Content reads its profile preferences and cache in the same local-storage snapshot.
-- **Diagnostics (`diagnostics.ts`)**: On-demand JSON snapshot (`schemaVersion: 2`, `collectedAt`) with independent sources and explicit availability statuses. Existing deadlines remain 1,500ms per source, 500ms including tab discovery, and 200ms for MAIN relay. Selection explicitly labels active/fallback/no tab, all-windows scope, selected browser tab/window IDs and frozen/discarded active candidates; another tab's success does not imply the unavailable tab works. MAIN adds effective video count and a read-only row snapshot derived from controller/view fields. Independent settings/cache/session/meta reads remain independent, not a global transaction. Existing projections omit raw account/playlist/video IDs and payloads. `recentLogs` stays the ordinary category; `supportRecording` exports normalized policy, bounded structured records and best-effort coverage even without a live tab. Contextual text/stacks may be present in logs: review before sharing. No automatic upload or recovery is performed.
+- **Storage recovery diagnostics**: A metadata-only source reports supported/stored storage versions and initialization status (`status`, `errorCode`, `errorStage`) even when domain reads are blocked. It omits profile identities and raw error text; the diagnostics export format's `schemaVersion` remains independent.
+- **Storage recovery UI**: One exhaustive local table maps each storage error code to its message, primary action (Retry, Check again, Reload page, or 1-click Reset extension data), and optional Help & diagnostics shortcut. Options read sync metadata for the selected profile without loading videos. Content reads its profile preferences and cache in the same local-storage snapshot via the fast path.
+- **Diagnostics (`diagnostics.ts`)**: On-demand JSON snapshot (`schemaVersion: 2`, `collectedAt`) with independent sources and explicit availability statuses. Existing deadlines remain 1,500ms per source, 500ms including tab discovery, and 200ms for MAIN relay. Selection explicitly labels active/fallback/no tab, all-windows scope, selected browser tab/window IDs and frozen/discarded active candidates; another tab's success does not imply the unavailable tab works. MAIN adds effective video count and a read-only row snapshot derived from controller/view fields. Independent settings/cache/session/meta reads remain independent, not a global transaction. Existing projections omit raw account/playlist/video IDs and payloads (reporting only source type and `hasArchivePlaylist`). `recentLogs` stays the ordinary category; `supportRecording` exports normalized policy, bounded structured records and best-effort coverage even without a live tab. Contextual text/stacks may be present in logs: review before sharing. No automatic upload or recovery is performed.
 
 #### Plus UI and studio
 
@@ -245,6 +245,7 @@ interface SyncMeta {
   fullSyncFailureCount?: number;
   syncedPlaylistId: string;
   syncedPlaylistTitle?: string;
+  syncedPlaylistEditable?: boolean;
 }
 
 interface LogEntry {
@@ -262,21 +263,13 @@ interface SessionInfo {
   accountName?: string; // display label only
 }
 
-interface StorageMigrationJournal {
-  journalFormatVersion: 1;
-  fromVersion: number;
-  toVersion: number;
-  data: Record<string, unknown>; // test-only fixtures currently exercise this generic journal format
-}
-
 interface AccountSettings {
   version: 1;
   profiles: Record<string, { settings: AppSettings; name?: string }>; // key: yt:<full DATASYNC_ID>
 }
 
 interface StorageSchema {
-  storageSchemaVersion: number; // global contract version; independent of accountSettings.version
-  storageMigration?: StorageMigrationJournal; // present only while a migration step is pending
+  storageSchemaVersion: number; // global contract version (currently 1); independent of accountSettings.version
   settings: AppSettings; // active projection for background scheduling/sync consumers
   accountSettings: AccountSettings;
   sessionInfo: SessionInfo; // canonical routing and active profile identity
@@ -316,6 +309,7 @@ On popup mount, the options page makes one anonymous `GET /v1/extension/announce
 
 ```typescript
 interface SyncProgress {
+  runId?: string;
   dataSyncId?: string; // owner; unscoped legacy progress is not displayed
   type: 'quick' | 'full';
   phase: 'fetching' | 'saving';
@@ -337,9 +331,12 @@ interface SessionStorageSchema {
 type CacheStatus = 'awaiting-session' | 'pending-sync' | 'synced-empty' | 'ready';
 
 interface BridgePayload {
+  diagnosticDispatch?: number;
   videos: CachedVideo[];
   settings: AppSettings;
   searchPanelVisible?: boolean;
+  cachePlaylistId: string | null;
+  cachePlaylistEditable?: boolean;
   settingsAccountId?: string;
   cacheOwnerDataSyncId?: string;
   cacheStatus: CacheStatus;
@@ -350,6 +347,7 @@ interface BridgePayload {
 type ExtensionMessage = { storageSchemaVersion: number } & (
   | { type: 'GET_STORAGE_STATUS' }
   | { type: 'RETRY_STORAGE_INITIALIZATION' }
+  | { type: 'RESET_STORAGE_DATA' }
   | { type: 'DISMISS_ANNOUNCEMENT'; id: string }
   | { type: 'SET_SEARCH_PANEL_VISIBILITY'; payload: { visible: boolean } }
   | { type: 'MANUAL_SYNC'; dataSyncId?: string; runId?: string }
@@ -367,7 +365,7 @@ type ExtensionMessage = { storageSchemaVersion: number } & (
 
 type StorageStatus =
   | { status: 'ready'; version: 1 }
-  | { status: 'error'; code: 'invalid-storage' | 'unsupported-version' | 'migration-failed' | 'client-version-mismatch' | 'storage-io-failed' | 'readiness-timeout'; message: string };
+  | { status: 'error'; code: 'invalid-storage' | 'unsupported-version' | 'migration-failed' | 'client-version-mismatch' | 'storage-io-failed' | 'readiness-timeout'; message: string; stage?: 'schema-version' | 'migration' | 'preferences' | 'session-cleanup' | 'io' | 'reset' };
 
 type SyncResult =
   | { ok: true; syncType: 'quick'; freshCount: number; totalCached: number }

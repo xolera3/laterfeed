@@ -163,7 +163,6 @@ function initMainWorld(): void {
     if ('onresume' in document) document.addEventListener('resume', () => log.event('resume'), { signal });
   });
 
-
   // ---------------------------------------------------------------------------
   // Tier 1: ytInitialData Property Interception (safety net for cold loads)
   // ---------------------------------------------------------------------------

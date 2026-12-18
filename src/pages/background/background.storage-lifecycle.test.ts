@@ -58,8 +58,13 @@ describe('background storage and alarm lifecycle integration', () => {
           remove: vi.fn(async (keys: string | string[]) => {
             for (const key of typeof keys === 'string' ? [keys] : keys) delete stored[key];
           }),
+          clear: vi.fn(async () => { stored = {}; }),
         },
-        session: { remove: vi.fn(async () => undefined), set: vi.fn(async () => undefined) },
+        session: {
+          remove: vi.fn(async () => undefined),
+          set: vi.fn(async () => undefined),
+          clear: vi.fn(async () => undefined),
+        },
         onChanged: { addListener: vi.fn() },
       },
       alarms: {
@@ -113,7 +118,7 @@ describe('background storage and alarm lifecycle integration', () => {
     vi.resetModules();
     vi.spyOn(Date, 'now').mockReturnValue(initialTime);
     stored = {
-      storageSchemaVersion: 2,
+      storageSchemaVersion: 1,
       settings: { ...DEFAULT_SETTINGS, enabled: true } satisfies AppSettings,
       accountSettings: { version: 1, profiles: {} },
       sessionInfo: { sessionIndex: 0, dataSyncId: 'profile-a||' },
@@ -127,7 +132,7 @@ describe('background storage and alarm lifecycle integration', () => {
   it('replaces the saved announcement ID only for the options page', async () => {
     await activateWorker();
     stored.lastDismissedAnnouncementId = 'old-incident';
-    const event = { type: 'DISMISS_ANNOUNCEMENT', id: 'new-incident', storageSchemaVersion: 2 };
+    const event = { type: 'DISMISS_ANNOUNCEMENT', id: 'new-incident', storageSchemaVersion: 1 };
     const reject = await new Promise<unknown>(resolve => {
       messageListener(event, { id: 'test', url: 'https://www.youtube.com/' }, resolve);
     });
@@ -145,7 +150,7 @@ describe('background storage and alarm lifecycle integration', () => {
     await activateWorker();
     const initial = structuredClone(stored);
     const sender = { id: 'test', frameId: 0, url: 'https://www.youtube.com/' };
-    const message = { type: 'SET_SEARCH_PANEL_VISIBILITY', storageSchemaVersion: 2, payload: { visible: false } };
+    const message = { type: 'SET_SEARCH_PANEL_VISIBILITY', storageSchemaVersion: 1, payload: { visible: false } };
     const invalidReply = vi.fn();
     expect(messageListener({ ...message, payload: { visible: 'false' } }, sender, invalidReply)).toBe(false);
     expect(invalidReply).not.toHaveBeenCalled();
@@ -178,7 +183,7 @@ describe('background storage and alarm lifecycle integration', () => {
     await activateWorker();
 
     const response = await new Promise<unknown>(resolve => {
-      messageListener({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 2,
+      messageListener({ type: 'REMOVE_CACHED_VIDEO', storageSchemaVersion: 1,
         dataSyncId: 'profile-a||', playlistId: 'WL', videoId: video.id,
       }, { id: 'test', frameId: 0, url: 'https://www.youtube.com/' }, resolve);
     });
@@ -216,9 +221,9 @@ describe('background storage and alarm lifecycle integration', () => {
 
     get.mockImplementation(originalGet);
     const reply = await new Promise<unknown>(resolve => {
-      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 }, {}, resolve);
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
     });
-    expect(reply).toEqual({ status: 'ready', version: 2 });
+    expect(reply).toEqual({ status: 'ready', version: 1 });
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
     expect(stored).toEqual(original);
   });
@@ -229,28 +234,44 @@ describe('background storage and alarm lifecycle integration', () => {
     await import('./background');
     const migrationModule = await import('./storageMigrations');
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 2 });
+    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 1 });
     expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ text: '' });
     expect(chrome.action.setBadgeText).not.toHaveBeenCalledWith({ text: '!' });
   });
 
-  it('shows a badge for invalid data without scheduling automatic retries', async () => {
+  it('shows a badge for structurally corrupt data without scheduling automatic retries and recovers via RESET_STORAGE_DATA', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    stored.accountSettings = { version: 1, profiles: { 'yt:invalid': { settings: { enabled: 'broken' } } } };
+    stored.accountSettings = { version: 2, profiles: 'broken' };
     const original = structuredClone(stored);
     await import('./background');
     const migrationModule = await import('./storageMigrations');
-    expect(await migrationModule.getStorageStatus()).toMatchObject({ status: 'error', code: 'invalid-storage' });
+    expect(await migrationModule.getStorageStatus()).toMatchObject({
+      status: 'error',
+      code: 'invalid-storage',
+      stage: 'preferences',
+    });
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '!' });
     expect(vi.getTimerCount()).toBe(0);
     expect(stored).toEqual(original);
+
+    const resetReply = await new Promise<unknown>(resolve => {
+      messageListener(
+        { type: 'RESET_STORAGE_DATA', storageSchemaVersion: 1 },
+        { id: 'test', url: 'chrome-extension://test/src/pages/options/index.html' },
+        resolve,
+      );
+    });
+    expect(resetReply).toEqual({ status: 'ready', version: 1 });
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+    expect(stored.storageSchemaVersion).toBe(1);
+    expect(stored.accountSettings).toEqual({ version: 1, profiles: {} });
   });
 
   it('keeps storage ready if updating the badge itself fails', async () => {
     vi.mocked(chrome.action.setBadgeText).mockRejectedValue(new Error('Toolbar unavailable'));
     await activateWorker();
     const migrationModule = await import('./storageMigrations');
-    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 2 });
+    expect(await migrationModule.getStorageStatus()).toEqual({ status: 'ready', version: 1 });
   });
 
   it('preserves current periodic deadlines and a pending retry on normal activation', async () => {
@@ -400,9 +421,9 @@ describe('background storage and alarm lifecycle integration', () => {
     const survivingDeadline = alarms.get(survivingAlarm)?.scheduledTime;
 
     const reply = await new Promise<unknown>(resolve => {
-      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 }, {}, resolve);
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
     });
-    expect(reply).toEqual({ status: 'ready', version: 2 });
+    expect(reply).toEqual({ status: 'ready', version: 1 });
     expect(alarms.has(failedAlarm)).toBe(true);
     expect(alarms.get(survivingAlarm)?.scheduledTime).toBe(survivingDeadline);
   });
@@ -416,7 +437,7 @@ describe('background storage and alarm lifecycle integration', () => {
     expect(immediateDeadline).toBe(initialTime + 6_000);
     vi.mocked(Date.now).mockReturnValue(initialTime + 1_000);
     await new Promise<unknown>(resolve => {
-      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 2 }, {}, resolve);
+      messageListener({ type: 'RETRY_STORAGE_INITIALIZATION', storageSchemaVersion: 1 }, {}, resolve);
     });
     expect(alarms.get('yt-wl-quick-sync:profile-a||')?.scheduledTime).toBe(immediateDeadline);
   });

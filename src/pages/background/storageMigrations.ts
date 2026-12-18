@@ -4,14 +4,24 @@ import {
   CURRENT_STORAGE_VERSION, StorageAccessError, runStorageIO,
   type StorageStatus,
 } from '../../shared/storageAccess';
-import { AccountSettingsSchema, AppSettingsSchema, SessionInfoSchema, DEFAULT_SETTINGS } from '../../shared/schemas';
+import {
+  DEFAULT_SETTINGS, SessionInfoSchema,
+  parsePersistedAccountSettings, parsePersistedAppSettings,
+} from '../../shared/schemas';
+import {
+  CachedVideoSchema, SyncMetaSchema, profileSyncMetaKey, profileVideosKey,
+} from '../../shared/storageSchemas/current';
+import { logger } from '../../shared/logger';
 import { runStorageMigrations, type StorageMigrationStep, type StorageMigrationStore } from './storageMigrationRunner';
-import { storageMigrationV2 } from './storageMigrationV2';
 
 const VersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const VideosSchema = v.array(CachedVideoSchema);
 const IO_RETRY_DELAYS_MS = [1_000, 3_000] as const;
-// No released formats precede version 1. Add the first real transition here when needed.
-const migrations: readonly StorageMigrationStep[] = [storageMigrationV2];
+
+// Production breaking-migration registry. Keep additive fields and rebuildable caches
+// at the current schema version; add a step here only for a breaking user-data rewrite.
+const migrations: readonly StorageMigrationStep[] = [];
+
 const storage: StorageMigrationStore = {
   get: async keys => {
     const result: Record<string, unknown> = await runStorageIO(() => chrome.storage.local.get([...keys]));
@@ -20,7 +30,9 @@ const storage: StorageMigrationStore = {
   set: async data => { await runStorageIO(() => chrome.storage.local.set(data)); },
   remove: async keys => { await runStorageIO(() => chrome.storage.local.remove(typeof keys === 'string' ? keys : [...keys])); },
 };
+
 let initialization: Promise<void> | undefined;
+let resetInFlight: Promise<void> | undefined;
 let ready = false;
 
 export function isStorageReady(): boolean {
@@ -28,16 +40,18 @@ export function isStorageReady(): boolean {
 }
 
 export function ensureStorageReady(): Promise<void> {
+  if (resetInFlight) return resetInFlight;
   initialization ??= initializeWithRetries();
   return initialization;
 }
 
 export async function retryStorageInitialization(): Promise<void> {
+  if (resetInFlight) return resetInFlight;
   const previous = initialization;
   if (previous) {
     try { await previous; return; }
     catch (error) {
-      // Invalid/future contracts need a compatible package or deliberate recovery, not a rewrite.
+      // Invalid/future contracts need a compatible package or deliberate reset, not an I/O retry.
       if (!(error instanceof StorageAccessError) || error.code !== 'storage-io-failed') throw error;
     }
   }
@@ -45,6 +59,38 @@ export async function retryStorageInitialization(): Promise<void> {
   // No await between clearing and creating: concurrent Retry requests share the next attempt.
   initialization = undefined;
   await ensureStorageReady();
+}
+
+/**
+ * Deliberate full reset triggered from the recovery UI when persisted data is
+ * unreadable or comes from an incompatible future schema version.
+ */
+export function resetStorageData(): Promise<void> {
+  if (resetInFlight) return resetInFlight;
+  const run = (async () => {
+    ready = false;
+    initialization = undefined;
+    try {
+      await runStorageIO(() => chrome.storage.local.clear());
+      if (typeof chrome !== 'undefined' && chrome.storage?.session?.clear) {
+        await runStorageIO(() => chrome.storage.session.clear());
+      }
+      await initializeCurrentSchema();
+      ready = true;
+    } catch (error) {
+      if (error instanceof StorageAccessError) throw error;
+      throw new StorageAccessError('migration-failed', 'Could not reset extension storage.', {
+        cause: error,
+        stage: 'reset',
+      });
+    }
+  })();
+  resetInFlight = run;
+  initialization = run;
+  void run.finally(() => {
+    if (resetInFlight === run) resetInFlight = undefined;
+  });
+  return run;
 }
 
 export async function getStorageStatus(): Promise<StorageStatus> {
@@ -56,6 +102,7 @@ export async function getStorageStatus(): Promise<StorageStatus> {
       status: 'error',
       code: error instanceof StorageAccessError ? error.code : 'migration-failed',
       message: error instanceof StorageAccessError ? error.message : 'Storage initialization failed.',
+      ...(error instanceof StorageAccessError && error.stage ? { stage: error.stage } : {}),
     };
   }
 }
@@ -73,24 +120,27 @@ async function initializeWithRetries(): Promise<void> {
 
 async function initializeStorage(): Promise<void> {
   try {
-    const source = await storage.get(['storageSchemaVersion', 'storageMigration']);
+    const source = await storage.get(['storageSchemaVersion']);
     if (source.storageSchemaVersion === undefined) {
-      if (source.storageMigration !== undefined) {
-        throw new StorageAccessError('invalid-storage', 'The pending migration has no storage version.');
-      }
       await initializeCurrentSchema();
     } else {
       const parsed = v.safeParse(VersionSchema, source.storageSchemaVersion);
-      if (!parsed.success) throw new StorageAccessError('invalid-storage', 'The stored schema version is invalid.');
-      await runStorageMigrations(storage, migrations, parsed.output, CURRENT_STORAGE_VERSION, source.storageMigration);
+      if (!parsed.success) {
+        throw new StorageAccessError('invalid-storage', 'The stored schema version is invalid.', { stage: 'schema-version' });
+      }
+      await runStorageMigrations(storage, migrations, parsed.output, CURRENT_STORAGE_VERSION);
       await validateCurrentPreferences();
+      await migrateLegacyGlobalCache();
     }
     // Progress belongs to the interrupted worker; preferences and persistent caches are untouched.
     await runStorageIO(() => chrome.storage.session.remove('syncProgress'));
     ready = true;
   } catch (error) {
     if (error instanceof StorageAccessError) throw error;
-    throw new StorageAccessError('migration-failed', 'Storage initialization failed.', { cause: error });
+    throw new StorageAccessError('migration-failed', 'Storage initialization failed.', {
+      cause: error,
+      stage: 'migration',
+    });
   }
 }
 
@@ -102,7 +152,6 @@ async function initializeCurrentSchema(): Promise<void> {
     syncLogs: [],
   };
   const current = await storage.get(Object.keys(defaults));
-  // This is idempotent installation, not a conversion of old development builds.
   // Fill only absent keys so interruption/retry cannot overwrite an existing account or cache.
   const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => current[key] === undefined));
   if (Object.keys(missing).length > 0) await storage.set(missing);
@@ -113,9 +162,53 @@ async function initializeCurrentSchema(): Promise<void> {
 
 async function validateCurrentPreferences(): Promise<void> {
   const current = await storage.get(['settings', 'accountSettings', 'sessionInfo']);
-  if (!v.safeParse(AppSettingsSchema, current.settings).success
-    || !v.safeParse(AccountSettingsSchema, current.accountSettings).success
-    || !v.safeParse(SessionInfoSchema, current.sessionInfo).success) {
-    throw new StorageAccessError('invalid-storage', 'Stored account preferences or session state are invalid.');
+  try {
+    parsePersistedAppSettings(current.settings);
+    parsePersistedAccountSettings(current.accountSettings);
+    v.parse(SessionInfoSchema, current.sessionInfo);
+  } catch {
+    throw new StorageAccessError('invalid-storage', 'Stored account preferences or session state are invalid.', {
+      stage: 'preferences',
+    });
   }
+}
+
+/**
+ * Best-effort idempotent transition for v1.0.x global cache keys (`cachedVideos`, `syncMeta`)
+ * into profile-scoped keys (`cachedVideos:yt:<id>`, `syncMeta:yt:<id>`) without bumping
+ * `storageSchemaVersion`. Rebuildable cache issues are logged and cleaned up, never fatal.
+ */
+async function migrateLegacyGlobalCache(): Promise<void> {
+  const legacy = await storage.get(['cachedVideos', 'syncMeta', 'sessionInfo']);
+  if (legacy.cachedVideos === undefined && legacy.syncMeta === undefined) return;
+
+  const session = v.safeParse(SessionInfoSchema, legacy.sessionInfo ?? {});
+  const dataSyncId = session.success && typeof session.output.sessionIndex === 'number'
+    ? session.output.dataSyncId
+    : undefined;
+
+  if (dataSyncId) {
+    const videosKey = profileVideosKey(dataSyncId);
+    const metaKey = profileSyncMetaKey(dataSyncId);
+    const existing = await storage.get([videosKey, metaKey]);
+    if (existing[videosKey] === undefined && existing[metaKey] === undefined) {
+      const parsedVideos = v.safeParse(VideosSchema, legacy.cachedVideos);
+      const parsedMeta = v.safeParse(SyncMetaSchema, legacy.syncMeta);
+      if (parsedVideos.success && parsedMeta.success) {
+        await storage.set({
+          [videosKey]: parsedVideos.output,
+          [metaKey]: parsedMeta.output,
+        });
+      } else {
+        logger.warn('Discarded malformed legacy global video cache; next sync will rebuild it.');
+      }
+    }
+  } else {
+    const hasLegacyVideos = Array.isArray(legacy.cachedVideos) && legacy.cachedVideos.length > 0;
+    if (hasLegacyVideos) {
+      logger.warn('Discarded unowned legacy global video cache; next sync will rebuild it.');
+    }
+  }
+
+  await storage.remove(['cachedVideos', 'syncMeta']);
 }

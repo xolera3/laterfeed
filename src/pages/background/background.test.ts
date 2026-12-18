@@ -119,17 +119,18 @@ vi.mock('./plusAccount', () => ({
 
 vi.mock('../../shared/storageAccess', async importOriginal => ({
   ...await importOriginal<typeof import('../../shared/storageAccess')>(),
-  CURRENT_STORAGE_VERSION: 2,
+  CURRENT_STORAGE_VERSION: 1,
   configureStorageAccess: vi.fn(),
   ensureStorageAccess: vi.fn(() => Promise.resolve()),
-  withStorageVersion: (message: { type: string }) => ({ ...message, storageSchemaVersion: 2 }),
+  withStorageVersion: (message: { type: string }) => ({ ...message, storageSchemaVersion: 1 }),
 }));
 
 vi.mock('./storageMigrations', () => ({
   ensureStorageReady: vi.fn(() => Promise.resolve()),
   retryStorageInitialization: vi.fn(() => Promise.resolve()),
+  resetStorageData: vi.fn(() => Promise.resolve()),
   isStorageReady: vi.fn(() => true),
-  getStorageStatus: vi.fn(() => Promise.resolve({ status: 'ready', version: 2 })),
+  getStorageStatus: vi.fn(() => Promise.resolve({ status: 'ready', version: 1 })),
 }));
 
 describe('background service worker', () => {
@@ -155,6 +156,7 @@ describe('background service worker', () => {
     globalThis.chrome = {
       action: { setBadgeText: vi.fn(async () => {}) },
       alarms: {
+        clearAll: vi.fn(async () => true),
         onAlarm: {
           addListener: vi.fn((listener) => {
             alarmListener = listener;
@@ -193,7 +195,7 @@ describe('background service worker', () => {
     await import('./background');
     messageListener = (message, sender, response) => {
       const tagged = typeof message === 'object' && message !== null
-        ? { ...message, storageSchemaVersion: 2 }
+        ? { ...message, storageSchemaVersion: 1 }
         : message;
       return rawMessageListener(tagged, sender, response);
     };
@@ -297,7 +299,7 @@ describe('background service worker', () => {
     });
 
     it('awaits explicit initialization retry and returns its final status', async () => {
-      const status = { status: 'ready', version: 2 } as const;
+      const status = { status: 'ready', version: 1 } as const;
       vi.mocked(storageMigrations.retryStorageInitialization).mockResolvedValueOnce(undefined);
       vi.mocked(storageMigrations.getStorageStatus).mockResolvedValueOnce(status);
       const sendResponse = vi.fn();
@@ -307,10 +309,35 @@ describe('background service worker', () => {
       await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(status));
     });
 
+    it('rejects RESET_STORAGE_DATA from non-options senders and resets storage + alarms from options', async () => {
+      const status = { status: 'ready', version: 1 } as const;
+      vi.mocked(storageMigrations.getStorageStatus).mockResolvedValueOnce(status);
+      const rejected = vi.fn();
+      const nonOptionsHandled = messageListener(
+        { type: 'RESET_STORAGE_DATA' },
+        { id: 'laterfeed', url: 'https://www.youtube.com/' },
+        rejected,
+      );
+      expect(nonOptionsHandled).toBe(false);
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }));
+      expect(storageMigrations.resetStorageData).not.toHaveBeenCalled();
+
+      const accepted = vi.fn();
+      const optionsHandled = messageListener(
+        { type: 'RESET_STORAGE_DATA' },
+        { id: 'laterfeed', url: 'chrome-extension://laterfeed/src/pages/options/index.html' },
+        accepted,
+      );
+      expect(optionsHandled).toBe(true);
+      await vi.waitFor(() => expect(chrome.alarms.clearAll).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(storageMigrations.resetStorageData).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(accepted).toHaveBeenCalledWith(status));
+    });
+
     it('rejects a mismatched raw storage version before parsing or running a domain handler', () => {
       const accessCallsBeforeRequest = vi.mocked(storageAccess.ensureStorageAccess).mock.calls.length;
       const sendResponse = vi.fn();
-      const handled = rawMessageListener({ type: 'MANUAL_SYNC', storageSchemaVersion: 1 }, {}, sendResponse);
+      const handled = rawMessageListener({ type: 'MANUAL_SYNC', storageSchemaVersion: 2 }, {}, sendResponse);
       expect(handled).toBe(false);
       expect(sendResponse).toHaveBeenCalledWith({
         ok: false, error: 'Reload the extension page to use the current storage format.',
@@ -429,7 +456,7 @@ describe('background service worker', () => {
 
     it('returns false for invalid message schema without persisting a diagnostic', () => {
       const sendResponse = vi.fn();
-      const handled = rawMessageListener({ invalid: 'unknown', storageSchemaVersion: 2 }, {}, sendResponse);
+      const handled = rawMessageListener({ invalid: 'unknown', storageSchemaVersion: 1 }, {}, sendResponse);
 
       expect(handled).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
@@ -723,7 +750,7 @@ describe('background service worker', () => {
         const handled = rawMessageListener({
           type: 'APPEND_LOG',
           payload: { timestamp: '2026-10-01T12:00:00Z', level: 'error', context: 'Page', message: 'x'.repeat(2_001) },
-          storageSchemaVersion: 2,
+          storageSchemaVersion: 1,
         }, {}, sendResponse);
 
         expect(handled).toBe(false);
@@ -912,7 +939,7 @@ describe('background service worker', () => {
       rejectNormalSetup?.(new Error('normal reconciliation failed'));
       await vi.waitFor(() => expect(alarms.setupAlarms).toHaveBeenLastCalledWith({ immediateQuick: true }));
       expect(storage.resetFullSyncFailureCount).toHaveBeenCalledOnce();
-      await vi.waitFor(() => expect(retryResponse).toHaveBeenCalledWith({ status: 'ready', version: 2 }));
+      await vi.waitFor(() => expect(retryResponse).toHaveBeenCalledWith({ status: 'ready', version: 1 }));
     });
 
     it('resets full sync failure count, configures alarms with immediate quick sync, and refreshes remote config', async () => {

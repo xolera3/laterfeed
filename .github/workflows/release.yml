@@ -50,7 +50,7 @@ jobs:
           ARGS=(
             release create "${RELEASE_TAG}"
             --draft
-            --title "LaterFeed ${RELEASE_TAG}"
+            --title "${RELEASE_TAG}"
             --notes-file "${RUNNER_TEMP}/release-notes.md"
           )
           if [[ "${RELEASE_TAG}" == *-* ]]; then

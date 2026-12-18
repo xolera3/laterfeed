@@ -132,32 +132,31 @@ The full delegated value includes both delegated profile and authorizing user. S
 
 ---
 
-## [0007] Background-Owned Versioned Storage Migrations
+## [0007] Background-Owned Versioned Storage and Resilient Recovery
 
-**Date:** 2026-10-26
+**Date:** 2026-10-26 (amended 2026-12-17)
 **Status:** Implemented; browser upgrade validation is release work
 
 ### Context
 
-Persistent extension data outlives an individual package instance. A versionless read/modify/write on an options, content, or background context can overlap an upgrade migration and admit a partially converted document. Per-account settings also add a domain document version that must not be confused with the global storage contract.
+Persistent extension data outlives an individual package instance. Browser stores (Chrome Web Store / Firefox AMO) do not run down-migrations on rollback: rolling back executes the previously shipped binary directly over current `chrome.storage.local`. At the same time, user preferences (`accountSettings`) are small and valuable, whereas YouTube video caches (`cachedVideos*`, `syncMeta*`) are large and completely rebuildable, and `laterfeedSession` is server-backed.
 
 ### Decision
 
-- Give the global persistent contract its own `storageSchemaVersion`; keep `accountSettings.version` independent.
-- Make the background service worker the sole migration coordinator and owner of local-storage mutations. Register event listeners synchronously, but gate domain work until initialization completes.
-- Represent each migration as an immutable ordered step with a frozen versioned schema. Prepare and validate the complete destination, persist a journal, apply it, verify readback/removals, write the version marker last, and then remove the journal. Restart replays the journaled destination.
-- Require versioned runtime IPC. Client reads handshake with the background and include version/journal metadata in their storage snapshot, rejecting stale or in-progress data. Shared writes/removals require background ownership.
-- Automatically retry browser storage I/O failures twice (after 1s and 3s), sharing the full attempt across callers. After exhaustion, expose explicit Retry in options; do not restart initialization from storage events. Subsequent client reads may recheck status to observe recovery. Keep migration-code, invalid-contract and unsupported-version errors blocked without retry. Preserve native YouTube rendering when content storage access is unavailable.
-- Show a toolbar error badge after a final initialization failure, clearing it on readiness. Options recovery actions follow the failure code: Retry for I/O, Check again for a client deadline, Reload page for an outdated client, and help/diagnostics for stable errors. Badge failures cannot affect storage readiness.
-- Use `unlimitedStorage` in the shared browser manifest. It removes the standard local quota constraint; storage I/O can still fail.
-
-Version 1 is initialized directly because the extension has not been released and the prior development build will be uninstalled. Initialization fills absent current-schema keys, validates preferences and session state, and commits `storageSchemaVersion` last; it does not convert older development formats or overwrite existing domain values. There are no production migration steps yet. The generic ordered-step and journal engine is exercised with test-only fixtures, not a registered initial conversion. A future production step begins at `1 → 2` only when a released data change requires it. See the [implementation contract and developer workflow](storage-migrations.md).
+- Keep `storageSchemaVersion` (`1`) independent of per-document versions (`accountSettings.version`, `laterfeedSession.version`). Prefer **Expand-and-Contract** (optional fields and additive keys) without bumping `storageSchemaVersion`; reserve schema bumps strictly for breaking structural rewrites of user preferences.
+- Keep active runtime schemas in `src/shared/storageSchemas/current.ts` separate from frozen historical migration snapshots (`vN.ts`, created only when a breaking step is added).
+- Make the background service worker the sole owner of local-storage mutations and initialization. Register event listeners synchronously and gate background domain work on `ensureStorageReady()`.
+- Use a zero-worker-wakeup fast path for read-only client reads when `storageSchemaVersion` already matches `CURRENT_STORAGE_VERSION`, falling back to `GET_STORAGE_STATUS` only when uninitialized or mismatched.
+- Apply **per-field fallback** (with a sanitized warning log) when reading persisted `AppSettings` so single-field drift or unknown future enum/range values after a rollback degrade only that field instead of bricking all profiles. Keep writes strictly validated, and reserve hard blocking (`invalid-storage`) for structural root corruption.
+- Handle rebuildable cache transitions (such as v1.0.x global `cachedVideos`/`syncMeta` → profile-scoped `cachedVideos:yt:<id>`/`syncMeta:yt:<id>`) best-effort and idempotently under v1: malformed or unowned cache records are logged and discarded rather than blocking startup.
+- Treat invalid or incompatible `laterfeedSession` records in `identityStore.ts` as signed out and clear them safely under the write queue so sign-in/sign-out can never deadlock.
+- Keep `storageMigrationRunner.ts` atomic and journal-free for future breaking preference migrations: validate the complete destination first, then commit replacement keys and the target `storageSchemaVersion` in a single `chrome.storage.local.set()` batch before idempotently removing obsolete keys.
+- Automatically retry browser storage I/O failures twice (1s, 3s) and show a `!` toolbar badge on final failure. For fatal errors (`invalid-storage`, `unsupported-version`, `migration-failed`), expose a direct 1-click **Reset extension data** action (`RESET_STORAGE_DATA`, options-only, clears storage and alarms and re-initializes cleanly) alongside **Open help & diagnostics**, and include `errorCode`/`errorStage` in diagnostics metadata.
+- Use `unlimitedStorage` in the shared browser manifest.
 
 ### Consequences
 
-The storage gate prevents current extension contexts from reading or mutating data before initialization or migration verification. Journals allow recovery after an interrupted future migration. Invalid preference data or a future version blocks access instead of silently defaulting; bounded automatic and explicit retries handle browser storage I/O failures and cannot repair incompatible data. Known extension writer defects require explicit forward repair steps before final validation; arbitrary manual storage corruption has no automatic repair contract. Content pages degrade to native rendering, while options remain open with editing disabled. Normal extension updates do not imply a storage migration or cache reset; InnerTube invalidation on `onInstalled` remains its separate library-cache lifecycle policy.
-
-Tests cover initialization, readiness and the generic journal engine with test-only fixtures; they do not establish browser update correctness. Stable-ID package update, open-client, offline/restart, Chrome and Firefox validation remains release work. After the first production migration ships, its step and frozen schema must remain immutable; fixes to released migration output require a new repair step.
+Staying at `storageSchemaVersion: 1` for additive changes (including per-profile caches in 1.1.0) keeps instant Store Rollback to `1.0.1` functional without bricking upgraded users. Removing the WAL migration journal eliminates 3× storage amplification and CPU overhead on large video caches, while per-field fallback, auto-healing auth session reads, and 1-click Reset ensure no user is trapped in an unusable extension state. The full contract and developer workflow live in [storage migrations](storage-migrations.md).
 
 ---
 

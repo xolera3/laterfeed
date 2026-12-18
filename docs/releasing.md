@@ -35,7 +35,17 @@ Keep these distinct from the extension release version:
   2. Apply only the minimal fix, bump `package.json`, add `## [<version>] - YYYY-MM-DD` to `CHANGELOG.md`, verify (`yarn verify`), commit (`Release v<version>`), tag (`v<version>`), build, and package from that worktree.
   3. Port the fix commit back to `main` (`git cherry-pick <fix-commit>`), record the released `## [<version>]` section in `main`'s `CHANGELOG.md` (avoiding duplicate `[Unreleased]` entries), merge `main` into active feature branches, verify both, and remove the temporary worktree (`git worktree remove ../yt-watchlater-<version>`).
 - **Curated `CHANGELOG.md`**: maintain user-facing notes in [`../CHANGELOG.md`](../CHANGELOG.md) under `## [Unreleased]` using `Added`, `Changed`, `Fixed`, `Removed`, and `Security` subsections. Record user-facing changes as they land and change the version in `package.json` when preparing a release. Highlight manifest permission additions explicitly because Chrome may prompt existing users to re-approve.
-- Conventional Commits are not required; when preparing a release, curate `CHANGELOG.md` from `git log <prev-tag>..HEAD` and actual diffs in clear end-user language.
+- Conventional Commits are not required; when preparing a release, curate `CHANGELOG.md` from `git log <prev-tag>..HEAD` and actual diffs, and reuse the finalized section for GitHub Releases, Chrome Web Store "What's new", and Firefox Add-ons **Release Notes**.
+
+### Changelog writing rules
+
+`CHANGELOG.md` is written for end users, not developers. Every entry should make sense to someone who has never seen the codebase and be ready to copy into store release notes with minimal editing:
+
+- **Lead with user outcomes, not implementation:** For `Added` and `Changed` items, explain what the user can now do and why it helps, plus where to find it in plain UI terms (e.g. "on YouTube video cards and three-dot menus", "in settings").
+- **Describe visible symptoms for fixes:** For `Fixed` items, state what broke for the user and what now works properly — not the internal mechanism (avoid terms like cache, profile state, schema version, or migration carry-over unless user action is required).
+- **No developer or DOM jargon:** Omit internal identifiers, component/renderer names (`ytd-rich-item-renderer`), API/protocol names (`InnerTube`, `Kevlar`), and words like "injected overlays".
+- **Concise, scannable, and fluff-free:** Write short, direct sentences that are effortless to skim—no filler words, marketing fluff, or redundant explanations. Keep each bullet to 1–2 short sentences, and avoid inline code backticks, raw HTML, or heavy Markdown so entries paste cleanly into plain-text store fields (Chrome Web Store "What's new").
+- **Omit internal-only work:** Exclude refactors, test/tooling updates, and code cleanup that have no visible effect for users.
 
 ## Preparing a release
 
@@ -59,26 +69,20 @@ On a `v*` tag push, the workflow:
 
 ## Local store packaging
 
-Set the approved production origin and public JWK in `.env.production.local` or provide them to the release environment. From the release checkout, run `yarn build:all` and `yarn firefox:lint`, then package the archives:
+Tracked production defaults live in [`.env.production`](../.env.production) and [`config/receipt-public.jwk.json`](../config/receipt-public.jwk.json) (override locally with `.env.production.local` only when targeting a non-default origin or key). From the release checkout, run `yarn build:all` and `yarn firefox:lint`, then package the archives:
 
 ```bash
 yarn package:release --tag v<version>
 ```
 
-`scripts/package-release.mjs` checks the release manifests against the production origin loaded for that packaging run and rejects `.map` files. It produces three archives in `dist_release/`:
+`scripts/package-release.mjs` checks the release manifests against the production origin loaded for that packaging run, rejects `.map` files, and ensures the committed `.env.production` + `config/receipt-public.jwk.json` match the packaged build. It produces three archives in `dist_release/`:
 - `laterfeed-v<version>-chrome.zip` — Chrome Web Store upload / manual install package
 - `laterfeed-v<version>-firefox.zip` — Firefox Add-ons (AMO) upload package
-- `laterfeed-v<version>-firefox-source.zip` — clean tracked source archive (`git archive HEAD`)
+- `laterfeed-v<version>-firefox-amo-source.zip` — self-contained Firefox AMO source archive (`git archive HEAD`), which includes `.env.production` and `config/receipt-public.jwk.json` so reviewers can reproduce `dist_firefox/` with zero manual setup
 
-### Self-contained Firefox AMO source archive
+### Verifying the Firefox AMO source archive
 
-`vite.config.base.ts` requires `LATERFEED_API_ORIGIN` and `LATERFEED_RECEIPT_PUBLIC_JWK` during `yarn build:firefox`, and `.env.production.local` is gitignored and absent from `laterfeed-v<version>-firefox-source.zip`. Before uploading source code to AMO, create `laterfeed-v<version>-firefox-amo-source.zip` from the exact `git archive HEAD` snapshot with three extra files so reviewers can reproduce `dist_firefox/` with zero manual setup:
-
-1. `amo-build/receipt-public.jwk.json` — the public ES256 receipt-verification JWK matching the release build.
-2. `.env.production` — setting `LATERFEED_API_ORIGIN` to the production origin and `LATERFEED_RECEIPT_PUBLIC_JWK=amo-build/receipt-public.jwk.json`.
-3. `README-AMO.md` — exact source commit hash, Node.js (`.nvmrc`) and Yarn Classic versions, the two build commands (`yarn install --frozen-lockfile` and `yarn build:firefox`), and a note that `web-ext lint`'s `innerHTML` warning comes from Svelte's static template construction (`svelte/src/internal/client/dom/reconciler.js`, with no `{@html}` usage).
-
-Verify by extracting `laterfeed-v<version>-firefox-amo-source.zip` into an empty directory, running `yarn install --frozen-lockfile && yarn build:firefox`, and confirming all files in `dist_firefox/` match `laterfeed-v<version>-firefox.zip` by SHA-256. In AMO **Notes to Reviewer**, keep text minimal: reference `README-AMO.md`, list the Node/Yarn versions and two build commands, and note the Svelte `innerHTML` warning origin (release changes belong in **Release Notes**).
+Extract `laterfeed-v<version>-firefox-amo-source.zip` into an empty directory, run `yarn install --frozen-lockfile && yarn build:firefox`, and confirm all files in `dist_firefox/` match `laterfeed-v<version>-firefox.zip` by SHA-256. In AMO **Notes to Reviewer**, list the Node (`24.19.0`, `.nvmrc`) and Yarn Classic (`1.22.x`) versions, the two build commands (`yarn install --frozen-lockfile` and `yarn build:firefox`), and note that `web-ext lint`'s `innerHTML` warning comes from Svelte's static template construction (`svelte/src/internal/client/dom/reconciler.js`, with no `{@html}` usage) and `KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION` reflects desktop-only targeting (release changes belong in **Release Notes**).
 
 ### Chrome tester package
 
@@ -92,7 +96,7 @@ Verify the exact generated archives in clean browser profiles:
 
 1. Inspect `manifest.json` in both archives for `incognito`, `permissions`, `host_permissions`, `web_accessible_resources`, and Firefox-specific settings.
 2. Smoke-test homepage injection, sync, options/popup and diagnostics export in Chrome and Firefox.
-3. After the first public release, test upgrading from the previous package with existing profiles and cache intact (see [storage migrations release gate](./storage-migrations.md#developer-workflow-for-persisted-data-changes)).
+3. After the first public release, test upgrading from the previous package with existing profiles and cache intact (see [storage migrations release gate](./storage-migrations.md#5-developer--agent-checklist-for-persisted-data-changes)).
 4. Verify the Firefox install-time permission/data-collection prompt on Firefox 140 or newer. Temporary `about:debugging` installs do not show install-time prompts.
 
 ## GitHub repository settings

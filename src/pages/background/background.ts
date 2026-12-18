@@ -26,7 +26,7 @@ import { runAccountOperation } from './accountOperations';
 import { clearInnertubeContextCache } from './innertubeCache';
 import { initCommands } from './commands';
 import { CURRENT_STORAGE_VERSION, StorageAccessError, configureStorageAccess, ensureStorageAccess } from '../../shared/storageAccess';
-import { ensureStorageReady, getStorageStatus, isStorageReady, retryStorageInitialization } from './storageMigrations';
+import { ensureStorageReady, getStorageStatus, isStorageReady, resetStorageData, retryStorageInitialization } from './storageMigrations';
 import { handleLaterFeedAccount, handlePlusExpiryAlarm, handleSessionRenewalAlarm, initializeLaterFeedAccess, PLUS_EXPIRY_ALARM, SESSION_RENEWAL_ALARM } from './plusAccount';
 import { initSupportLogging } from '../../shared/supportLogging';
 import { appendSupportLog, controlSupportRecording } from './supportRecorder';
@@ -49,6 +49,18 @@ async function initializeStorageWithBadge(retry = false): Promise<void> {
   try {
     if (retry) await retryStorageInitialization();
     else await ensureStorageReady();
+  } catch (error) {
+    await updateStorageBadge(true);
+    throw error;
+  }
+  await updateStorageBadge(false);
+}
+
+async function resetStorageWithBadge(): Promise<void> {
+  try {
+    try { await chrome.alarms?.clearAll?.(); }
+    catch (error) { logger.warn('Could not clear alarms before storage reset:', error); }
+    await resetStorageData();
   } catch (error) {
     await updateStorageBadge(true);
     throw error;
@@ -162,6 +174,21 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, rawSendResponse)
       } catch (error) { logger.error('Storage retry failed:', error); }
       sendResponse(await getStorageStatus());
     })().catch((error: unknown) => { logger.error('Could not report storage retry outcome:', error); });
+    return true;
+  }
+
+  if (validMessage.type === 'RESET_STORAGE_DATA') {
+    if (!isOptionsSender(sender)) {
+      sendResponse({ status: 'error', code: 'client-version-mismatch', message: 'Storage reset is only available from extension settings.' });
+      return false;
+    }
+    void (async () => {
+      try {
+        await resetStorageWithBadge();
+        await reconcileAlarms();
+      } catch (error) { logger.error('Storage reset failed:', error); }
+      sendResponse(await getStorageStatus());
+    })().catch((error: unknown) => { logger.error('Could not report storage reset outcome:', error); });
     return true;
   }
 
@@ -406,7 +433,7 @@ function dispatchDomainMessage(
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'local' || !isStorageReady()) return;
-  if (changes.storageSchemaVersion || changes.storageMigration) return;
+  if (changes.storageSchemaVersion) return;
   // Account commits already schedule alarms under their serialized operation.
   if (!changes.settings || changes.sessionInfo || changes.accountSettings) {
     return;
