@@ -41,6 +41,7 @@ Keep these distinct from the extension release version:
 
 `CHANGELOG.md` is written for end users, not developers. Every entry should make sense to someone who has never seen the codebase and be ready to copy into store release notes with minimal editing:
 
+- **Use the last public release as the baseline.** Summarize the changes users will notice after upgrading. Combine iterations on an unreleased feature into one entry describing what ships. Reserve `Fixed` for notable problems users could encounter in a public release.
 - **Lead with user outcomes, not implementation:** For `Added` and `Changed` items, explain what the user can now do and why it helps, plus where to find it in plain UI terms (e.g. "on YouTube video cards and three-dot menus", "in settings").
 - **Describe visible symptoms for fixes:** For `Fixed` items, state what broke for the user and what now works properly — not the internal mechanism (avoid terms like cache, profile state, schema version, or migration carry-over unless user action is required).
 - **No developer or DOM jargon:** Omit internal identifiers, component/renderer names (`ytd-rich-item-renderer`), API/protocol names (`InnerTube`, `Kevlar`), and words like "injected overlays".
