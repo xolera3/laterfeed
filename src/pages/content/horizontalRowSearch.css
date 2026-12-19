@@ -68,7 +68,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   position: absolute;
   z-index: 3;
   inset-inline-end: 0;
-  top: -6px;
+  top: -9px;
   display: grid;
   place-items: center;
   box-sizing: border-box;
