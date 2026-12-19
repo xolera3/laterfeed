@@ -1,8 +1,8 @@
 import type { DurationRange } from './horizontalRowSearch';
 
 interface DurationPreset {
-  readonly id: string;
   readonly label: string;
+  readonly inlineLabel?: string;
   readonly ariaLabel: string;
   readonly range: DurationRange;
 }
@@ -11,25 +11,16 @@ interface DurationPreset {
 const DURATION_STOPS: readonly (number | null)[] = [0, 5, 10, 20, 30, 60, 120, null];
 const MAX_STOP_INDEX = DURATION_STOPS.length - 1;
 
-/** Primary 1-click presets shown inline on wide desktop toolbars. */
-const INLINE_DURATION_PRESETS: readonly DurationPreset[] = [
-  { id: 'under-5', label: '≤5m', ariaLabel: 'Up to 5 minutes', range: { minMinutes: 0, maxMinutes: 5 } },
-  { id: 'under-10', label: '≤10m', ariaLabel: 'Up to 10 minutes', range: { minMinutes: 0, maxMinutes: 10 } },
-  { id: 'under-20', label: '≤20m', ariaLabel: 'Up to 20 minutes', range: { minMinutes: 0, maxMinutes: 20 } },
-  { id: 'under-30', label: '≤30m', ariaLabel: 'Up to 30 minutes', range: { minMinutes: 0, maxMinutes: 30 } },
-  { id: 'over-60', label: '1h+', ariaLabel: 'Over 1 hour', range: { minMinutes: 60, maxMinutes: null } },
-];
-
-/** Full quick-preset grid shown in the duration popover (wide & narrow). */
-const POPOVER_DURATION_PRESETS: readonly DurationPreset[] = [
-  { id: 'under-5', label: '≤ 5m', ariaLabel: 'Up to 5 minutes', range: { minMinutes: 0, maxMinutes: 5 } },
-  { id: 'under-10', label: '≤ 10m', ariaLabel: 'Up to 10 minutes', range: { minMinutes: 0, maxMinutes: 10 } },
-  { id: 'under-20', label: '≤ 20m', ariaLabel: 'Up to 20 minutes', range: { minMinutes: 0, maxMinutes: 20 } },
-  { id: 'under-30', label: '≤ 30m', ariaLabel: 'Up to 30 minutes', range: { minMinutes: 0, maxMinutes: 30 } },
-  { id: 'under-60', label: '≤ 1h', ariaLabel: 'Up to 1 hour', range: { minMinutes: 0, maxMinutes: 60 } },
-  { id: 'over-30', label: '30m+', ariaLabel: '30 minutes or longer', range: { minMinutes: 30, maxMinutes: null } },
-  { id: 'over-60', label: '1h+', ariaLabel: 'Over 1 hour', range: { minMinutes: 60, maxMinutes: null } },
-  { id: 'over-120', label: '2h+', ariaLabel: 'Over 2 hours', range: { minMinutes: 120, maxMinutes: null } },
+/** Every preset appears in the popover. Presets with an inline label also appear in the toolbar. */
+const DURATION_PRESETS: readonly DurationPreset[] = [
+  { label: '≤ 5m', inlineLabel: '≤5m', ariaLabel: 'Up to 5 minutes', range: { minMinutes: 0, maxMinutes: 5 } },
+  { label: '≤ 10m', inlineLabel: '≤10m', ariaLabel: 'Up to 10 minutes', range: { minMinutes: 0, maxMinutes: 10 } },
+  { label: '≤ 20m', inlineLabel: '≤20m', ariaLabel: 'Up to 20 minutes', range: { minMinutes: 0, maxMinutes: 20 } },
+  { label: '≤ 30m', inlineLabel: '≤30m', ariaLabel: 'Up to 30 minutes', range: { minMinutes: 0, maxMinutes: 30 } },
+  { label: '≤ 1h', ariaLabel: 'Up to 1 hour', range: { minMinutes: 0, maxMinutes: 60 } },
+  { label: '30m+', ariaLabel: '30 minutes or longer', range: { minMinutes: 30, maxMinutes: null } },
+  { label: '1h+', inlineLabel: '1h+', ariaLabel: 'Over 1 hour', range: { minMinutes: 60, maxMinutes: null } },
+  { label: '2h+', ariaLabel: 'Over 2 hours', range: { minMinutes: 120, maxMinutes: null } },
 ];
 
 function formatStopCompact(minutes: number): string {
@@ -247,17 +238,9 @@ export class DurationRangeControl {
 
     const presetStrip = document.createElement('div');
     presetStrip.className = 'ytwl-duration-presets';
-    for (const preset of INLINE_DURATION_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ytwl-duration-preset';
-      btn.textContent = preset.label;
-      btn.setAttribute('aria-label', preset.ariaLabel);
-      btn.title = preset.ariaLabel;
-      btn.addEventListener('click', () => {
-        const next = durationRangesEqual(this.range, preset.range) ? null : { ...preset.range };
-        this.commitRange(next, { closeMenu: true });
-      }, { signal });
+    for (const preset of DURATION_PRESETS) {
+      if (preset.inlineLabel === undefined) continue;
+      const btn = this.createPresetButton(preset, preset.inlineLabel, 'ytwl-duration-preset', signal);
       this.inlinePresets.push({ preset, button: btn });
       presetStrip.append(btn);
     }
@@ -316,17 +299,8 @@ export class DurationRangeControl {
     grid.className = 'ytwl-duration-popover-grid';
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', 'Duration presets');
-    for (const preset of POPOVER_DURATION_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ytwl-duration-popover-chip';
-      btn.textContent = preset.label;
-      btn.setAttribute('aria-label', preset.ariaLabel);
-      btn.title = preset.ariaLabel;
-      btn.addEventListener('click', () => {
-        const next = durationRangesEqual(this.range, preset.range) ? null : { ...preset.range };
-        this.commitRange(next, { closeMenu: true });
-      }, { signal });
+    for (const preset of DURATION_PRESETS) {
+      const btn = this.createPresetButton(preset, preset.label, 'ytwl-duration-popover-chip', signal);
       this.popoverPresets.push({ preset, button: btn });
       grid.append(btn);
     }
@@ -475,6 +449,25 @@ export class DurationRangeControl {
       this.draftStops = null;
       this.render();
     }
+  }
+
+  private createPresetButton(
+    preset: DurationPreset,
+    label: string,
+    className: string,
+    signal: AbortSignal,
+  ): HTMLButtonElement {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = className;
+    control.textContent = label;
+    control.setAttribute('aria-label', preset.ariaLabel);
+    control.title = preset.ariaLabel;
+    control.addEventListener('click', () => {
+      const next = durationRangesEqual(this.range, preset.range) ? null : { ...preset.range };
+      this.commitRange(next, { closeMenu: true });
+    }, { signal });
+    return control;
   }
 
   private createThumb(role: ThumbRole, signal: AbortSignal): HTMLButtonElement {

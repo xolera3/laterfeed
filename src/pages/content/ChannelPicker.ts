@@ -1,4 +1,5 @@
 import { normalizeSearchText, searchWords, type ChannelOption } from './horizontalRowSearch';
+import { createLocalSearchForm } from './localSearchForm';
 
 const numberFormat = new Intl.NumberFormat('en');
 
@@ -48,7 +49,7 @@ export class ChannelPicker {
     this.clear.textContent = 'Clear all';
     this.clear.setAttribute('aria-label', 'Clear channel selection');
     field.append(searchIcon, this.input);
-    header.append(field, this.clear);
+    header.append(createLocalSearchForm(field, signal), this.clear);
 
     this.list.className = 'ytwl-search-channel-list';
     this.empty.className = 'ytwl-search-channel-empty';

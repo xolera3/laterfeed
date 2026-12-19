@@ -18,6 +18,7 @@ import {
   type DurationChangeMeta,
 } from './DurationRangeControl';
 import { ChannelPicker } from './ChannelPicker';
+import { createLocalSearchForm } from './localSearchForm';
 import type { CachedVideo } from '../../shared/types';
 
 const COUNT_ANNOUNCEMENT_DELAY_MS = 220;
@@ -41,7 +42,8 @@ const ORDER_GROUPS: ReadonlyArray<ReadonlyArray<{
 
 const ORDER_ITEMS = ORDER_GROUPS.flat();
 
-type MenuKind = 'channel' | 'duration' | 'sort' | 'more';
+type MenuKind = 'channel' | 'duration' | 'order';
+type OpenMenu = { kind: MenuKind; trigger: HTMLButtonElement };
 
 export interface SearchPanelOptions {
   visible: boolean;
@@ -64,12 +66,6 @@ function button(className: string, label: string): HTMLButtonElement {
   control.type = 'button';
   control.textContent = label;
   return control;
-}
-
-function icon(className: string): HTMLSpanElement {
-  const glyph = element('span', `ytwl-search-icon ${className}`);
-  glyph.setAttribute('aria-hidden', 'true');
-  return glyph;
 }
 
 function svgIcon(className: string, viewBox: string, strokeWidth: string): SVGSVGElement {
@@ -116,10 +112,10 @@ function chevronIcon(direction: 'up' | 'down'): SVGSVGElement {
   return glyph;
 }
 
-function channelIcon(): SVGSVGElement {
-  const glyph = svgIcon('ytwl-search-icon-channel', '0 0 16 16', '1.4');
+function toolbarIcon(className: string, pathData: string): SVGSVGElement {
+  const glyph = svgIcon(className, '0 0 16 16', '1.4');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', 'M10.5 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM3 13.5v-1a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v1');
+  path.setAttribute('d', pathData);
   glyph.append(path);
   return glyph;
 }
@@ -159,11 +155,11 @@ export class HorizontalRowSearchPanel {
   private readonly inProgressButton = button('ytwl-search-chip ytwl-search-in-progress', 'In progress');
   private readonly overflowInProgress = button('ytwl-search-option ytwl-search-overflow-in-progress', 'In progress');
   private readonly overflowDuration = button('ytwl-search-option ytwl-search-overflow-duration', 'Duration…');
+  private readonly overflowChannel = button('ytwl-search-option ytwl-search-overflow-channel', 'Channels…');
   private readonly overflowShuffle = button('ytwl-search-option ytwl-search-overflow-shuffle', 'Shuffle');
   private readonly overflowReset = button('ytwl-search-option ytwl-search-overflow-reset', 'Reset search and filters');
-  private readonly sort = button('ytwl-search-chip ytwl-search-sort', '');
+  private readonly orderTrigger = button('ytwl-search-chip ytwl-search-order-trigger', '');
   private readonly sortLabel = element('span', 'ytwl-search-sort-label');
-  private readonly more = button('ytwl-search-chip ytwl-search-more', '');
   private readonly shuffle = button('ytwl-search-chip ytwl-search-shuffle', '');
   private readonly shuffleLabel = element('span', 'ytwl-search-shuffle-label');
   private readonly sortStatus = element('span', 'ytwl-search-sr-only');
@@ -175,11 +171,9 @@ export class HorizontalRowSearchPanel {
   private readonly empty = element('div', 'ytwl-search-empty');
   private readonly abort = new AbortController();
   private readonly orderChoices: Array<{ value: RowSortOrder; control: HTMLButtonElement }> = [];
-  private readonly menuTriggers = { channel: this.channel, duration: this.duration, sort: this.sort, more: this.more };
   private feedSettings: PanelFeedSettings;
   private readonly hasInProgress: boolean;
-  private activeMenu: MenuKind | null = null;
-  private activeMenuTrigger: HTMLButtonElement | null = null;
+  private activeMenu: OpenMenu | null = null;
   private durationRange: DurationRange | null = null;
   private inProgress = false;
   private order: RowSortOrder = DEFAULT_ROW_SEARCH_QUERY.order;
@@ -228,15 +222,26 @@ export class HorizontalRowSearchPanel {
 
     const channelLabel = element('span', 'ytwl-search-channel-label');
     channelLabel.textContent = 'Channels';
+    this.channel.title = 'Channels';
     const channelCount = element('span', 'ytwl-search-channel-badge');
     channelCount.setAttribute('aria-hidden', 'true');
-    this.channel.append(channelIcon(), channelLabel, channelCount, chevronIcon('down'));
+    const channelIcon = toolbarIcon(
+      'ytwl-search-icon-channel',
+      'M5 2.5h8a1 1 0 0 1 1 1v6.5M3 5.5h8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1ZM4 8h6m-6 3h3',
+    );
+    this.channel.append(channelIcon, channelLabel, channelCount, chevronIcon('down'));
     this.channelPicker = new ChannelPicker(`${id}-channel`, this.channel, channelCount, searchIcon(), signal, () => this.notifyChanged());
     this.setChannelVideos(options.channelVideos);
+    this.overflowChannel.setAttribute('aria-controls', this.channelPicker.menu.id);
+    this.overflowChannel.addEventListener('click', () => {
+      if (this.activeMenu?.kind === 'order') {
+        this.setMenu({ kind: 'channel', trigger: this.orderTrigger });
+      }
+    }, { signal });
     const channelHost = element('div', 'ytwl-search-menu-host ytwl-search-channel-host');
     channelHost.append(this.channel, this.channelPicker.menu);
     channelHost.addEventListener('focusout', event => {
-      if (this.activeMenu === 'channel' && event.relatedTarget instanceof Node && !channelHost.contains(event.relatedTarget)) {
+      if (this.activeMenu?.kind === 'channel' && event.relatedTarget instanceof Node && !channelHost.contains(event.relatedTarget)) {
         this.closeMenu();
       }
     }, { signal });
@@ -279,13 +284,11 @@ export class HorizontalRowSearchPanel {
 
     const orderHost = element('div', 'ytwl-search-menu-host ytwl-search-order-host');
     this.sortLabel.textContent = 'Sort';
-    this.sort.append(this.sortLabel, chevronIcon('down'));
+    const sortIcon = toolbarIcon('ytwl-search-icon-sort', 'M2 4h6M2 8h4.5M2 12h3M12 3v10m-2.5-2.5 2.5 2.5 2.5-2.5');
+    const moreIcon = toolbarIcon('ytwl-search-icon-more', 'M2 3.5h12M9 2v3M2 8h12M5 6.5v3M2 12.5h12M10 11v3');
+    this.orderTrigger.append(sortIcon, this.sortLabel, chevronIcon('down'), moreIcon);
     this.sortStatus.id = `${id}-order-status`;
-    this.more.append(icon('ytwl-search-icon-more'));
-    this.more.setAttribute('aria-label', 'More saved video controls');
-    this.more.title = 'More saved video controls';
-    this.sort.setAttribute('aria-describedby', this.sortStatus.id);
-    this.more.setAttribute('aria-describedby', this.sortStatus.id);
+    this.orderTrigger.setAttribute('aria-describedby', this.sortStatus.id);
     this.orderMenu.id = `${id}-order`;
     this.orderMenu.setAttribute('role', 'group');
     this.orderMenu.setAttribute('aria-label', 'Sort');
@@ -300,8 +303,9 @@ export class HorizontalRowSearchPanel {
       }, { signal });
       overflowFilters.append(this.overflowInProgress);
     }
+    overflowFilters.append(this.overflowChannel);
     this.overflowDuration.addEventListener('click', () => {
-      this.setMenu('duration', this.more);
+      this.setMenu({ kind: 'duration', trigger: this.orderTrigger });
       this.durationMenu.focus({ preventScroll: true });
     }, { signal });
     this.overflowReset.addEventListener('click', () => {
@@ -329,7 +333,7 @@ export class HorizontalRowSearchPanel {
     overflowActions.append(this.overflowShuffle, this.overflowReset);
     orderOptions.append(overflowActions);
     this.orderMenu.append(orderOptions);
-    orderHost.append(this.sort, this.more, this.sortStatus, this.orderMenu);
+    orderHost.append(this.orderTrigger, this.sortStatus, this.orderMenu);
 
     const settingsGroup = element('div', 'ytwl-search-settings');
     settingsGroup.setAttribute('role', 'group');
@@ -361,7 +365,7 @@ export class HorizontalRowSearchPanel {
     this.hide.title = 'Hide saved video controls';
     this.hide.append(chevronIcon('up'));
     this.toolbar.append(
-      search, durationHost, this.inProgressButton, orderHost, channelHost, settingsGroup,
+      createLocalSearchForm(search, signal), durationHost, this.inProgressButton, orderHost, channelHost, settingsGroup,
       this.visibleCount, this.resetInline, this.status, this.hide,
     );
     const clip = element('div', 'ytwl-search-clip');
@@ -376,10 +380,9 @@ export class HorizontalRowSearchPanel {
     carousel.append(this.empty);
     root.prepend(this.style, this.trigger, this.shell);
 
-    this.bindMenu('channel', this.channelPicker.menu);
-    this.bindMenu('duration', this.durationMenu);
-    this.bindMenu('sort', this.orderMenu);
-    this.bindMenu('more', this.orderMenu);
+    this.bindMenu('channel', this.channel, this.channelPicker.menu);
+    this.bindMenu('duration', this.duration, this.durationMenu);
+    this.bindMenu('order', this.orderTrigger, this.orderMenu);
     this.setMenu(null);
     this.restoreQuery(options.query ?? DEFAULT_ROW_SEARCH_QUERY, options.settings);
     this.renderVisibility(options.visible);
@@ -443,6 +446,7 @@ export class HorizontalRowSearchPanel {
 
   setChannelVideos(videos: readonly CachedVideo[]): void {
     this.channelPicker.setOptions(collectChannelOptions(videos));
+    this.overflowChannel.disabled = this.channel.disabled;
   }
 
   showReloadError(): void {
@@ -456,17 +460,23 @@ export class HorizontalRowSearchPanel {
   }
 
   closeMenu(restoreFocus = false): void {
-    if (!this.activeMenu) return;
-    const trigger = this.activeMenuTrigger ?? this.menuTriggers[this.activeMenu];
+    const trigger = this.activeMenu?.trigger;
+    if (!trigger) return;
     this.setMenu(null);
     if (restoreFocus) trigger.focus({ preventScroll: true });
   }
 
   resize(width: number): void {
-    if (this.activeMenu !== 'channel') this.closeMenu();
+    if (this.activeMenu?.kind === 'channel') {
+      // Keep the picker open and restore focus to the trigger visible at the new width.
+      const trigger = width > 585 ? this.channel : this.orderTrigger;
+      this.setMenu({ kind: 'channel', trigger });
+    } else {
+      this.closeMenu();
+    }
     this.input.placeholder = width <= 850 ? 'Search' : 'Search saved videos';
-    // The Sort chip also opens the in-progress filter at the matching container breakpoint.
-    this.sort.setAttribute('aria-label', width <= 750 && this.hasInProgress ? 'Sort and filters' : 'Sort');
+    // Match the container breakpoint where Reset first joins the Sort menu.
+    this.orderTrigger.setAttribute('aria-label', width <= 830 ? 'Sort and controls' : 'Sort');
   }
 
   dispose(): void {
@@ -482,7 +492,7 @@ export class HorizontalRowSearchPanel {
     const changed = !durationRangesEqual(this.durationRange, range);
     this.durationRange = range ? { ...range } : null;
     this.durationControl.setRange(this.durationRange);
-    if (meta.closeMenu && this.activeMenu === 'duration') {
+    if (meta.closeMenu && this.activeMenu?.kind === 'duration') {
       this.closeMenu(true);
     }
     if (changed) {
@@ -491,7 +501,7 @@ export class HorizontalRowSearchPanel {
   }
 
   private toggleMenu(kind: MenuKind, trigger: HTMLButtonElement): void {
-    this.setMenu(this.activeMenu === kind ? null : kind, trigger);
+    this.setMenu(this.activeMenu?.kind === kind ? null : { kind, trigger });
   }
 
   private selectOrder(value: RowSortOrder): void {
@@ -504,8 +514,7 @@ export class HorizontalRowSearchPanel {
     this.notifyChanged();
   }
 
-  private bindMenu(kind: MenuKind, menu: HTMLElement): void {
-    const trigger = this.menuTriggers[kind];
+  private bindMenu(kind: MenuKind, trigger: HTMLButtonElement, menu: HTMLElement): void {
     const signal = this.abort.signal;
     trigger.setAttribute('aria-controls', menu.id);
     trigger.addEventListener('click', () => this.toggleMenu(kind, trigger), { signal });
@@ -514,8 +523,7 @@ export class HorizontalRowSearchPanel {
   private readonly closeOnOutsidePointer = (event: PointerEvent): void => {
     if (!this.activeMenu || !(event.target instanceof Node)) return;
     const target = event.target;
-    const activeTrigger = this.activeMenuTrigger ?? this.menuTriggers[this.activeMenu];
-    if (!activeTrigger.contains(target)
+    if (!this.activeMenu.trigger.contains(target)
       && !this.durationControl.moreTrigger.contains(target)
       && !this.duration.contains(target)
       && !this.channelPicker.menu.contains(target)
@@ -525,22 +533,23 @@ export class HorizontalRowSearchPanel {
     }
   };
 
-  private setMenu(kind: MenuKind | null, trigger?: HTMLButtonElement): void {
-    this.activeMenu = kind;
-    this.activeMenuTrigger = kind ? (trigger ?? this.menuTriggers[kind]) : null;
+  private setMenu(menu: OpenMenu | null): void {
+    this.activeMenu = menu;
+    const kind = menu?.kind;
+    const trigger = menu?.trigger;
     this.durationMenu.hidden = kind !== 'duration';
     this.durationControl.setMenuOpen(kind === 'duration');
-    this.orderMenu.hidden = kind !== 'sort' && kind !== 'more';
-    if (kind === 'sort' || kind === 'more') {
-      const label = this.activeMenuTrigger?.getAttribute('aria-label');
+    this.orderMenu.hidden = kind !== 'order';
+    if (kind === 'order') {
+      const label = this.orderTrigger.getAttribute('aria-label');
       this.orderMenu.setAttribute('aria-label', label ?? 'Sort');
     }
-    this.channel.setAttribute('aria-expanded', String(kind === 'channel'));
+    this.channel.setAttribute('aria-expanded', String(trigger === this.channel));
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
-    this.sort.setAttribute('aria-expanded', String(kind === 'sort'));
-    const durationFromOverflow = kind === 'duration' && this.activeMenuTrigger === this.more;
-    this.more.setAttribute('aria-expanded', String(kind === 'more' || durationFromOverflow));
-    this.more.setAttribute('aria-controls', durationFromOverflow ? this.durationMenu.id : this.orderMenu.id);
+    const openMenu = kind === 'channel' ? this.channelPicker.menu : kind === 'duration' ? this.durationMenu : this.orderMenu;
+    const orderExpanded = trigger === this.orderTrigger;
+    this.orderTrigger.setAttribute('aria-expanded', String(orderExpanded));
+    this.orderTrigger.setAttribute('aria-controls', (orderExpanded ? openMenu : this.orderMenu).id);
     if (kind) document.addEventListener('pointerdown', this.closeOnOutsidePointer, { capture: true, signal: this.abort.signal });
     else document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
     this.channelPicker.setOpen(kind === 'channel');
@@ -593,6 +602,9 @@ export class HorizontalRowSearchPanel {
 
     this.inProgressButton.setAttribute('aria-pressed', String(this.inProgress));
     this.overflowInProgress.setAttribute('aria-pressed', String(this.inProgress));
+    const channelCount = this.channelPicker.selection.length;
+    this.overflowChannel.disabled = this.channel.disabled;
+    this.overflowChannel.textContent = channelCount ? `Channels (${NUMBER_FORMAT.format(channelCount)})…` : 'Channels…';
 
     const shuffled = this.feedSettings.videoOrder === 'shuffle';
     const explicitSort = !shuffled && this.order !== DEFAULT_ROW_SEARCH_QUERY.order;
@@ -607,12 +619,12 @@ export class HorizontalRowSearchPanel {
       : this.order === 'relevance' && !this.input.value.trim() ? 'Playlist order' : (orderItem?.label ?? 'Playlist order');
     this.sortLabel.textContent = explicitSort ? (orderItem?.chipLabel ?? 'Sort') : 'Sort';
     this.sortStatus.textContent = orderStatusText;
-    this.sort.title = orderStatusText;
-    this.sort.dataset.active = String(explicitSort);
-    this.sort.dataset.inProgress = String(this.inProgress);
-    this.more.dataset.sorted = String(explicitSort || this.inProgress);
-    this.more.dataset.shuffled = String(shuffled);
-    this.more.dataset.duration = String(hasDuration);
+    this.orderTrigger.title = orderStatusText;
+    this.orderTrigger.dataset.active = String(explicitSort);
+    this.toolbar.dataset.shuffled = String(shuffled);
+    this.toolbar.dataset.channelFiltered = String(channelCount > 0);
+    this.toolbar.dataset.inProgress = String(this.inProgress);
+    this.toolbar.dataset.durationFiltered = String(hasDuration);
 
     this.resetInline.hidden = !hasActiveRowQuery(this.currentQuery());
     this.overflowReset.hidden = this.resetInline.hidden;

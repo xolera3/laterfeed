@@ -65,6 +65,20 @@ describe('saved-video search controls', () => {
     expect(callbacks.opened).toHaveBeenLastCalledWith(true, { ...DEFAULT_ROW_SEARCH_QUERY, text: 'Search terms' });
   });
 
+  it('keeps video and channel searches in separate local search forms', () => {
+    mount();
+    const videoForm = find<HTMLInputElement>('.ytwl-search-field input').form;
+    const channelForm = find<HTMLInputElement>('.ytwl-search-channel-input').form;
+    expect(videoForm).not.toBe(channelForm);
+
+    for (const form of [videoForm, channelForm]) {
+      expect(form?.getAttribute('action')).toBe('/search');
+      expect(form?.autocomplete).toBe('off');
+      expect(form?.dispatchEvent(new Event('submit', { cancelable: true }))).toBe(false);
+    }
+    expect(callbacks.changed).not.toHaveBeenCalled();
+  });
+
   it('clears search via custom clear button or Escape when focused in the input', () => {
     mount();
     const input = find<HTMLInputElement>('input[type="search"]');
@@ -319,7 +333,7 @@ describe('saved-video search controls', () => {
 
   it('shows visually separated Sort options without text headers, updates the Sort label, and closes on Escape', () => {
     mount({ hasInProgress: false });
-    const sort = find<HTMLButtonElement>('.ytwl-search-sort');
+    const sort = find<HTMLButtonElement>('.ytwl-search-order-trigger');
     const menu = find<HTMLElement>('.ytwl-search-order-menu');
     expect(find<HTMLButtonElement>('.ytwl-search-in-progress').hidden).toBe(true);
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
@@ -367,7 +381,7 @@ describe('saved-video search controls', () => {
   it('keeps Shuffle and explicit Sort mutually exclusive so both are never active together', () => {
     mount({ settings: { videoOrder: 'shuffle' } });
     const shuffle = find<HTMLButtonElement>('.ytwl-search-shuffle');
-    const sort = find<HTMLButtonElement>('.ytwl-search-sort');
+    const sort = find<HTMLButtonElement>('.ytwl-search-order-trigger');
     const menu = find<HTMLElement>('.ytwl-search-order-menu');
 
     expect(shuffle.getAttribute('aria-pressed')).toBe('true');
@@ -414,31 +428,37 @@ describe('saved-video search controls', () => {
 
   it('uses the same filter state for actions in the overflow menu and restores focus', () => {
     mount();
-    const more = find<HTMLButtonElement>('.ytwl-search-more');
+    panel.resize(310);
+    const orderTrigger = find<HTMLButtonElement>('.ytwl-search-order-trigger');
+    const orderMenu = find<HTMLElement>('.ytwl-search-order-menu');
     const duration = find<HTMLButtonElement>('.ytwl-search-overflow-duration');
     const durationMenu = find<HTMLElement>('.ytwl-search-duration-menu');
     const shuffle = find<HTMLButtonElement>('.ytwl-search-overflow-shuffle');
     const reset = find<HTMLButtonElement>('.ytwl-search-overflow-reset');
     const inProgress = find<HTMLButtonElement>('.ytwl-search-overflow-in-progress');
 
-    more.click();
+    orderTrigger.click();
     duration.click();
-    expect(more.getAttribute('aria-controls')).toBe(durationMenu.id);
-    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(orderTrigger.getAttribute('aria-controls')).toBe(durationMenu.id);
+    expect(orderTrigger.getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(durationMenu);
     find<HTMLButtonElement>('.ytwl-duration-popover-chip').click();
     expect(durationMenu.hidden).toBe(true);
-    expect(document.activeElement).toBe(more);
+    expect(document.activeElement).toBe(orderTrigger);
+    expect(orderTrigger.getAttribute('aria-controls')).toBe(orderMenu.id);
     expect(find('.ytwl-search-duration').getAttribute('data-active')).toBe('true');
 
-    more.click();
+    orderTrigger.click();
     shuffle.click();
     expect(find('.ytwl-search-shuffle').getAttribute('aria-pressed')).toBe('true');
-    expect(document.activeElement).toBe(more);
-    more.click();
+    expect(document.activeElement).toBe(orderTrigger);
+    orderTrigger.click();
     inProgress.click();
     expect(find('.ytwl-search-in-progress').getAttribute('aria-pressed')).toBe('true');
-    more.click();
+    panel.resize(540);
+    expect(document.activeElement).toBe(orderTrigger);
+    orderTrigger.click();
+    expect(orderMenu.getAttribute('aria-label')).toBe('Sort and controls');
     reset.click();
     expect(reset.hidden).toBe(true);
     expect(document.activeElement).toBe(find('.ytwl-search-field input'));

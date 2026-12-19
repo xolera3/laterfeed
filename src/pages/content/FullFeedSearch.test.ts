@@ -397,9 +397,9 @@ describe('FullFeedSearch', () => {
     await tick();
 
     const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
-    const more = host.querySelector<HTMLButtonElement>('.ytwl-search-more')!;
+    const orderTrigger = host.querySelector<HTMLButtonElement>('.ytwl-search-order-trigger')!;
     const orderMenu = host.querySelector<HTMLElement>('.ytwl-search-order-menu')!;
-    more.click();
+    orderTrigger.click();
     expect(orderMenu.hidden).toBe(false);
 
     // Height-only ResizeObserver callback leaves menu open
@@ -592,7 +592,7 @@ describe('FullFeedSearch', () => {
     search.refresh();
     await tick();
 
-    grid.querySelector<HTMLButtonElement>('.ytwl-search-sort')!.click();
+    grid.querySelector<HTMLButtonElement>('.ytwl-search-order-trigger')!.click();
     const playlistOrder = [...grid.querySelectorAll<HTMLButtonElement>('.ytwl-search-order-menu button')]
       .find(button => button.textContent === 'Playlist order');
     playlistOrder!.click();

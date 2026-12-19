@@ -161,14 +161,22 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   outline-offset: -2px;
 }
 
+.ytwl-search-form {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.ytwl-search-toolbar > .ytwl-search-form {
+  flex-basis: 152px;
+  max-inline-size: 300px;
+}
+
 .ytwl-search-field {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  flex: 1 1 0;
   gap: 8px;
-  min-width: 0;
-  max-inline-size: 300px;
   height: 40px;
   padding-block: 0;
   padding-inline: 16px 8px;
@@ -235,23 +243,6 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 .ytwl-search-icon-clear {
   width: 14px;
   height: 14px;
-}
-
-.ytwl-search-icon::before,
-.ytwl-search-icon::after {
-  position: absolute;
-  box-sizing: border-box;
-}
-
-.ytwl-search-icon-more::before {
-  content: '';
-  width: 2px;
-  height: 2px;
-  top: 7px;
-  left: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: -4px 0 currentColor, 4px 0 currentColor;
 }
 
 .ytwl-duration-clock {
@@ -498,19 +489,22 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   background: var(--ytwl-search-hover);
 }
 
-.ytwl-search-toolbar .ytwl-search-more {
-  width: 32px;
-  padding: 0;
+.ytwl-search-icon-more {
+  display: none;
 }
 
 .ytwl-search-count {
   flex: none;
-  inline-size: 12ch;
+  max-inline-size: 12ch;
   overflow: hidden;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--ytwl-search-muted);
   white-space: nowrap;
+}
+
+.ytwl-search-count:empty {
+  display: none;
 }
 
 .ytwl-search-toolbar .ytwl-search-clear-all {
@@ -568,22 +562,17 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-search-toolbar .ytwl-search-channel {
-  inline-size: 116px;
-  justify-content: space-between;
+  inline-size: 140px;
   padding-inline: 8px;
   gap: 4px;
 }
 
-.ytwl-search-channel .ytwl-search-icon {
+.ytwl-search-channel .ytwl-search-icon-down {
   width: 14px;
   height: 14px;
 }
 
-.ytwl-search-channel .ytwl-search-icon-channel {
-  display: none;
-}
-
-.ytwl-search-channel:disabled {
+:is(.ytwl-search-channel, .ytwl-search-overflow-channel):disabled {
   opacity: .6;
   cursor: default;
 }
@@ -629,7 +618,6 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 
 .ytwl-search-channel-field {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
@@ -1114,7 +1102,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   text-align: start;
 }
 
-.ytwl-search-option:hover,
+.ytwl-search-option:enabled:hover,
 .ytwl-search-option[aria-pressed='true'] {
   background: var(--ytwl-search-hover);
 }
@@ -1124,9 +1112,11 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   margin-inline-start: 4px;
 }
 
-.ytwl-search-more,
 .ytwl-search-overflow-filters,
+.ytwl-search-overflow-in-progress,
 .ytwl-search-overflow-duration,
+.ytwl-search-overflow-channel,
+.ytwl-search-overflow-shuffle,
 .ytwl-search-overflow-actions {
   display: none;
 }
@@ -1178,8 +1168,13 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   }
 }
 
+@container ytwl-search (width <= 1000px) {
+  .ytwl-search-toolbar .ytwl-search-channel { inline-size: 116px; }
+  :is(.ytwl-search-order-trigger, .ytwl-search-channel) .ytwl-search-icon-down { display: none; }
+}
+
 @container ytwl-search (width <= 900px) {
-  .ytwl-search-field { padding-inline: 8px 4px; gap: 4px; }
+  .ytwl-search-field { padding-inline: 12px 4px; gap: 6px; }
   .ytwl-search-clear { width: 24px; }
   .ytwl-search-duration-host { position: static; }
   .ytwl-search-duration-label { max-inline-size: 72px; }
@@ -1190,48 +1185,75 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   .ytwl-search-channel-host { position: static; }
 }
 
-@container ytwl-search (width <= 750px) {
-  .ytwl-search-in-progress { display: none; }
-  .ytwl-search-overflow-filters:has(.ytwl-search-overflow-in-progress) {
-    display: grid;
-    gap: 2px;
-  }
-  .ytwl-search-toolbar .ytwl-search-sort[data-in-progress='true'] {
-    background: var(--ytwl-search-ink);
-    color: var(--ytwl-search-page);
-  }
-}
-
-@container ytwl-search (width <= 620px) {
-  .ytwl-search-sort { display: none; }
-  .ytwl-search-more { display: flex; }
-  .ytwl-search-order-host { position: static; }
-  .ytwl-search-toolbar .ytwl-search-more[data-sorted='true'] {
-    background: var(--ytwl-search-ink);
-    color: var(--ytwl-search-page);
-  }
-}
-
-@container ytwl-search (width <= 550px) {
+@container ytwl-search (width <= 830px) {
   .ytwl-search-toolbar .ytwl-search-clear-all { display: none; }
   .ytwl-search-overflow-actions:has(.ytwl-search-overflow-reset:not([hidden])) {
     display: grid;
     gap: 2px;
   }
-  .ytwl-search-overflow-shuffle { display: none; }
 }
 
-@container ytwl-search (width <= 480px) {
+@container ytwl-search (width <= 750px) {
   .ytwl-search-settings { display: none; }
   .ytwl-search-overflow-actions { display: grid; gap: 2px; }
   .ytwl-search-overflow-shuffle { display: flex; }
-  .ytwl-search-toolbar .ytwl-search-more[data-shuffled='true'] {
+  .ytwl-search-toolbar[data-shuffled='true'] .ytwl-search-order-trigger {
     background: var(--ytwl-search-ink);
     color: var(--ytwl-search-page);
   }
 }
 
-@container ytwl-search (width <= 430px) {
+@container ytwl-search (width <= 670px) {
+  .ytwl-search-toolbar .ytwl-search-channel {
+    position: relative;
+    inline-size: 32px;
+    padding: 0;
+  }
+  .ytwl-search-channel-label { display: none; }
+  .ytwl-search-channel-badge {
+    position: absolute;
+    inset-block-start: -3px;
+    inset-inline-end: -3px;
+    min-inline-size: 14px;
+    border: 1px solid var(--ytwl-search-page);
+    background: var(--ytwl-search-ink);
+    color: var(--ytwl-search-page);
+    font-size: 10px;
+    line-height: 12px;
+  }
+}
+
+@container ytwl-search (width <= 585px) {
+  .ytwl-search-order-host { position: static; }
+  .ytwl-search-channel-host { display: contents; }
+  .ytwl-search-channel { display: none; }
+  .ytwl-search-overflow-filters { display: grid; gap: 2px; }
+  .ytwl-search-overflow-channel { display: flex; }
+  .ytwl-search-toolbar[data-channel-filtered='true'] .ytwl-search-order-trigger {
+    background: var(--ytwl-search-ink);
+    color: var(--ytwl-search-page);
+  }
+}
+
+@container ytwl-search (width <= 520px) {
+  .ytwl-search-toolbar .ytwl-search-order-trigger {
+    width: 32px;
+    padding: 0;
+  }
+  .ytwl-search-order-trigger :is(.ytwl-search-icon-sort, .ytwl-search-sort-label) { display: none; }
+  .ytwl-search-icon-more { display: inline-block; }
+}
+
+@container ytwl-search (width <= 475px) {
+  .ytwl-search-in-progress { display: none; }
+  .ytwl-search-overflow-in-progress { display: flex; }
+  .ytwl-search-toolbar[data-in-progress='true'] .ytwl-search-order-trigger {
+    background: var(--ytwl-search-ink);
+    color: var(--ytwl-search-page);
+  }
+}
+
+@container ytwl-search (width <= 390px) {
   .ytwl-search-duration,
   .ytwl-search-duration-chip-group[data-active='true'] .ytwl-search-duration {
     min-width: 0;
@@ -1243,22 +1265,12 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   .ytwl-search-duration .ytwl-search-icon-down { display: none; }
 }
 
-@container ytwl-search (width <= 365px) {
-  .ytwl-search-toolbar .ytwl-search-channel {
-    inline-size: 32px;
-    justify-content: center;
-    padding: 0;
-  }
-  .ytwl-search-channel :is(.ytwl-search-channel-label, .ytwl-search-channel-badge, .ytwl-search-icon-down) { display: none; }
-  .ytwl-search-channel .ytwl-search-icon-channel { display: block; }
-}
-
-@container ytwl-search (width <= 300px) {
+@container ytwl-search (width <= 310px) {
+  .ytwl-search-toolbar > .ytwl-search-form { flex-basis: 0; }
   .ytwl-search-duration-host { display: contents; }
   .ytwl-search-duration-host .ytwl-search-duration-chip-group { display: none; }
-  .ytwl-search-overflow-filters { display: grid; gap: 2px; }
   .ytwl-search-overflow-duration { display: flex; }
-  .ytwl-search-toolbar .ytwl-search-more[data-duration='true'] {
+  .ytwl-search-toolbar[data-duration-filtered='true'] .ytwl-search-order-trigger {
     background: var(--ytwl-search-ink);
     color: var(--ytwl-search-page);
   }
@@ -1266,20 +1278,6 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 
 @container ytwl-search (width <= 245px) {
   .ytwl-search-field .ytwl-search-icon-loupe { display: none; }
-}
-
-@media (pointer: coarse) {
-  :is(.ytwl-horizontal-row, .ytwl-full-feed-search) { --ytwl-row-trigger-lane: 44px; }
-  .ytwl-search-trigger,
-  .ytwl-search-trigger[data-at-top='true'] { top: 0; z-index: 3; width: 44px; height: 44px; }
-  .ytwl-search-toolbar :is(.ytwl-search-chip, .ytwl-search-hide, .ytwl-search-field, .ytwl-duration-control, .ytwl-search-duration-clear),
-  .ytwl-search-empty button { min-height: 44px; }
-  .ytwl-search-toolbar :is(.ytwl-search-chip, .ytwl-search-hide) { min-width: 44px; }
-  .ytwl-search-toolbar :is(.ytwl-duration-preset, .ytwl-duration-more, .ytwl-duration-custom-clear, .ytwl-duration-popover-chip) { min-height: 38px; }
-  .ytwl-duration-slider-track { height: 40px; }
-  .ytwl-search-toolbar .ytwl-duration-slider-thumb { width: 40px; height: 40px; }
-  .ytwl-search-channel-menu { --ytwl-channel-option-height: 44px; }
-  .ytwl-search-channel-field { height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
