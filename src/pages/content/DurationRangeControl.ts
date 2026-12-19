@@ -287,6 +287,7 @@ export class DurationRangeControl {
     this.customClearButton.addEventListener('click', () => {
       if (!this.range) return;
       this.commitRange(null, { closeMenu: true });
+      this.moreTrigger.focus({ preventScroll: true });
     }, { signal });
 
     this.customGroup.append(this.moreTrigger, this.customClearButton);
@@ -307,6 +308,7 @@ export class DurationRangeControl {
     this.popoverClearButton.addEventListener('click', () => {
       if (!this.range) return;
       this.commitRange(null, { closeMenu: false });
+      this.minThumb.focus({ preventScroll: true });
     }, { signal });
     header.append(this.popoverSummary, this.popoverClearButton);
 

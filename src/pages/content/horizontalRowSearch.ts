@@ -8,10 +8,11 @@ export interface DurationRange {
   maxMinutes: number | null;
 }
 
-export type RowSortOrder = 'playlist' | 'reverse' | 'shortest' | 'longest';
+export type RowSortOrder = 'relevance' | 'playlist' | 'reverse' | 'shortest' | 'longest';
 
 export interface RowSearchQuery {
   text: string;
+  channelKeys: readonly string[];
   durationRange: DurationRange | null;
   inProgress: boolean;
   order: RowSortOrder;
@@ -19,9 +20,10 @@ export interface RowSearchQuery {
 
 export const DEFAULT_ROW_SEARCH_QUERY: RowSearchQuery = {
   text: '',
+  channelKeys: [],
   durationRange: null,
   inProgress: false,
-  order: 'playlist',
+  order: 'relevance',
 };
 
 export function isInProgressVideo(video: CachedVideo): boolean {
@@ -29,8 +31,12 @@ export function isInProgressVideo(video: CachedVideo): boolean {
   return progress > 0 && progress < 100;
 }
 
+export function hasRowFilters(query: RowSearchQuery): boolean {
+  return Boolean(query.text.trim()) || query.channelKeys.length > 0 || query.durationRange !== null || query.inProgress;
+}
+
 export function hasActiveRowQuery(query: RowSearchQuery): boolean {
-  return Boolean(query.text.trim()) || query.durationRange !== null || query.inProgress || query.order !== 'playlist';
+  return hasRowFilters(query) || query.order !== DEFAULT_ROW_SEARCH_QUERY.order;
 }
 
 export function pickPanelFeedSettings(settings: AppSettings): PanelFeedSettings {
@@ -72,6 +78,7 @@ interface SearchEntry {
   video: CachedVideo;
   title: string;
   author: string;
+  channelKey: string | undefined;
   durationSeconds: number | null;
   inProgress: boolean;
 }
@@ -84,12 +91,50 @@ function parseClockDuration(value: string | undefined): number | null {
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
-function normalize(value: string | undefined): string {
+export function normalizeSearchText(value: string | undefined): string {
   return (value ?? '')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\u2018\u2019\u02BC`]/g, "'")
     .replace(/[\u2013\u2014]/g, '-');
+}
+
+export function searchWords(value: string): string[] {
+  return normalizeSearchText(value).trim().split(/\s+/u).filter(Boolean);
+}
+
+export interface ChannelOption {
+  key: string;
+  name: string;
+  count: number;
+}
+
+function channelKey(video: CachedVideo): string | undefined {
+  const id = video.authorId?.trim();
+  if (id && id !== 'N/A') return `id:${id}`;
+  const url = video.authorUrl?.trim();
+  if (url?.startsWith('/channel/')) return `id:${url.slice('/channel/'.length)}`;
+  if (url) return `url:${url}`;
+  const name = video.authorName?.trim();
+  if (name) return `name:${name}`;
+}
+
+export function collectChannelOptions(videos: readonly CachedVideo[]): ChannelOption[] {
+  const channels = new Map<string, ChannelOption>();
+  for (const video of videos) {
+    const key = channelKey(video);
+    if (!key) continue;
+    const name = video.authorName?.trim() ?? '';
+    const channel = channels.get(key);
+    if (channel) {
+      channel.count++;
+      channel.name ||= name;
+    } else {
+      channels.set(key, { key, name, count: 1 });
+    }
+  }
+  return [...channels.values()].filter(channel => channel.name)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }
 
 function matchesAtWordStart(text: string, word: string): boolean {
@@ -109,22 +154,26 @@ function matchRank(entry: SearchEntry, words: readonly string[]): number {
 
 export function createRowSearch(
   videos: readonly CachedVideo[],
+  videoOrder: PanelFeedSettings['videoOrder'] = 'default',
 ): (query: RowSearchQuery) => { videos: readonly CachedVideo[]; total: number } {
   const entries = videos.map((video): SearchEntry => ({
     video,
-    title: normalize(video.title),
-    author: normalize(video.authorName),
+    title: normalizeSearchText(video.title),
+    author: normalizeSearchText(video.authorName),
+    channelKey: channelKey(video),
     durationSeconds: video.badgeStyle === BADGE_STYLE_LIVE ? null : parseClockDuration(video.durationText),
     inProgress: isInProgressVideo(video),
   }));
 
   return query => {
-    const words = normalize(query.text).trim().split(/\s+/u).filter(Boolean);
+    const words = searchWords(query.text);
+    const channels = new Set(query.channelKeys);
     const range = query.durationRange;
     const minSeconds = range ? range.minMinutes * 60 : null;
     const maxSeconds = range && range.maxMinutes !== null ? range.maxMinutes * 60 : null;
 
     const matches = entries.filter(entry => {
+      if (channels.size > 0 && (!entry.channelKey || !channels.has(entry.channelKey))) return false;
       if (query.inProgress && !entry.inProgress) return false;
       if (range !== null) {
         if (entry.durationSeconds === null) return false;
@@ -143,8 +192,10 @@ export function createRowSearch(
         if (b.durationSeconds === null) return -1;
         return direction * (a.durationSeconds - b.durationSeconds);
       });
-    } else if (words.length > 0) {
-      matches.sort((a, b) => matchRank(a, words) - matchRank(b, words));
+    } else if (query.order === 'relevance' && videoOrder !== 'shuffle' && words.length > 0) {
+      const ranked: CachedVideo[][] = [[], [], []];
+      for (const entry of matches) ranked[matchRank(entry, words)].push(entry.video);
+      return { videos: ranked.flat(), total: entries.length };
     }
 
     return { videos: matches.map(entry => entry.video), total: entries.length };

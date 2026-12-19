@@ -826,6 +826,8 @@ describe('stable account ownership', () => {
 });
 
 describe('replaceFullFeedItems', () => {
+  const accept = () => true;
+
   it('replaces active full-feed videos, resets pagination, and marks items as patched', () => {
     vi.mocked(getColumnCount).mockReturnValue(2);
     const bridgeData = makeBridgeData('full-feed', 12);
@@ -833,7 +835,7 @@ describe('replaceFullFeedItems', () => {
     modifyResponseData(makeInitialData(makeNativeItems(4)), 'initial', context);
 
     const subset = bridgeData.videos.slice(5, 11);
-    const items = replaceFullFeedItems(context, subset);
+    const items = replaceFullFeedItems(context, subset, accept);
     expect(items).not.toBeNull();
     expect(getWatchLaterIds(items!)).toEqual(['wl6', 'wl7', 'wl8', 'wl9', 'wl10', 'wl11']);
     expect(sessionManager.fullFeedVideos).toEqual(subset);
@@ -859,11 +861,11 @@ describe('replaceFullFeedItems', () => {
     const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager };
     modifyResponseData(makeInitialData(makeNativeItems(2)), 'initial', context);
     sessionManager.setNativeChipActive(true);
-    expect(replaceFullFeedItems(context, bridgeData.videos)).toBeNull();
+    expect(replaceFullFeedItems(context, bridgeData.videos, accept)).toBeNull();
 
     sessionManager.setNativeChipActive(false);
     bridgeData.settings.displayMode = 'first-row';
-    expect(replaceFullFeedItems(context, bridgeData.videos)).toBeNull();
+    expect(replaceFullFeedItems(context, bridgeData.videos, accept)).toBeNull();
   });
 
   it('does not resurrect unfiltered videos after replacing full-feed with empty search results', () => {
@@ -874,7 +876,7 @@ describe('replaceFullFeedItems', () => {
     modifyResponseData(initial, 'initial', context);
     const sourceBefore = sessionManager.fullFeedSource;
 
-    const items = replaceFullFeedItems(context, []);
+    const items = replaceFullFeedItems(context, [], accept);
     expect(items).toEqual([]);
     expect(sessionManager.fullFeedVideos).toEqual([]);
 
@@ -899,7 +901,7 @@ describe('replaceFullFeedItems', () => {
     const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager, movedVideoIds };
     modifyResponseData(makeInitialData(makeNativeItems(2)), 'initial', context);
 
-    const items = replaceFullFeedItems(context, bridgeData.videos);
+    const items = replaceFullFeedItems(context, bridgeData.videos, accept);
     expect(items).not.toBeNull();
     const serialized = JSON.stringify(items);
     expect(serialized).toContain('ytwl-move-to-archive:wl1');
@@ -907,7 +909,31 @@ describe('replaceFullFeedItems', () => {
     expect(serialized).toContain('Moved to playlist');
 
     bridgeData.cachePlaylistEditable = false;
-    const readOnlyItems = replaceFullFeedItems(context, bridgeData.videos);
+    const readOnlyItems = replaceFullFeedItems(context, bridgeData.videos, accept);
     expect(JSON.stringify(readOnlyItems)).not.toContain('ytwl-move-to-archive:');
+  });
+
+  it('only invalidates old continuations when a replacement is accepted', () => {
+    vi.mocked(getColumnCount).mockReturnValue(1);
+    const bridgeData = makeBridgeData('full-feed', 12);
+    const context = { bridgeData, currentPage: 'home' as const, feedSession: sessionManager };
+    const initial = makeNativeItems(2);
+    modifyResponseData(makeInitialData(initial), 'initial', context);
+    const stale = initial.at(-1)?.continuationItemRenderer?.continuationEndpoint;
+    const payload = stale?.appendContinuationItemsAction;
+    if (!payload) throw new Error('Initial Full Feed is missing its continuation');
+    const subset = bridgeData.videos.slice(4, 10);
+    expect(sessionManager.canHandleSyntheticCommand(payload)).toBe(true);
+    expect(replaceFullFeedItems(context, subset, () => false)).toBeNull();
+    expect(sessionManager.canHandleSyntheticCommand(payload)).toBe(true);
+    expect(sessionManager.fullFeedVideos).toEqual(bridgeData.videos);
+
+    const items = replaceFullFeedItems(context, subset, accept);
+    const fresh = items?.at(-1)?.continuationItemRenderer?.continuationEndpoint;
+    expect(populateSyntheticFullFeedContinuation(stale, context)).toBe(true);
+    expect(payload).not.toHaveProperty('targetId');
+    expect(sessionManager.fullFeedOffset).toBe(4);
+    expect(populateSyntheticFullFeedContinuation(fresh, context)).toBe(true);
+    expect(sessionManager.fullFeedOffset).toBe(6);
   });
 });

@@ -12,6 +12,7 @@ import {
   createRowSearch,
   DEFAULT_ROW_SEARCH_QUERY,
   hasActiveRowQuery,
+  hasRowFilters,
   isInProgressVideo,
   resolvePanelPresentation,
   type PanelFeedSettings,
@@ -152,6 +153,7 @@ export class HorizontalRowView {
     this.searchPanel = searchSource ? new HorizontalRowSearchPanel(this.root, carousel, {
       visible: searchSource.visible,
       settings: searchSource.settings,
+      channelVideos: searchSource.baseVideos,
       hasInProgress: searchSource.baseVideos.some(isInProgressVideo),
     }, {
       changed: query => this.updateSearch(query),
@@ -468,10 +470,10 @@ export class HorizontalRowView {
 
     if (query && hasActiveRowQuery(query)) {
       this.ordinaryOffset ??= this.viewport.scrollLeft;
-      this.runSearch ??= createRowSearch(this.ordinaryVideos);
+      this.runSearch ??= createRowSearch(this.ordinaryVideos, source.settings.videoOrder);
       const { videos, total } = this.runSearch(query);
       this.replaceVideos(videos, preservePosition ? this.filteredOffset(videos) : 0);
-      this.searchPanel?.setCount(videos.length, total, Boolean(text) || query.durationRange !== null || query.inProgress);
+      this.searchPanel?.setCount(videos.length, total, hasRowFilters(query));
       return;
     }
 
@@ -626,13 +628,14 @@ export class HorizontalRowView {
       const nextOrder = this.searchSource.currentOrder.filter(video => video.id !== videoId);
       if (nextBase.length !== this.searchSource.baseVideos.length || nextOrder.length !== this.searchSource.currentOrder.length) {
         this.searchSource = { ...this.searchSource, baseVideos: nextBase, currentOrder: nextOrder };
+        this.searchPanel?.setChannelVideos(nextBase);
         this.runSearch = undefined;
       }
     }
     if (!changedOrdinary) return;
     this.ordinaryVideos = nextOrdinary;
     if (this.searchSource && this.searchPanel?.visible) {
-      this.searchUpdate = this.appliedSearch ?? DEFAULT_ROW_SEARCH_QUERY;
+      this.searchUpdate ??= this.appliedSearch ?? DEFAULT_ROW_SEARCH_QUERY;
     } else {
       this.replaceVideos(nextOrdinary, this.filteredOffset(nextOrdinary));
     }

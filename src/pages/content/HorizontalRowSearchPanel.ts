@@ -1,6 +1,7 @@
 import styleText from './horizontalRowSearch.css?inline';
 import {
   DEFAULT_ROW_SEARCH_QUERY,
+  collectChannelOptions,
   hasActiveRowQuery,
   type DurationRange,
   type PanelFeedSettings,
@@ -16,6 +17,8 @@ import {
   formatDurationRange,
   type DurationChangeMeta,
 } from './DurationRangeControl';
+import { ChannelPicker } from './ChannelPicker';
+import type { CachedVideo } from '../../shared/types';
 
 const COUNT_ANNOUNCEMENT_DELAY_MS = 220;
 const NUMBER_FORMAT = new Intl.NumberFormat('en');
@@ -26,7 +29,8 @@ const ORDER_GROUPS: ReadonlyArray<ReadonlyArray<{
   readonly chipLabel: string;
 }>> = [
   [
-    { value: 'playlist', label: 'Playlist order', chipLabel: 'Sort' },
+    { value: 'relevance', label: 'Best match', chipLabel: 'Sort' },
+    { value: 'playlist', label: 'Playlist order', chipLabel: 'Playlist' },
     { value: 'reverse', label: 'Reverse order', chipLabel: 'Reverse' },
   ],
   [
@@ -37,12 +41,14 @@ const ORDER_GROUPS: ReadonlyArray<ReadonlyArray<{
 
 const ORDER_ITEMS = ORDER_GROUPS.flat();
 
-type MenuKind = 'duration' | 'sort' | 'more';
+type MenuKind = 'channel' | 'duration' | 'sort' | 'more';
 
 export interface SearchPanelOptions {
   visible: boolean;
   settings: PanelFeedSettings;
+  channelVideos: readonly CachedVideo[];
   hasInProgress?: boolean;
+  query?: RowSearchQuery;
 }
 
 let nextPanelId = 0;
@@ -135,6 +141,8 @@ export class HorizontalRowSearchPanel {
   private readonly input = document.createElement('input');
   private readonly clearSearch = button('ytwl-search-clear', '');
   private readonly hide = button('ytwl-search-hide', '');
+  private readonly channel = button('ytwl-search-chip ytwl-search-channel', '');
+  private readonly channelPicker: ChannelPicker;
   private readonly durationChipGroup = element('div', 'ytwl-search-duration-chip-group');
   private readonly duration = button('ytwl-search-chip ytwl-search-duration', '');
   private readonly durationLabel = element('span', 'ytwl-search-duration-label');
@@ -156,14 +164,14 @@ export class HorizontalRowSearchPanel {
   private readonly empty = element('div', 'ytwl-search-empty');
   private readonly abort = new AbortController();
   private readonly orderChoices: Array<{ value: RowSortOrder; control: HTMLButtonElement }> = [];
-  private readonly menuTriggers = { duration: this.duration, sort: this.sort, more: this.more };
+  private readonly menuTriggers = { channel: this.channel, duration: this.duration, sort: this.sort, more: this.more };
   private feedSettings: PanelFeedSettings;
   private readonly hasInProgress: boolean;
   private activeMenu: MenuKind | null = null;
   private activeMenuTrigger: HTMLButtonElement | null = null;
   private durationRange: DurationRange | null = null;
   private inProgress = false;
-  private order: RowSortOrder = 'playlist';
+  private order: RowSortOrder = DEFAULT_ROW_SEARCH_QUERY.order;
   private countTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -207,6 +215,21 @@ export class HorizontalRowSearchPanel {
     }, { signal });
     search.append(searchIcon(), this.input, this.clearSearch);
 
+    const channelLabel = element('span', 'ytwl-search-channel-label');
+    channelLabel.textContent = 'Channels';
+    const channelCount = element('span', 'ytwl-search-channel-badge');
+    channelCount.setAttribute('aria-hidden', 'true');
+    this.channel.append(channelLabel, channelCount, chevronIcon('down'));
+    this.channelPicker = new ChannelPicker(`${id}-channel`, this.channel, channelCount, searchIcon(), signal, () => this.notifyChanged());
+    this.setChannelVideos(options.channelVideos);
+    const channelHost = element('div', 'ytwl-search-menu-host ytwl-search-channel-host');
+    channelHost.append(this.channel, this.channelPicker.menu);
+    channelHost.addEventListener('focusout', event => {
+      if (this.activeMenu === 'channel' && event.relatedTarget instanceof Node && !channelHost.contains(event.relatedTarget)) {
+        this.closeMenu();
+      }
+    }, { signal });
+
     this.durationControl = new DurationRangeControl({
       signal,
       onChange: (range, meta) => this.setDurationRange(range, meta),
@@ -222,6 +245,7 @@ export class HorizontalRowSearchPanel {
     this.durationClear.addEventListener('click', () => {
       if (!this.durationRange) return;
       this.setDurationRange(null, { closeMenu: true });
+      this.duration.focus({ preventScroll: true });
     }, { signal });
     this.durationChipGroup.append(this.duration, this.durationClear);
 
@@ -302,13 +326,13 @@ export class HorizontalRowSearchPanel {
     this.resetInline.hidden = true;
     this.resetInline.setAttribute('aria-label', 'Reset search and filters');
     this.resetInline.title = 'Reset search and filters';
-    this.resetInline.addEventListener('click', () => this.reset(false), { signal });
+    this.resetInline.addEventListener('click', () => this.reset(), { signal });
     this.status.setAttribute('role', 'status');
     this.hide.setAttribute('aria-label', 'Hide saved video controls');
     this.hide.title = 'Hide saved video controls';
     this.hide.append(chevronIcon('up'));
     this.toolbar.append(
-      search, durationHost, this.inProgressButton, orderHost, settingsGroup,
+      search, channelHost, durationHost, this.inProgressButton, orderHost, settingsGroup,
       this.visibleCount, this.resetInline, this.status, this.hide,
     );
     const clip = element('div', 'ytwl-search-clip');
@@ -323,11 +347,12 @@ export class HorizontalRowSearchPanel {
     carousel.append(this.empty);
     root.prepend(this.style, this.trigger, this.shell);
 
+    this.bindMenu('channel', this.channelPicker.menu);
     this.bindMenu('duration', this.durationMenu);
     this.bindMenu('sort', this.orderMenu);
     this.bindMenu('more', this.orderMenu);
     this.setMenu(null);
-    this.renderSelection();
+    this.restoreQuery(options.query ?? DEFAULT_ROW_SEARCH_QUERY, options.settings);
     this.renderVisibility(options.visible);
     const syncTriggerTopEdge = (): void => {
       this.trigger.dataset.atTop = String(window.scrollY <= 1);
@@ -339,7 +364,7 @@ export class HorizontalRowSearchPanel {
     }, { signal });
     this.hide.addEventListener('click', () => this.setOpen(false), { signal });
     this.input.addEventListener('input', () => this.notifyChanged(), { signal });
-    reset.addEventListener('click', () => this.reset(true), { signal });
+    reset.addEventListener('click', () => this.reset(), { signal });
     this.toolbar.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       if (this.activeMenu) {
@@ -361,18 +386,44 @@ export class HorizontalRowSearchPanel {
     return !this.toolbar.inert;
   }
 
-  setCount(matches: number, total: number, filtered: boolean): void {
+  setCount(matches: number, total: number, showCount: boolean): void {
+    if (this.status.classList.replace('ytwl-search-error', 'ytwl-search-sr-only')) this.status.textContent = '';
     const count = matches === 0 ? 'No matching videos' : `${NUMBER_FORMAT.format(matches)} of ${NUMBER_FORMAT.format(total)} videos`;
     // The full count remains available to assistive technology even at narrow widths.
-    this.visibleCount.textContent = filtered && matches > 0
+    this.visibleCount.textContent = showCount && matches > 0
       ? `${NUMBER_FORMAT.format(matches)} ${matches === 1 ? 'result' : 'results'}` : '';
     this.empty.hidden = !this.visible || matches > 0;
     clearTimeout(this.countTimer);
-    if (!this.visible || !filtered || this.status.textContent === count) {
-      if (!filtered) this.status.textContent = '';
+    if (!this.visible || !showCount || this.status.textContent === count) {
+      if (!showCount) this.status.textContent = '';
       return;
     }
     this.countTimer = setTimeout(() => { this.status.textContent = count; }, COUNT_ANNOUNCEMENT_DELAY_MS);
+  }
+
+  restoreQuery(query: RowSearchQuery, settings: PanelFeedSettings): void {
+    this.feedSettings = { ...settings };
+    this.input.value = query.text;
+    this.channelPicker.setSelection(query.channelKeys);
+    this.durationRange = query.durationRange;
+    this.durationControl.setRange(this.durationRange);
+    this.inProgress = query.inProgress;
+    this.order = query.order;
+    this.renderSelection();
+  }
+
+  setChannelVideos(videos: readonly CachedVideo[]): void {
+    this.channelPicker.setOptions(collectChannelOptions(videos));
+  }
+
+  showReloadError(): void {
+    if (!this.visible) {
+      this.renderVisibility(true);
+      this.input.focus({ preventScroll: true });
+    }
+    clearTimeout(this.countTimer);
+    this.status.classList.replace('ytwl-search-sr-only', 'ytwl-search-error');
+    this.status.textContent = 'Could not update saved videos. Try clearing the search.';
   }
 
   closeMenu(restoreFocus = false): void {
@@ -383,7 +434,7 @@ export class HorizontalRowSearchPanel {
   }
 
   resize(width: number): void {
-    this.closeMenu();
+    if (this.activeMenu !== 'channel') this.closeMenu();
     this.input.placeholder = width <= 400 ? 'Search' : 'Search saved videos';
   }
 
@@ -436,6 +487,7 @@ export class HorizontalRowSearchPanel {
     if (!activeTrigger.contains(target)
       && !this.durationControl.moreTrigger.contains(target)
       && !this.duration.contains(target)
+      && !this.channelPicker.menu.contains(target)
       && !this.durationMenu.contains(target)
       && !this.orderMenu.contains(target)) {
       this.closeMenu();
@@ -448,16 +500,19 @@ export class HorizontalRowSearchPanel {
     this.durationMenu.hidden = kind !== 'duration';
     this.durationControl.setMenuOpen(kind === 'duration');
     this.orderMenu.hidden = kind !== 'sort' && kind !== 'more';
+    this.channel.setAttribute('aria-expanded', String(kind === 'channel'));
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
     this.sort.setAttribute('aria-expanded', String(kind === 'sort'));
     this.more.setAttribute('aria-expanded', String(kind === 'more'));
     if (kind) document.addEventListener('pointerdown', this.closeOnOutsidePointer, { capture: true, signal: this.abort.signal });
     else document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
+    this.channelPicker.setOpen(kind === 'channel');
   }
 
   private currentQuery(): RowSearchQuery {
     return {
       text: this.input.value,
+      channelKeys: this.channelPicker.selection,
       durationRange: this.durationRange ? { ...this.durationRange } : null,
       inProgress: this.inProgress,
       order: this.order,
@@ -472,7 +527,7 @@ export class HorizontalRowSearchPanel {
   private updateFeedSettings(patch: Partial<PanelFeedSettings>, options: { resetOrder?: boolean } = {}): void {
     this.closeMenu();
     this.feedSettings = { ...this.feedSettings, ...patch };
-    if (options.resetOrder) this.order = 'playlist';
+    if (options.resetOrder) this.order = DEFAULT_ROW_SEARCH_QUERY.order;
     this.renderSelection();
     this.callbacks.settingsChanged({ ...this.feedSettings }, this.currentQuery());
   }
@@ -501,14 +556,15 @@ export class HorizontalRowSearchPanel {
     this.narrowInProgressButton.setAttribute('aria-pressed', String(this.inProgress));
 
     const shuffled = this.feedSettings.videoOrder === 'shuffle';
-    const explicitSort = !shuffled && this.order !== 'playlist';
+    const explicitSort = !shuffled && this.order !== DEFAULT_ROW_SEARCH_QUERY.order;
     for (const { control, value } of this.orderChoices) {
       control.setAttribute('aria-pressed', String(!shuffled && value === this.order));
     }
     this.shuffle.setAttribute('aria-pressed', String(shuffled));
 
     const orderItem = ORDER_ITEMS.find(item => item.value === this.order);
-    const orderStatusText = shuffled ? 'Shuffled' : (orderItem?.label ?? 'Playlist order');
+    const orderStatusText = shuffled ? 'Shuffled'
+      : this.order === 'relevance' && !this.input.value.trim() ? 'Playlist order' : (orderItem?.label ?? 'Playlist order');
     this.sortLabel.textContent = explicitSort ? (orderItem?.chipLabel ?? 'Sort') : 'Sort';
     this.sortStatus.textContent = orderStatusText;
     this.sort.title = orderStatusText;
@@ -518,14 +574,15 @@ export class HorizontalRowSearchPanel {
     this.resetInline.hidden = !hasActiveRowQuery(this.currentQuery());
   }
 
-  private reset(focusInput = true): void {
+  private reset(): void {
     this.input.value = DEFAULT_ROW_SEARCH_QUERY.text;
+    this.channelPicker.setSelection(DEFAULT_ROW_SEARCH_QUERY.channelKeys);
     this.durationRange = null;
     this.durationControl.setRange(null);
     this.inProgress = DEFAULT_ROW_SEARCH_QUERY.inProgress;
     this.order = DEFAULT_ROW_SEARCH_QUERY.order;
     this.notifyChanged();
-    if (focusInput) this.input.focus({ preventScroll: true });
+    this.input.focus({ preventScroll: true });
   }
 
   private renderVisibility(open: boolean): void {
@@ -547,6 +604,7 @@ export class HorizontalRowSearchPanel {
       clearTimeout(this.countTimer);
       this.visibleCount.textContent = '';
       this.status.textContent = '';
+      this.status.classList.replace('ytwl-search-error', 'ytwl-search-sr-only');
       this.empty.hidden = true;
       this.trigger.focus({ preventScroll: true });
     }

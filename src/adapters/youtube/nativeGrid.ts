@@ -1,3 +1,29 @@
+import type { YtFeedItem } from '../../shared/types';
+
+function readGridData(grid: HTMLElement) {
+  const data = 'data' in grid ? grid.data : undefined;
+  return data && typeof data === 'object' && 'targetId' in data && 'contents' in data ? data : null;
+}
+
+export function reloadNativeGrid(grid: HTMLElement, targetId: string, items: YtFeedItem[]): boolean {
+  if (readGridData(grid)?.targetId !== targetId) return false;
+  grid.dispatchEvent(new CustomEvent('yt-action', {
+    bubbles: true,
+    composed: true,
+    detail: {
+      actionName: 'yt-reload-continuation-items-command',
+      optionalAction: true,
+      args: [{
+        reloadContinuationItemsCommand: { targetId, slot: 'RELOAD_CONTINUATION_SLOT_BODY', continuationItems: items },
+      }],
+      returnValue: [],
+    },
+  }));
+  // The observed BODY handler sets this exact array synchronously (see the Home grid contract).
+  const data = readGridData(grid);
+  return data?.targetId === targetId && data.contents === items;
+}
+
 /** Measure leading space before the first visible grid item, resilient to padding/margin/gap changes. */
 export function readNativeLeadingSpace(contents: HTMLElement, precedingSibling?: HTMLElement): number {
   const style = getComputedStyle(contents);

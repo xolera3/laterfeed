@@ -470,24 +470,30 @@ function isActiveFeedContinuationTarget(targetId: string | undefined, context: M
 
 
 
-export function replaceFullFeedItems(context: ModifyContext, videos: readonly CachedVideo[]): YtFeedItem[] | null {
+export function replaceFullFeedItems(
+  context: ModifyContext,
+  videos: readonly CachedVideo[],
+  reload: (targetId: string, items: YtFeedItem[]) => boolean,
+): YtFeedItem[] | null {
   if (!context.bridgeData || !isCacheOwnerValid(context) || !isActivePage(context.currentPage)) return null;
   if (context.feedSession.isNativeChipActive) return null;
   const { settings, cachePlaylistId } = context.bridgeData;
   const targetId = context.feedSession.targetId;
   if (!settings.enabled || !cachePlaylistId || !isFullFeedMode(settings.displayMode) || !targetId) return null;
 
-  context.feedSession.replaceFullFeedVideos(videos);
+  const source = context.feedSession.fullFeedSource;
   const pageSize = getColumnCount(document.documentElement.clientWidth) * FULL_FEED_ROWS_PER_PAGE;
   const page = buildFullFeedPage(
-    context.feedSession.fullFeedVideos,
+    videos,
     pageSize,
     0,
     buildFullFeedPageOptions(context, targetId, cachePlaylistId),
   );
   context.feedSession.patchedResponses.add(page.items);
+  if (!reload(targetId, page.items) || context.feedSession.fullFeedSource !== source
+    || !context.feedSession.isActiveContinuationTarget(targetId) || context.feedSession.isNativeChipActive) return null;
+  context.feedSession.replaceFullFeedVideos(videos, page.nextOffset);
   bindSyntheticContinuationCommands(page.items, context.feedSession);
-  context.feedSession.advanceOffset(page.nextOffset);
   return page.items;
 }
 
@@ -520,6 +526,7 @@ function resolveFullFeedOrder(bridgeData: BridgePayload, baseVideos: CachedVideo
       baseVideos,
       currentOrder: orderedVideos,
       settings,
+      confirmedResult: { matches: orderedVideos.length, total: orderedVideos.length },
     },
   };
 }

@@ -21,6 +21,7 @@ const issues = {
   'horizontal-row-capture-failed': ['warn', 'Saved row capture failed; feed processing continues.'],
   'horizontal-row-unavailable': ['warn', 'Saved row omitted; native feed preserved.'],
   'full-feed-search-unavailable': ['warn', 'Saved search toolbar omitted; feed preserved.'],
+  'full-feed-reload-rejected': ['warn', 'Native grid did not confirm the saved feed update.'],
   'experiments-read-failed': ['warn', 'Live experiment diagnostics unavailable.'],
 } as const;
 
@@ -31,6 +32,7 @@ export type HorizontalRowFailureReason =
   | 'native-card-unavailable'
   | 'card-readiness-timeout'
   | 'native-row-removed'
+  | 'native-reload-rejected'
   | 'row-render-failed';
 // A finite vocabulary bounds both console output and persistent writes per document.
 // Recovery/retry is controlled by the feed lifecycle, never by logging.

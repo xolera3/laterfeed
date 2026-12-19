@@ -8,10 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Search saved videos by title or channel in Scrollable Top Row and Full Feed. Use the toolbar to filter by duration, sort, or shuffle. LaterFeed remembers whether you show or hide the toolbar.
+- Filter saved videos by one or more channels in Scrollable Top Row and Full Feed. The searchable picker lists channels by saved-video count.
 
 ### Fixed
 - Scrolling to saved videos with longer titles in Scrollable Top Row keeps the YouTube recommendations below in place.
 - The Scrollable Top Row toolbar waits for the YouTube Home controls and feed during startup so the collapsed button appears in position.
+- Keep saved-video search usable on narrow pages and honor playlist order when selected explicitly.
+- Clarify selection and keyboard focus in the channel picker. Press Enter to toggle the focused channel. Long channel names wrap in the list.
+- Restore the applied Full Feed search when returning to a cached Home feed and keep the current scroll position when archiving a result.
 
 ## [1.1.0] - 2026-12-17
 

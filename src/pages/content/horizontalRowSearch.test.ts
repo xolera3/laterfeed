@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BADGE_STYLE_LIVE, DEFAULT_SETTINGS, type CachedVideo } from '../../shared/types';
 import {
   createRowSearch,
+  collectChannelOptions,
   DEFAULT_ROW_SEARCH_QUERY,
   filterEligibleVideos,
   pickPanelFeedSettings,
@@ -61,6 +62,10 @@ describe('horizontal row search', () => {
     // Explicit duration sort overrides relevance tiering
     expect(rankedSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust', order: 'shortest' }).videos)
       .toEqual([midWord, channelMatch, exactStart, titleStart]);
+    expect(rankedSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust', order: 'playlist' }).videos)
+      .toEqual([midWord, channelMatch, titleStart, exactStart]);
+    expect(createRowSearch([channelMatch, titleStart], 'shuffle')({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust' }).videos)
+      .toEqual([channelMatch, titleStart]);
   });
 
   it('keeps playlist ordering for blank conditions and supports reverse order', () => {
@@ -90,6 +95,30 @@ describe('horizontal row search', () => {
     const run = createRowSearch([unstarted, zero, started, finished]);
 
     expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, inProgress: true }).videos).toEqual([started]);
+  });
+
+  it('groups eligible videos by channel identity and sorts channel counts before names', () => {
+    const videos = [
+      { ...first, authorId: 'a', authorName: 'Zeta' },
+      { ...second, authorUrl: '/channel/a', authorName: 'Zeta' },
+      { ...third, authorId: 'b', authorName: 'Zeta' },
+      { ...fourth, authorUrl: '/@alpha', authorName: 'Alpha' },
+      { ...fifth, authorId: 'a', authorName: 'Zeta', percentDurationWatched: 95 },
+      { ...fifth, authorName: 'Beta' },
+    ];
+    const eligible = filterEligibleVideos(videos, { filterWatched: true, filterWatchedThreshold: 80 });
+    expect(collectChannelOptions(eligible)).toEqual([
+      { key: 'id:a', name: 'Zeta', count: 2 },
+      { key: 'url:/@alpha', name: 'Alpha', count: 1 },
+      { key: 'name:Beta', name: 'Beta', count: 1 },
+      { key: 'id:b', name: 'Zeta', count: 1 },
+    ]);
+    const run = createRowSearch(eligible);
+    const channelKeys = ['id:a', 'url:/@alpha'];
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, channelKeys }).videos).toEqual([videos[0], videos[1], videos[3]]);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, channelKeys: ['name:Beta'] }).videos).toEqual([videos[5]]);
+    expect(run({ ...DEFAULT_ROW_SEARCH_QUERY, channelKeys, text: 'tokyo', durationRange: { minMinutes: 5, maxMinutes: 15 } }).videos)
+      .toEqual([videos[0]]);
   });
 
   it('resolves shuffled and default presentation cleanly', () => {

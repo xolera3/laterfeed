@@ -1,10 +1,15 @@
 import type { CachedVideo, ExtractedMenuLabels, NativeCopiedThemedPalette, YtFeedItem } from '../../shared/types';
-import type { PanelFeedSettings } from './horizontalRowSearch';
+import type { PanelFeedSettings, RowSearchQuery } from './horizontalRowSearch';
 
 export interface FullFeedSource {
   baseVideos: readonly CachedVideo[];
   currentOrder: readonly CachedVideo[];
   settings: PanelFeedSettings;
+  confirmedResult: {
+    query?: RowSearchQuery;
+    matches: number;
+    total: number;
+  };
 }
 
 export interface ResetFullFeedOptions {
@@ -22,8 +27,9 @@ export interface HorizontalFeedSelection {
 export class FeedSessionManager {
   private activeFeedOwner: object | undefined;
   private readonly feedSnapshots = new WeakMap<object, FeedSnapshot>();
-  private readonly syntheticCommands = new WeakMap<object, object>();
+  private readonly syntheticCommands = new WeakMap<object, symbol>();
   private readonly handledSyntheticCommands = new WeakSet<object>();
+  private continuationGeneration = Symbol();
   private readonly removalRevisions = new Map<string, number>();
   private removalRevision = 0;
   public targetId: string | undefined;
@@ -64,13 +70,17 @@ export class FeedSessionManager {
     return this.activeFeedOwner !== undefined;
   }
 
+  get feedOwner(): object | undefined {
+    return this.activeFeedOwner;
+  }
+
   bindSyntheticCommand(command: object): void {
-    if (this.activeFeedOwner) this.syntheticCommands.set(command, this.activeFeedOwner);
+    if (this.activeFeedOwner) this.syntheticCommands.set(command, this.continuationGeneration);
   }
 
   canHandleSyntheticCommand(command: object): boolean {
     return this.activeFeedOwner !== undefined
-      && this.syntheticCommands.get(command) === this.activeFeedOwner
+      && this.syntheticCommands.get(command) === this.continuationGeneration
       && !this.handledSyntheticCommands.has(command);
   }
 
@@ -83,6 +93,7 @@ export class FeedSessionManager {
   }
 
   reset(targetId?: string) {
+    this.continuationGeneration = Symbol();
     this.targetId = targetId;
     this.fullFeedOffset = 0;
     this.fullFeedVideos = [];
@@ -96,6 +107,7 @@ export class FeedSessionManager {
     videos: CachedVideo[],
     options: ResetFullFeedOptions = {},
   ) {
+    this.continuationGeneration = Symbol();
     this.targetId = options.targetId;
     this.fullFeedOffset = 0;
     this.fullFeedVideos = [...videos];
@@ -105,8 +117,9 @@ export class FeedSessionManager {
     this.isNativeChipActive = false;
   }
 
-  replaceFullFeedVideos(videos: readonly CachedVideo[]): void {
-    this.fullFeedOffset = 0;
+  replaceFullFeedVideos(videos: readonly CachedVideo[], nextOffset: number): void {
+    this.continuationGeneration = Symbol();
+    this.fullFeedOffset = nextOffset;
     this.fullFeedVideos = [...videos];
   }
 
@@ -157,6 +170,7 @@ export class FeedSessionManager {
     if (!this.activeFeedOwner) return;
     this.feedSnapshots.set(this.activeFeedOwner, {
       targetId: this.targetId,
+      continuationGeneration: this.continuationGeneration,
       offset: this.fullFeedOffset,
       videos: this.fullFeedVideos,
       themedPalette: this.fullFeedThemedPalette,
@@ -169,6 +183,7 @@ export class FeedSessionManager {
 
   private restoreSnapshot(snapshot: FeedSnapshot): void {
     this.targetId = snapshot.targetId;
+    this.continuationGeneration = snapshot.continuationGeneration;
     const removedSinceSnapshot = (video: CachedVideo): boolean =>
       (this.removalRevisions.get(video.id) ?? 0) > snapshot.removalRevision;
     const removedBeforeCursor = snapshot.videos.slice(0, snapshot.offset).filter(removedSinceSnapshot).length;
@@ -187,6 +202,7 @@ export class FeedSessionManager {
 
 interface FeedSnapshot {
   targetId: string | undefined;
+  continuationGeneration: symbol;
   offset: number;
   videos: CachedVideo[];
   themedPalette: NativeCopiedThemedPalette | undefined;

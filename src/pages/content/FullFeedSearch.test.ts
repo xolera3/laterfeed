@@ -48,6 +48,9 @@ let search: FullFeedSearch;
 let grid: HTMLElement;
 let contents: HTMLElement;
 let reloadActions: Array<{ targetId?: string; slot?: string; continuationItems?: unknown[] }>;
+let nativeGridData: { targetId: string; contents: unknown[] | undefined };
+let acceptReload: boolean;
+let initialData: ReturnType<typeof makeInitialData>;
 
 function makeVisible(element: Element, rect = new DOMRect(0, 0, 120, 32)): void {
   Object.defineProperty(element, 'checkVisibility', { configurable: true, value: () => true });
@@ -74,6 +77,7 @@ let originalResizeObserver: typeof ResizeObserver;
 beforeEach(() => {
   vi.useFakeTimers();
   reloadActions = [];
+  acceptReload = true;
   resizeCallbacks = [];
   originalResizeObserver = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class implements ResizeObserver {
@@ -87,6 +91,8 @@ beforeEach(() => {
   };
   document.body.innerHTML = '<ytd-browse page-subtype="home"><ytd-rich-grid-renderer><div id="contents" style="--ytd-rich-grid-item-margin:16px;--ytd-rich-grid-items-per-row:2"><ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><h3><a href="/watch?v=v0">Video 0</a></h3></yt-lockup-view-model></div></ytd-rich-item-renderer></div></ytd-rich-grid-renderer></ytd-browse>';
   grid = document.querySelector('ytd-rich-grid-renderer')!;
+  nativeGridData = { targetId: 'rich-grid-target', contents: [] };
+  Object.assign(grid, { data: nativeGridData });
   contents = document.querySelector('#contents')!;
   const card = contents.querySelector('ytd-rich-item-renderer')!;
   vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 320));
@@ -95,7 +101,11 @@ beforeEach(() => {
   grid.addEventListener('yt-action', event => {
     const detail = (event as CustomEvent<{ actionName?: string; args?: Array<{ reloadContinuationItemsCommand?: { targetId?: string; slot?: string; continuationItems?: unknown[] } }> }>).detail;
     if (detail?.actionName === 'yt-reload-continuation-items-command' && detail.args?.[0]?.reloadContinuationItemsCommand) {
-      reloadActions.push(detail.args[0].reloadContinuationItemsCommand);
+      const command = detail.args[0].reloadContinuationItemsCommand;
+      reloadActions.push(command);
+      if (acceptReload && command.targetId === nativeGridData.targetId) {
+        nativeGridData.contents = command.continuationItems;
+      }
     }
   });
 
@@ -122,7 +132,8 @@ beforeEach(() => {
     cacheOwnerDelegatedSessionId: undefined,
   };
   context = { bridgeData: bridge, currentPage: 'home', feedSession: new FeedSessionManager() };
-  modifyResponseData(makeInitialData([{ richItemRenderer: {} }]), 'initial', context);
+  initialData = makeInitialData([{ richItemRenderer: {} }]);
+  modifyResponseData(initialData, 'initial', context);
   search = new FullFeedSearch(() => context);
 });
 
@@ -218,7 +229,70 @@ describe('FullFeedSearch', () => {
     expect(reloadActions[1].continuationItems).toHaveLength(3);
   });
 
-  it('restores unfiltered feed when returning from a native topic chip after filtering', async () => {
+  it('filters the native grid by channel while the picker keeps the full eligible channel list', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    host.querySelector<HTMLButtonElement>('.ytwl-search-channel')!.click();
+    const picker = host.querySelector<HTMLElement>('.ytwl-search-channel-menu')!;
+    const choices = [...picker.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(choices.map(choice => choice.getAttribute('aria-label'))).toEqual(['Channel 0', 'Channel 1', 'Channel 3']);
+    choices[1].focus();
+    choices[1].click();
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v1']);
+    expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('1 result');
+    expect(picker.hidden).toBe(false);
+    expect(document.activeElement).toBe(choices[1]);
+
+    choices[2].click();
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v1', 'v3']);
+    expect(picker.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+
+    host.querySelector<HTMLButtonElement>('.ytwl-search-clear-all')!.click();
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v0', 'v1', 'v3']);
+  });
+
+  it('preserves the native list and existing pagination if the grid ignores the first query', async () => {
+    mountHomeShell();
+    acceptReload = false;
+    search.refresh();
+    await tick();
+    const previousItems = nativeGridData.contents;
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(reloadActions).toHaveLength(1);
+    expect(nativeGridData.contents).toBe(previousItems);
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v0', 'v1', 'v3']);
+    expect(context.feedSession.fullFeedOffset).toBe(3);
+    expect(grid.contains(host)).toBe(false);
+  });
+
+  it('restores the last applied controls if a later reload fails', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'React';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+
+    acceptReload = false;
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(input.value).toBe('React');
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v1', 'v3']);
+    expect(host.querySelector('.ytwl-search-error')?.textContent).toContain('Could not update');
+    expect(host.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(true);
+  });
+
+  it('restores the applied filter without reloading when returning from a native topic chip', async () => {
     mountHomeShell();
     search.refresh();
     await tick();
@@ -236,12 +310,12 @@ describe('FullFeedSearch', () => {
     search.nativeChipChanged(false);
     await tick();
     expect(grid.querySelector('.ytwl-full-feed-search')).not.toBeNull();
-    expect(reloadActions).toHaveLength(2);
-    expect(reloadActions[1].continuationItems).toHaveLength(3);
-    expect(context.feedSession.fullFeedVideos).toHaveLength(3);
+    expect(reloadActions).toHaveLength(1);
+    expect(context.feedSession.fullFeedVideos).toHaveLength(2);
+    expect(grid.querySelector('[aria-label="Up to 10 minutes"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('recovers and reloads unfiltered feed when returning from a topic chip after a 0-match search cleared #contents', async () => {
+  it('restores the empty state when returning from a topic chip after a search with no matches', async () => {
     mountHomeShell();
     search.refresh();
     await tick();
@@ -264,12 +338,13 @@ describe('FullFeedSearch', () => {
     search.nativeChipChanged(false);
     await tick();
     expect(grid.querySelector('.ytwl-full-feed-search')).not.toBeNull();
-    expect(reloadActions).toHaveLength(2);
-    expect(reloadActions[1].continuationItems).toHaveLength(3);
-    expect(context.feedSession.fullFeedVideos).toHaveLength(3);
+    expect(reloadActions).toHaveLength(1);
+    expect(grid.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(false);
+    expect(grid.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe('nomatch');
+    expect(context.feedSession.fullFeedVideos).toHaveLength(0);
   });
 
-  it('remounts cleanly on beginFeed while preserving search across cached Home navigation', async () => {
+  it('drops an unfinished edit and rebinds controls when cached feed owners reuse the same grid', async () => {
     mountHomeShell();
     search.refresh();
     await tick();
@@ -283,9 +358,9 @@ describe('FullFeedSearch', () => {
 
     // Cached navigation (Home -> video -> Back) keeps the mounted panel and active query
     const home = document.querySelector('ytd-browse')!;
-    search.navigateStart();
     input.value = 'Short';
     input.dispatchEvent(new Event('input'));
+    search.navigateStart();
     home.setAttribute('hidden', '');
     await tick();
     // Pending debounce timer is cancelled when home becomes hidden
@@ -295,17 +370,25 @@ describe('FullFeedSearch', () => {
     home.removeAttribute('hidden');
     search.navigateFinish();
     await tick();
-    expect(grid.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]')?.value).toBe('Short');
+    expect(grid.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]')?.value).toBe('React');
+    expect(reloadActions).toHaveLength(1);
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v1', 'v3']);
 
-    // Fresh Home payload (isNewFeed) resets and remounts a clean toolbar
+    // A different payload takes ownership of the same grid.
     const nextData = makeInitialData([{ richItemRenderer: {} }]);
-    search.beginFeed();
     modifyResponseData(nextData, 'fresh feed', context);
     search.refresh();
     await tick();
     const remounted = grid.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]');
     expect(remounted).not.toBeNull();
     expect(remounted?.value).toBe('');
+
+    modifyResponseData(initialData, 'cached feed', context);
+    search.refresh();
+    await tick();
+    expect(grid.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe('React');
+    expect(context.feedSession.fullFeedVideos.map(video => video.id)).toEqual(['v1', 'v3']);
+    expect(reloadActions).toHaveLength(1);
   });
 
   it('keeps open menus when #contents height changes and closes them only on width changes', async () => {
@@ -332,8 +415,7 @@ describe('FullFeedSearch', () => {
     expect(host.style.width).toBe('616px');
   });
 
-  it('updates count on videoRemoved without reloading the grid and backs off if root is removed externally', async () => {
-    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
+  it('keeps the native grid and pagination after removal and hides outdated result counts', async () => {
     mountHomeShell();
     search.refresh();
     await tick();
@@ -346,18 +428,37 @@ describe('FullFeedSearch', () => {
     expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('2 results');
     expect(reloadActions).toHaveLength(1);
 
+    context.feedSession.removeVideo('v0');
+    search.videoRemoved();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('');
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+
+    const rendered = nativeGridData.contents;
     context.feedSession.removeVideo('v1');
     search.videoRemoved();
-    expect(host.querySelector('.ytwl-search-count')?.textContent).toBe('1 result');
     expect(reloadActions).toHaveLength(1);
     expect(context.feedSession.fullFeedOffset).toBe(1);
 
-    // Removing the last matching video reveals empty state without resetting grid pagination
     context.feedSession.removeVideo('v3');
     search.videoRemoved();
-    expect(host.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(false);
-    expect(reloadActions).toHaveLength(1);
+    expect(host.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(true);
+    expect(context.feedSession.fullFeedOffset).toBe(0);
+    expect(nativeGridData.contents).toBe(rendered);
 
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(host.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(false);
+    expect(nativeGridData.contents).toEqual([]);
+  });
+
+  it('backs off if YouTube removes the toolbar alone', async () => {
+    const issueSpy = vi.spyOn(feedLogging, 'reportFeedIssue').mockImplementation(() => {});
+    mountHomeShell();
+    search.refresh();
+    await tick();
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
     // External removal of only the search root reports the omission and does not loop-remount
     host.remove();
     await tick();
@@ -365,6 +466,72 @@ describe('FullFeedSearch', () => {
     await tick();
     expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();
     expect(issueSpy).toHaveBeenCalledWith('full-feed-search-unavailable', context, undefined, 'native-row-removed');
+  });
+
+  it('replaces the last archived card when a first search yields no results', async () => {
+    bridge.videos = [makeVideo(0)];
+    modifyResponseData(makeInitialData([{ richItemRenderer: {} }]), 'single-video feed', context);
+    mountHomeShell();
+    search.refresh();
+    await tick();
+
+    context.feedSession.removeVideo('v0');
+    search.videoRemoved();
+    expect(reloadActions).toHaveLength(0);
+    expect(grid.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(true);
+
+    const input = grid.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(reloadActions).toHaveLength(1);
+    expect(nativeGridData.contents).toEqual([]);
+    expect(grid.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(false);
+  });
+
+  it('keeps the empty query and its reset control when YouTube replaces #contents', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+    const host = grid.querySelector<HTMLElement>('.ytwl-full-feed-search')!;
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'nomatch';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+
+    const replacement = document.createElement('div');
+    replacement.id = 'contents';
+    contents.replaceWith(replacement);
+    await tick();
+    expect(host.nextElementSibling).toBe(replacement);
+    expect(input.value).toBe('nomatch');
+    host.querySelector<HTMLButtonElement>('.ytwl-search-reset')!.click();
+    expect(nativeGridData.contents).toHaveLength(3);
+    expect(input.value).toBe('');
+  });
+
+  it('rehydrates the active query when the grid of the same feed is remounted without cards', async () => {
+    mountHomeShell();
+    search.refresh();
+    await tick();
+    const oldInput = grid.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]')!;
+    oldInput.value = 'nomatch';
+    oldInput.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(180);
+
+    const replacement = document.createElement('ytd-rich-grid-renderer');
+    const replacementContents = document.createElement('div');
+    replacementContents.id = 'contents';
+    Object.defineProperty(replacementContents, 'clientWidth', { value: 880 });
+    replacement.append(replacementContents);
+    grid.replaceWith(replacement);
+    await tick();
+
+    const input = replacement.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]');
+    expect(input).not.toBe(oldInput);
+    expect(input?.value).toBe('nomatch');
+    expect(replacement.querySelector<HTMLElement>('.ytwl-search-empty')?.hidden).toBe(false);
+    expect(reloadActions).toHaveLength(1);
   });
 
   it('resizes the toolbar when #contents has no rendered cards (0 matching videos)', async () => {
@@ -417,6 +584,24 @@ describe('FullFeedSearch', () => {
     expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();
   });
 
+  it('remembers Playlist order without replacing an identical result list or resetting pagination', async () => {
+    bridge.videos = Array.from({ length: 20 }, (_, index) => makeVideo(index));
+    modifyResponseData(makeInitialData([{ richItemRenderer: {} }]), 'larger feed', context);
+    context.feedSession.advanceOffset(16);
+    mountHomeShell();
+    search.refresh();
+    await tick();
+
+    grid.querySelector<HTMLButtonElement>('.ytwl-search-sort')!.click();
+    const playlistOrder = [...grid.querySelectorAll<HTMLButtonElement>('.ytwl-search-order-menu button')]
+      .find(button => button.textContent === 'Playlist order');
+    playlistOrder!.click();
+
+    expect(context.feedSession.fullFeedSource?.confirmedResult.query?.order).toBe('playlist');
+    expect(context.feedSession.fullFeedOffset).toBe(16);
+    expect(reloadActions).toHaveLength(0);
+  });
+
   it('dynamically shuffles, restores default order, re-shuffles, and keeps shuffle across chips', async () => {
     mountHomeShell();
     search.refresh();
@@ -437,15 +622,14 @@ describe('FullFeedSearch', () => {
     expect(reloadActions).toHaveLength(1);
     expect(idsFromReload(0)).toEqual(['v1', 'v3', 'v0']);
 
-    // Switching to native chip and back keeps session shuffle state and reloads shuffled feed
+    // Returning to All uses the native cached grid with its previous shuffle.
     context.feedSession.setNativeChipActive(true);
     search.nativeChipChanged(true);
     await tick();
     context.feedSession.setNativeChipActive(false);
     search.nativeChipChanged(false);
     await tick();
-    expect(reloadActions).toHaveLength(2);
-    expect(idsFromReload(1)).toEqual(['v1', 'v3', 'v0']);
+    expect(reloadActions).toHaveLength(1);
 
     const remountedShuffle = grid.querySelector<HTMLButtonElement>('.ytwl-full-feed-search .ytwl-search-shuffle')!;
     expect(remountedShuffle.getAttribute('aria-pressed')).toBe('true');
@@ -453,23 +637,23 @@ describe('FullFeedSearch', () => {
     // Toggling Shuffle OFF restores original playlist order immediately
     remountedShuffle.click();
     expect(remountedShuffle.getAttribute('aria-pressed')).toBe('false');
-    expect(reloadActions).toHaveLength(3);
-    expect(idsFromReload(2)).toEqual(['v0', 'v1', 'v3']);
+    expect(reloadActions).toHaveLength(2);
+    expect(idsFromReload(1)).toEqual(['v0', 'v1', 'v3']);
 
     // Re-shuffling produces a random order again and respects active search query without debounce
     const input = grid.querySelector<HTMLInputElement>('.ytwl-full-feed-search input[type="search"]')!;
     input.value = 'React';
     input.dispatchEvent(new Event('input'));
     await vi.advanceTimersByTimeAsync(180);
-    expect(reloadActions).toHaveLength(4);
-    expect(idsFromReload(3)).toEqual(['v1', 'v3']);
+    expect(reloadActions).toHaveLength(3);
+    expect(idsFromReload(2)).toEqual(['v1', 'v3']);
 
     randomSpy.mockReset();
     randomSpy.mockReturnValueOnce(0).mockReturnValue(0.99);
     remountedShuffle.click();
     expect(remountedShuffle.getAttribute('aria-pressed')).toBe('true');
-    expect(reloadActions).toHaveLength(5);
-    expect(idsFromReload(4)).toEqual(['v3', 'v1']);
+    expect(reloadActions).toHaveLength(4);
+    expect(idsFromReload(3)).toEqual(['v3', 'v1']);
   });
 
   it('applies narrow placeholder on initial mount and tracks leading space and trigger lane across resize and visibility', async () => {

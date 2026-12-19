@@ -153,7 +153,7 @@ export function createSyntheticFullFeedContinuation(targetId: string): YtFeedIte
 }
 
 export function buildFullFeedPage(
-  videos: CachedVideo[],
+  videos: readonly CachedVideo[],
   pageSize: number,
   offset: number,
   options: FullFeedPageOptions,

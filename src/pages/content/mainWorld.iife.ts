@@ -64,10 +64,7 @@ function initMainWorld(): void {
     currentPage: resolvePageType(window.location.pathname),
     feedSession: sessionManager,
     movedVideoIds: archiveActions?.movedVideoIds,
-    onNewFeed: () => {
-      customRow.beginFeed();
-      fullFeedSearch.beginFeed();
-    },
+    onNewFeed: () => customRow.beginFeed(),
     captureFirstRow: selection => customRow.captureFeed(selection),
   });
   const customRow = new CustomHorizontalRow(getModifyContext);
@@ -80,7 +77,6 @@ function initMainWorld(): void {
       customRow.videoRemoved(videoId);
       customRow.refresh();
       fullFeedSearch.videoRemoved();
-      fullFeedSearch.refresh();
     },
   });
 
@@ -260,7 +256,6 @@ function initMainWorld(): void {
       customRow.videoRemoved(videoId);
       customRow.refresh();
       fullFeedSearch.videoRemoved();
-      fullFeedSearch.refresh();
       emit(REMOVE_CACHED_VIDEO_EVENT, { videoId, dataSyncId: bridgeData.cacheOwnerDataSyncId, playlistId: bridgeData.cachePlaylistId });
     },
     navigateStart: () => {

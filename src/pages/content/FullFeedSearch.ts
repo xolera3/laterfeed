@@ -4,16 +4,18 @@ import {
   observeHomeOwnership,
   observeHomeReadinessTargets,
 } from '../../adapters/youtube/homeReadiness';
-import { readNativeGridGeometry, readNativeLeadingSpace } from '../../adapters/youtube/nativeGrid';
+import { readNativeGridGeometry, readNativeLeadingSpace, reloadNativeGrid } from '../../adapters/youtube/nativeGrid';
 import { emit, SET_SEARCH_PANEL_VISIBILITY_EVENT } from '../../shared/bridge';
 import { logger } from '../../shared/logger';
 import { isActivePage } from '../../shared/pageRouter';
-import type { CachedVideo } from '../../shared/types';
 import { reportFeedIssue, traceFeed, type HorizontalRowFailureReason } from './feedLogging';
 import { isCacheOwnerValid, replaceFullFeedItems, type ModifyContext } from './feedModifier';
+import type { FullFeedSource } from './FeedSessionManager';
 import {
   createRowSearch,
+  DEFAULT_ROW_SEARCH_QUERY,
   hasActiveRowQuery,
+  hasRowFilters,
   isInProgressVideo,
   resolvePanelPresentation,
   type PanelFeedSettings,
@@ -39,7 +41,6 @@ interface MountedSearch {
   home: HTMLElement;
   grid: HTMLElement;
   contents: HTMLElement;
-  abort: AbortController;
   resize: ResizeObserver;
   rowWidth: number;
   leadingSpace: number;
@@ -51,9 +52,7 @@ interface MountedSearch {
   probeFrame: number;
   debounceTimer: ReturnType<typeof setTimeout> | undefined;
   lastText: string;
-  appliedQuery: RowSearchQuery | null;
-  isModifiedFeed: boolean;
-  runSearch?: ReturnType<typeof createRowSearch>;
+  search?: { order: FullFeedSource['currentOrder']; run: ReturnType<typeof createRowSearch> };
 }
 
 /** Mounted search/filter/sort toolbar for Full Feed, reusing YouTube's grid reload action. */
@@ -66,41 +65,28 @@ export class FullFeedSearch {
   private failed = false;
   private navigating = false;
   private waitingFailureReason: HorizontalRowFailureReason | undefined;
-  private needsUnfilteredReload = false;
-  private hasSettingsOverride = false;
+  private owner: object | undefined;
   private searchPanelVisible: boolean | undefined;
 
   constructor(private readonly context: () => ModifyContext) {}
 
   resetAccount(): void {
     this.failed = false;
-    this.needsUnfilteredReload = false;
-    this.hasSettingsOverride = false;
-    this.clear();
+    this.owner = undefined;
     this.navigating = false;
-  }
-
-  beginFeed(): void {
-    this.failed = false;
-    this.needsUnfilteredReload = false;
-    this.hasSettingsOverride = false;
     this.clear();
   }
 
   nativeChipChanged(topic: boolean): void {
-    if (topic) {
-      this.needsUnfilteredReload ||= Boolean(this.mounted?.isModifiedFeed || this.hasSettingsOverride);
-      this.clear();
-      return;
-    }
     this.failed = false;
     this.clear();
-    this.refresh();
+    if (!topic) this.refresh();
   }
 
   navigateStart(): void {
     this.navigating = true;
     this.stopWaiting();
+    if (this.mounted) this.cancelTextEdit(this.mounted);
   }
 
   navigateFinish(): void {
@@ -110,21 +96,11 @@ export class FullFeedSearch {
   }
 
   videoRemoved(): void {
-    const mount = this.mounted;
-    if (!mount) return;
-    mount.runSearch = undefined;
-    const query = mount.appliedQuery;
-    if (!query || !mount.active || this.navigating || !this.isMountAttached(mount)) return;
-    const source = this.context().feedSession.fullFeedSource;
-    if (!source) return;
-    if (hasActiveRowQuery(query)) {
-      mount.runSearch = createRowSearch(source.currentOrder);
-      const { videos, total } = mount.runSearch(query);
-      const filtered = Boolean(query.text.trim()) || query.durationRange !== null || query.inProgress;
-      mount.panel.setCount(videos.length, total, filtered);
-      return;
+    const session = this.context().feedSession;
+    if (this.mounted && this.owner === session.feedOwner && session.fullFeedSource) {
+      this.mounted.panel.setChannelVideos(session.fullFeedSource.baseVideos);
+      this.updateCount(this.mounted.panel, session.fullFeedSource);
     }
-    mount.panel.setCount(source.currentOrder.length, source.currentOrder.length, false);
   }
 
   refresh(): void {
@@ -140,12 +116,18 @@ export class FullFeedSearch {
   }
 
   private isMountAttached(mount: MountedSearch): boolean {
-    return mount.root.isConnected && mount.contents.isConnected && mount.root.parentElement === mount.grid;
+    return mount.root.isConnected && mount.contents.parentElement === mount.grid && mount.root.parentElement === mount.grid;
   }
 
   private reconcile(): void {
-    if (this.navigating || this.failed) return;
+    if (this.navigating) return;
     const context = this.context();
+    if (this.owner !== context.feedSession.feedOwner) {
+      this.clear();
+      this.owner = context.feedSession.feedOwner;
+      this.failed = false;
+    }
+    if (this.failed) return;
     const bridge = context.bridgeData;
     const source = context.feedSession.fullFeedSource;
     if (!bridge?.settings.enabled || bridge.settings.displayMode !== 'full-feed'
@@ -175,21 +157,15 @@ export class FullFeedSearch {
       this.wait('native-grid-unavailable');
       return;
     }
-    const geometry = readNativeGridGeometry(contents);
-    const fallback = !geometry && this.needsUnfilteredReload ? readFallbackWidth(contents) : null;
-    if (!geometry && !fallback) {
+    const empty = source.confirmedResult.matches === 0;
+    const rowWidth = readNativeGridGeometry(contents)?.rowWidth ?? (empty ? readFallbackWidth(contents) : null);
+    if (rowWidth === null) {
       this.wait('native-geometry-unavailable');
       return;
     }
 
-    const rowWidth = geometry ? geometry.rowWidth : fallback!;
     this.stopWaiting();
-    this.mountPanel(home, grid, contents, rowWidth,
-      bridge.searchPanelVisible ?? true, source.settings, source.baseVideos.some(isInProgressVideo));
-    if (this.needsUnfilteredReload && this.mounted) {
-      this.needsUnfilteredReload = false;
-      this.dispatchReload(this.mounted, context, source.currentOrder);
-    }
+    this.mountPanel(home, grid, contents, rowWidth, bridge.searchPanelVisible ?? true, source);
   }
 
   private mountPanel(
@@ -198,8 +174,7 @@ export class FullFeedSearch {
     contents: HTMLElement,
     rowWidth: number,
     persistedVisibility: boolean,
-    settings: PanelFeedSettings,
-    hasInProgress: boolean,
+    source: FullFeedSource,
   ): void {
     const root = document.createElement('section');
     root.className = 'ytwl-full-feed-search';
@@ -207,21 +182,24 @@ export class FullFeedSearch {
     root.style.width = `${rowWidth}px`;
     grid.insertBefore(root, contents);
 
-    const abort = new AbortController();
     const visible = this.searchPanelVisible ?? persistedVisibility;
     const leadingSpace = readNativeLeadingSpace(contents, root);
     root.style.setProperty('--ytwl-row-native-top-padding', `${leadingSpace}px`);
     root.dataset.triggerLane = String(!visible);
+    const query = source.confirmedResult.query;
     const panel = new HorizontalRowSearchPanel(root, root, {
       visible,
-      settings,
-      hasInProgress,
+      settings: source.settings,
+      channelVideos: source.baseVideos,
+      hasInProgress: source.baseVideos.some(isInProgressVideo),
+      query,
     }, {
       changed: query => this.handleQueryChange(query),
       settingsChanged: (nextSettings, query) => this.handleSettingsChange(nextSettings, query),
       opened: (open, query) => this.handleVisibilityChange(open, query),
     });
     panel.resize(rowWidth);
+    this.updateCount(panel, source);
 
     const resize = new ResizeObserver(() => {
       try {
@@ -249,10 +227,10 @@ export class FullFeedSearch {
     resize.observe(contents);
 
     const mount: MountedSearch = {
-      root, panel, home, grid, contents, abort, resize, rowWidth, leadingSpace,
+      root, panel, home, grid, contents, resize, rowWidth, leadingSpace,
       ready: false, active: true,
       probe: null, probeObserved: new WeakSet(), probeTimer: undefined, probeFrame: 0,
-      debounceTimer: undefined, lastText: '', appliedQuery: null, isModifiedFeed: false,
+      debounceTimer: undefined, lastText: query?.text ?? '',
     };
     this.mounted = mount;
 
@@ -326,9 +304,22 @@ export class FullFeedSearch {
     const mount = this.mounted;
     if (!mount) return;
     const { root, home, grid, contents } = mount;
-    if (!grid.isConnected || grid.closest(HOME) !== home || contents.parentElement !== grid) {
+    if (!grid.isConnected || grid.closest(HOME) !== home) {
       this.clear();
-    } else if (root.parentElement !== grid) {
+      return;
+    }
+    if (contents.parentElement !== grid) {
+      const replacement = grid.querySelector(':scope > #contents');
+      if (!(replacement instanceof HTMLElement) || root.parentElement !== grid) {
+        this.clear();
+        return;
+      }
+      mount.resize.unobserve(contents);
+      mount.contents = replacement;
+      if (mount.active) mount.resize.observe(replacement);
+      this.scheduleMountFrame(mount);
+    }
+    if (root.parentElement !== grid) {
       this.fail('native-row-removed');
     } else {
       this.setMountActive(mount, !home.hidden);
@@ -341,8 +332,7 @@ export class FullFeedSearch {
     cancelAnimationFrame(mount.probeFrame);
     mount.probeFrame = 0;
     if (!active) {
-      clearTimeout(mount.debounceTimer);
-      mount.debounceTimer = undefined;
+      this.cancelTextEdit(mount);
       mount.panel.closeMenu();
       mount.resize.disconnect();
       this.stopProbe(mount);
@@ -353,21 +343,36 @@ export class FullFeedSearch {
     this.scheduleMountFrame(mount);
   }
 
-  private handleQueryChange(query: RowSearchQuery): void {
-    const mount = this.mounted;
-    if (!mount || !mount.active) return;
+  private clearDebounce(mount: MountedSearch): void {
     clearTimeout(mount.debounceTimer);
     mount.debounceTimer = undefined;
+  }
+
+  private cancelTextEdit(mount: MountedSearch): void {
+    if (mount.debounceTimer === undefined) return;
+    this.clearDebounce(mount);
+    const session = this.context().feedSession;
+    const source = session.fullFeedSource;
+    if (!source || this.owner !== session.feedOwner) return;
+    const query = source.confirmedResult.query ?? DEFAULT_ROW_SEARCH_QUERY;
+    mount.lastText = query.text;
+    mount.panel.restoreQuery(query, source.settings);
+  }
+
+  private handleQueryChange(query: RowSearchQuery): void {
+    const mount = this.mounted;
+    if (!mount || !mount.active || this.navigating) return;
+    this.clearDebounce(mount);
     const textChanged = query.text !== mount.lastText;
     mount.lastText = query.text;
     if (textChanged && query.text.trim()) {
       mount.debounceTimer = setTimeout(() => {
         mount.debounceTimer = undefined;
-        this.applyQuery(query);
+        this.applyQuery(mount, query);
       }, TEXT_SEARCH_DEBOUNCE_MS);
       return;
     }
-    this.applyQuery(query);
+    this.applyQuery(mount, query);
   }
 
   private handleSettingsChange(settings: PanelFeedSettings, query: RowSearchQuery): void {
@@ -377,22 +382,19 @@ export class FullFeedSearch {
     const source = context.feedSession.fullFeedSource;
     if (!source) return;
 
-    clearTimeout(mount.debounceTimer);
-    mount.debounceTimer = undefined;
+    this.clearDebounce(mount);
     mount.lastText = query.text;
 
     const currentOrder = resolvePanelPresentation(source.baseVideos, settings, {
       currentOrder: source.currentOrder,
       videoOrder: source.settings.videoOrder,
     });
-    context.feedSession.fullFeedSource = {
+    const nextSource = {
       ...source,
       currentOrder,
       settings,
     };
-    mount.runSearch = undefined;
-    this.hasSettingsOverride = true;
-    this.applyQuery(query, true);
+    this.applyQuery(mount, query, nextSource);
   }
 
   private handleVisibilityChange(open: boolean, query: RowSearchQuery): void {
@@ -400,70 +402,77 @@ export class FullFeedSearch {
     emit(SET_SEARCH_PANEL_VISIBILITY_EVENT, { visible: open });
     const mount = this.mounted;
     if (!mount || !mount.active) return;
-    clearTimeout(mount.debounceTimer);
-    mount.debounceTimer = undefined;
+    this.clearDebounce(mount);
     mount.root.dataset.triggerLane = String(!open);
     this.scheduleMountFrame(mount);
-    this.applyQuery(open ? query : null);
+    this.applyQuery(mount, open ? query : null);
   }
 
-  private applyQuery(query: RowSearchQuery | null, forceReload = false): void {
-    const mount = this.mounted;
-    if (!mount || !mount.active || this.navigating || !this.isMountAttached(mount)) return;
+  private applyQuery(mount: MountedSearch, query: RowSearchQuery | null, nextSource?: FullFeedSource): void {
+    if (this.mounted !== mount || !mount.active || this.navigating || !this.isMountAttached(mount)) return;
     const context = this.context();
-    const source = context.feedSession.fullFeedSource;
-    if (!source) return;
+    const session = context.feedSession;
+    const previous = session.fullFeedSource;
+    if (!previous || this.owner !== session.feedOwner || session.isNativeChipActive) return;
+    const source = nextSource ?? previous;
+    const activeQuery = query && hasActiveRowQuery(query) ? query : undefined;
+    let videos = source.currentOrder;
 
-    let nextVideos: readonly CachedVideo[];
-    let nextModified: boolean;
-    let countArgs: [number, number, boolean] | null = null;
-
-    if (query && hasActiveRowQuery(query)) {
-      mount.runSearch ??= createRowSearch(source.currentOrder);
-      const { videos, total } = mount.runSearch(query);
-      nextVideos = videos;
-      nextModified = true;
-      countArgs = [videos.length, total, Boolean(query.text.trim()) || query.durationRange !== null || query.inProgress];
-    } else {
-      nextVideos = source.currentOrder;
-      nextModified = false;
-      if (query) countArgs = [nextVideos.length, nextVideos.length, false];
+    if (activeQuery) {
+      if (mount.search?.order !== source.currentOrder) {
+        mount.search = { order: source.currentOrder, run: createRowSearch(source.currentOrder, source.settings.videoOrder) };
+      }
+      videos = mount.search.run(activeQuery).videos;
     }
 
-    if (forceReload || nextModified || mount.isModifiedFeed) {
-      if (!this.dispatchReload(mount, context, nextVideos)) return;
+    const current = session.fullFeedVideos;
+    const reload = previous.confirmedResult.matches !== current.length
+      || current.length !== videos.length
+      || current.some((video, index) => video !== videos[index]);
+    const focused = reload ? document.activeElement : null;
+    if (reload) {
+      let applied;
+      try {
+        applied = replaceFullFeedItems(context, videos, (targetId, items) => reloadNativeGrid(mount.grid, targetId, items));
+      } catch (error) {
+        this.reloadFailed(mount, previous, error);
+        return;
+      }
+      if (!applied) {
+        this.reloadFailed(mount, previous);
+        return;
+      }
     }
-    mount.isModifiedFeed = nextModified;
-    mount.appliedQuery = query;
-    if (countArgs) mount.panel.setCount(...countArgs);
-  }
-
-  private dispatchReload(mount: MountedSearch, context: ModifyContext, videos: readonly CachedVideo[]): boolean {
-    const items = replaceFullFeedItems(context, videos);
-    const targetId = context.feedSession.targetId;
-    if (!items || !targetId) return false;
-
-    const focused = document.activeElement;
-    mount.grid.dispatchEvent(new CustomEvent('yt-action', {
-      bubbles: true,
-      composed: true,
-      detail: {
-        actionName: 'yt-reload-continuation-items-command',
-        optionalAction: true,
-        args: [{
-          reloadContinuationItemsCommand: {
-            targetId,
-            slot: 'RELOAD_CONTINUATION_SLOT_BODY',
-            continuationItems: items,
-          },
-        }],
-        returnValue: [],
-      },
-    }));
+    const confirmedResult = { query: activeQuery, matches: videos.length, total: source.currentOrder.length };
+    session.fullFeedSource = { ...source, confirmedResult };
+    mount.lastText = activeQuery?.text ?? '';
+    this.updateCount(mount.panel, session.fullFeedSource);
     if (focused instanceof HTMLElement && mount.root.contains(focused) && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });
     }
-    return true;
+  }
+
+  private updateCount(panel: HorizontalRowSearchPanel, source: FullFeedSource): void {
+    const { query, matches, total } = source.confirmedResult;
+    const filtered = query !== undefined && hasRowFilters(query);
+    panel.setCount(matches, total, filtered && total === source.currentOrder.length);
+  }
+
+  private reloadFailed(mount: MountedSearch, source: FullFeedSource, error?: unknown): void {
+    const { query } = source.confirmedResult;
+    if (!query) {
+      this.fail('native-reload-rejected', error);
+      return;
+    }
+    mount.lastText = query.text;
+    mount.panel.restoreQuery(query, source.settings);
+    if (!mount.panel.visible) {
+      this.searchPanelVisible = true;
+      emit(SET_SEARCH_PANEL_VISIBILITY_EVENT, { visible: true });
+    }
+    mount.panel.showReloadError();
+    this.scheduleMountFrame(mount);
+    reportFeedIssue('full-feed-reload-rejected', this.context(), error);
   }
 
   private fail(reason: HorizontalRowFailureReason, error?: unknown): void {
@@ -504,10 +513,9 @@ export class FullFeedSearch {
     const mount = this.mounted;
     if (!mount) return;
     this.mounted = null;
-    clearTimeout(mount.debounceTimer);
+    this.clearDebounce(mount);
     cancelAnimationFrame(mount.probeFrame);
     this.stopProbe(mount);
-    mount.abort.abort();
     mount.resize.disconnect();
     mount.panel.dispose();
     mount.root.remove();

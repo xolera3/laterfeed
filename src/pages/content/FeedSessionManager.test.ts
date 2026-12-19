@@ -189,6 +189,7 @@ describe('FeedSessionManager', () => {
           baseVideos: [v1, v2],
           currentOrder: [v1, v2],
           settings: DEFAULT_PANEL_SETTINGS,
+          confirmedResult: { matches: 1, total: 2 },
         },
       });
       manager.activateFeed({});

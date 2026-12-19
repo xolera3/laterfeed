@@ -14,12 +14,13 @@ function find<E extends Element>(selector: string): E {
   return element;
 }
 
-function mount(options: { visible?: boolean; hasInProgress?: boolean; settings?: Partial<SearchPanelOptions['settings']> } = {}): void {
+function mount(options: Partial<Omit<SearchPanelOptions, 'settings'>> & { settings?: Partial<SearchPanelOptions['settings']> } = {}): void {
   const carousel = document.createElement('div');
   root.append(carousel);
   panel = new HorizontalRowSearchPanel(root, carousel, {
+    ...options,
     visible: options.visible ?? true,
-    hasInProgress: options.hasInProgress,
+    channelVideos: options.channelVideos ?? [],
     settings: { ...pickPanelFeedSettings(DEFAULT_SETTINGS), ...options.settings },
   }, callbacks);
 }
@@ -87,6 +88,63 @@ describe('saved-video search controls', () => {
     expect(input.value).toBe('');
     expect(clear.hidden).toBe(true);
     expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+  });
+
+  it('searches a stable list of channel counts and keeps selection, scroll, and focus in the picker', () => {
+    const video = (id: string, authorId: string, authorName: string) => ({ id, title: id, thumbnailUrl: '', authorId, authorName });
+    mount({ channelVideos: [video('a', 'one', 'Zeta'), video('b', 'one', 'Zeta'), video('c', 'two', 'Alpha')] });
+    const trigger = find<HTMLButtonElement>('.ytwl-search-channel');
+    const triggerLabel = find<HTMLElement>('.ytwl-search-channel-label');
+    const triggerCount = find<HTMLElement>('.ytwl-search-channel-badge');
+    const menu = find<HTMLElement>('.ytwl-search-channel-menu');
+    const input = find<HTMLInputElement>('.ytwl-search-channel-input');
+    const list = find<HTMLElement>('.ytwl-search-channel-list');
+    trigger.click();
+    expect(document.activeElement).toBe(input);
+    const [first, second] = list.querySelectorAll('label');
+    expect([first.textContent, second.textContent]).toEqual(['Zeta2', 'Alpha1']);
+
+    input.value = 'ALP';
+    input.dispatchEvent(new Event('input'));
+    expect(first.hidden).toBe(true);
+    expect(second.hidden).toBe(false);
+    expect(callbacks.changed).not.toHaveBeenCalled();
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+    const checkbox = second.querySelector('input')!;
+    expect(document.activeElement).toBe(checkbox);
+    list.scrollTop = 12;
+    const enter = { bubbles: true, cancelable: true, key: 'Enter' };
+    checkbox.dispatchEvent(new KeyboardEvent('keydown', enter));
+    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, channelKeys: ['id:two'] });
+    expect(triggerLabel.textContent).toBe('Channels');
+    expect(triggerCount.textContent).toBe('1');
+    expect(trigger.getAttribute('aria-label')).toBe('Channels: Alpha');
+    expect(menu.hidden).toBe(false);
+    expect(second.querySelector('input')).toBe(checkbox);
+    expect(list.scrollTop).toBe(12);
+    expect(document.activeElement).toBe(checkbox);
+    expect(input.value).toBe('ALP');
+    checkbox.dispatchEvent(new KeyboardEvent('keydown', { ...enter, repeat: true }));
+    expect(callbacks.changed).toHaveBeenCalledTimes(1);
+    checkbox.dispatchEvent(new KeyboardEvent('keydown', enter));
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    checkbox.dispatchEvent(new KeyboardEvent('keydown', enter));
+
+    checkbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    trigger.click();
+    expect(input.value).toBe('');
+    first.querySelector('input')!.click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, channelKeys: ['id:two', 'id:one'] });
+    find<HTMLButtonElement>('.ytwl-search-channel-clear').click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(triggerCount.hidden).toBe(true);
+    expect(menu.hidden).toBe(false);
+    expect(document.activeElement).toBe(input);
+    find<HTMLInputElement>('.ytwl-search-field input').focus();
+    expect(menu.hidden).toBe(true);
   });
 
   it('applies inline duration presets in one click, syncs narrow chip/clear, and opens the shared popover for extra presets', () => {
@@ -266,7 +324,7 @@ describe('saved-video search controls', () => {
     expect(find<HTMLButtonElement>('.ytwl-search-in-progress').hidden).toBe(true);
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect([...menu.querySelectorAll('button')].map(control => control.textContent)).toEqual([
-      'Playlist order', 'Reverse order', 'Shortest first', 'Longest first',
+      'Best match', 'Playlist order', 'Reverse order', 'Shortest first', 'Longest first',
     ]);
     sort.click();
     [...menu.querySelectorAll('button')].find(control => control.textContent === 'Shortest first')?.click();
@@ -334,7 +392,7 @@ describe('saved-video search controls', () => {
     expect(sort.textContent).toBe('Sort');
     expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
       { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'shuffle' },
-      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'playlist' },
+      DEFAULT_ROW_SEARCH_QUERY,
     );
 
     // Clicking Shuffle again restores Playlist order cleanly
@@ -342,7 +400,7 @@ describe('saved-video search controls', () => {
     expect(shuffle.getAttribute('aria-pressed')).toBe('false');
     expect(callbacks.settingsChanged).toHaveBeenLastCalledWith(
       { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'default' },
-      { ...DEFAULT_ROW_SEARCH_QUERY, order: 'playlist' },
+      DEFAULT_ROW_SEARCH_QUERY,
     );
   });
 
