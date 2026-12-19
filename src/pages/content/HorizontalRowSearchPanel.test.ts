@@ -323,7 +323,7 @@ describe('saved-video search controls', () => {
     const menu = find<HTMLElement>('.ytwl-search-order-menu');
     expect(find<HTMLButtonElement>('.ytwl-search-in-progress').hidden).toBe(true);
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
-    expect([...menu.querySelectorAll('button')].map(control => control.textContent)).toEqual([
+    expect([...menu.querySelectorAll('.ytwl-search-order-options > button')].map(control => control.textContent)).toEqual([
       'Best match', 'Playlist order', 'Reverse order', 'Shortest first', 'Longest first',
     ]);
     sort.click();
@@ -372,7 +372,8 @@ describe('saved-video search controls', () => {
 
     expect(shuffle.getAttribute('aria-pressed')).toBe('true');
     expect(sort.dataset.active).toBe('false');
-    expect([...menu.querySelectorAll('button')].every(control => control.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect([...menu.querySelectorAll('.ytwl-search-order-options > button')]
+      .every(control => control.getAttribute('aria-pressed') === 'false')).toBe(true);
 
     // Selecting an explicit sort turns Shuffle OFF and switches back to base order for sorting
     sort.click();
@@ -402,6 +403,47 @@ describe('saved-video search controls', () => {
       { ...pickPanelFeedSettings(DEFAULT_SETTINGS), videoOrder: 'default' },
       DEFAULT_ROW_SEARCH_QUERY,
     );
+  });
+
+  it('keeps Channels immediately before Shuffle in toolbar order', () => {
+    mount();
+    const channelHost = find('.ytwl-search-channel-host');
+    expect(channelHost.previousElementSibling).toBe(find('.ytwl-search-order-host'));
+    expect(channelHost.nextElementSibling).toBe(find('.ytwl-search-settings'));
+  });
+
+  it('uses the same filter state for actions in the overflow menu and restores focus', () => {
+    mount();
+    const more = find<HTMLButtonElement>('.ytwl-search-more');
+    const duration = find<HTMLButtonElement>('.ytwl-search-overflow-duration');
+    const durationMenu = find<HTMLElement>('.ytwl-search-duration-menu');
+    const shuffle = find<HTMLButtonElement>('.ytwl-search-overflow-shuffle');
+    const reset = find<HTMLButtonElement>('.ytwl-search-overflow-reset');
+    const inProgress = find<HTMLButtonElement>('.ytwl-search-overflow-in-progress');
+
+    more.click();
+    duration.click();
+    expect(more.getAttribute('aria-controls')).toBe(durationMenu.id);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(durationMenu);
+    find<HTMLButtonElement>('.ytwl-duration-popover-chip').click();
+    expect(durationMenu.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+    expect(find('.ytwl-search-duration').getAttribute('data-active')).toBe('true');
+
+    more.click();
+    shuffle.click();
+    expect(find('.ytwl-search-shuffle').getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(more);
+    more.click();
+    inProgress.click();
+    expect(find('.ytwl-search-in-progress').getAttribute('aria-pressed')).toBe('true');
+    more.click();
+    reset.click();
+    expect(reset.hidden).toBe(true);
+    expect(document.activeElement).toBe(find('.ytwl-search-field input'));
+    expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
+    expect(shuffle.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps Shuffle state when clearing search and filters', () => {

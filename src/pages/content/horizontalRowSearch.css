@@ -47,7 +47,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   --ytwl-duration-active-divider: rgba(15, 15, 15, .18);
 }
 
-:is(.ytwl-horizontal-row, .ytwl-full-feed-search) :is(.ytwl-search-trigger, .ytwl-search-menu, .ytwl-search-empty, .ytwl-search-clear, .ytwl-duration-more-label, .ytwl-duration-custom-clear, .ytwl-duration-popover-clear, .ytwl-search-duration-clear, .ytwl-search-in-progress, .ytwl-search-channel-option)[hidden] {
+:is(.ytwl-horizontal-row, .ytwl-full-feed-search) :is(.ytwl-search-trigger, .ytwl-search-menu, .ytwl-search-empty, .ytwl-search-clear, .ytwl-duration-more-label, .ytwl-duration-custom-clear, .ytwl-duration-popover-clear, .ytwl-search-duration-clear, .ytwl-search-in-progress, .ytwl-search-channel-option, .ytwl-search-overflow-reset)[hidden] {
   display: none;
 }
 
@@ -98,6 +98,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   --ytwl-search-compact-width: 320px;
   container: ytwl-search / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   position: relative;
   z-index: 4;
@@ -130,15 +131,15 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-search-toolbar {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: clamp(6px, 1.2cqi, 12px);
   padding-block-start: 8px;
 }
 
-.ytwl-search-filters {
-  display: contents;
+.ytwl-search-toolbar:has(.ytwl-search-error) {
+  flex-wrap: wrap;
 }
 
 .ytwl-search-toolbar :is(button, input),
@@ -164,10 +165,10 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  flex: 1 1 144px;
+  flex: 1 1 0;
   gap: 8px;
-  min-width: min(144px, 100%);
-  max-width: 296px;
+  min-width: 0;
+  max-inline-size: 300px;
   height: 40px;
   padding-block: 0;
   padding-inline: 16px 8px;
@@ -578,6 +579,10 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   height: 14px;
 }
 
+.ytwl-search-channel .ytwl-search-icon-channel {
+  display: none;
+}
+
 .ytwl-search-channel:disabled {
   opacity: .6;
   cursor: default;
@@ -607,7 +612,6 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   --ytwl-channel-option-height: 36px;
   --ytwl-channel-focus: color-mix(in srgb, var(--ytwl-search-ink) 53%, var(--ytwl-search-menu));
   --ytwl-channel-hover: color-mix(in srgb, var(--ytwl-search-ink) 7%, var(--ytwl-search-menu));
-  inset-inline: 0 auto;
   width: min(var(--ytwl-search-compact-width), 100cqi);
   padding: 0;
   gap: 0;
@@ -1039,6 +1043,12 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   color: inherit;
 }
 
+.ytwl-search-duration-label {
+  max-inline-size: 104px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ytwl-search-duration-chip-group[data-active='true'] .ytwl-search-duration:hover {
   background: var(--ytwl-duration-active-hover);
 }
@@ -1115,9 +1125,18 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-search-more,
-.ytwl-search-narrow-in-progress,
-.ytwl-search-narrow-divider {
+.ytwl-search-overflow-filters,
+.ytwl-search-overflow-duration,
+.ytwl-search-overflow-actions {
   display: none;
+}
+
+.ytwl-search-overflow-filters::after,
+.ytwl-search-overflow-actions::before {
+  content: '';
+  block-size: 1px;
+  margin: 4px;
+  background: var(--ytwl-search-divider);
 }
 
 .ytwl-search-empty {
@@ -1144,9 +1163,13 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   background: var(--ytwl-search-control);
 }
 
-@container ytwl-search (width <= 1080px) {
+/* Leave room for text entry even when the duration and sort labels show active selections. */
+@container ytwl-search (width <= 1280px) {
   .ytwl-search-duration-inline { display: none; }
   .ytwl-search-duration-chip-group { display: inline-flex; }
+}
+
+@container ytwl-search (width <= 1080px) {
   .ytwl-search-count {
     position: absolute;
     width: 1px;
@@ -1155,38 +1178,60 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   }
 }
 
-@container ytwl-search (width <= 840px) {
-  .ytwl-search-toolbar { position: relative; gap: 8px; }
-  .ytwl-search-field { max-width: var(--ytwl-search-compact-width); }
-  .ytwl-search-filters {
-    display: flex;
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: inherit;
-    order: 1;
-  }
-  .ytwl-search-channel-host,
-  .ytwl-search-duration-host,
-  .ytwl-search-order-host { position: static; }
-}
-
-@container ytwl-search (width <= 550px) {
-  .ytwl-search-in-progress { display: none; }
-  .ytwl-search-narrow-in-progress { display: flex; }
-  .ytwl-search-narrow-divider { display: block; }
-  .ytwl-search-sort { display: none; }
-  .ytwl-search-more { display: flex; }
+@container ytwl-search (width <= 900px) {
+  .ytwl-search-field { padding-inline: 8px 4px; gap: 4px; }
+  .ytwl-search-clear { width: 24px; }
+  .ytwl-search-duration-host { position: static; }
+  .ytwl-search-duration-label { max-inline-size: 72px; }
+  .ytwl-search-toolbar .ytwl-search-duration-clear { display: none; }
+  .ytwl-search-duration-chip-group[data-active='true'] .ytwl-search-duration { border-radius: inherit; }
   .ytwl-search-shuffle { width: 32px; padding: 0; }
   .ytwl-search-shuffle-label { display: none; }
+  .ytwl-search-channel-host { position: static; }
+}
+
+@container ytwl-search (width <= 750px) {
+  .ytwl-search-in-progress { display: none; }
+  .ytwl-search-overflow-filters:has(.ytwl-search-overflow-in-progress) {
+    display: grid;
+    gap: 2px;
+  }
+  .ytwl-search-toolbar .ytwl-search-sort[data-in-progress='true'] {
+    background: var(--ytwl-search-ink);
+    color: var(--ytwl-search-page);
+  }
+}
+
+@container ytwl-search (width <= 620px) {
+  .ytwl-search-sort { display: none; }
+  .ytwl-search-more { display: flex; }
+  .ytwl-search-order-host { position: static; }
   .ytwl-search-toolbar .ytwl-search-more[data-sorted='true'] {
     background: var(--ytwl-search-ink);
     color: var(--ytwl-search-page);
   }
 }
 
-@container ytwl-search (width <= 360px) {
-  .ytwl-search-toolbar { gap: 6px; }
+@container ytwl-search (width <= 550px) {
+  .ytwl-search-toolbar .ytwl-search-clear-all { display: none; }
+  .ytwl-search-overflow-actions:has(.ytwl-search-overflow-reset:not([hidden])) {
+    display: grid;
+    gap: 2px;
+  }
+  .ytwl-search-overflow-shuffle { display: none; }
+}
+
+@container ytwl-search (width <= 480px) {
+  .ytwl-search-settings { display: none; }
+  .ytwl-search-overflow-actions { display: grid; gap: 2px; }
+  .ytwl-search-overflow-shuffle { display: flex; }
+  .ytwl-search-toolbar .ytwl-search-more[data-shuffled='true'] {
+    background: var(--ytwl-search-ink);
+    color: var(--ytwl-search-page);
+  }
+}
+
+@container ytwl-search (width <= 430px) {
   .ytwl-search-duration,
   .ytwl-search-duration-chip-group[data-active='true'] .ytwl-search-duration {
     min-width: 0;
@@ -1195,8 +1240,32 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
     border-radius: 8px;
   }
   .ytwl-search-duration-label,
-  .ytwl-search-duration .ytwl-search-icon-down,
-  .ytwl-search-toolbar .ytwl-search-duration-clear { display: none; }
+  .ytwl-search-duration .ytwl-search-icon-down { display: none; }
+}
+
+@container ytwl-search (width <= 365px) {
+  .ytwl-search-toolbar .ytwl-search-channel {
+    inline-size: 32px;
+    justify-content: center;
+    padding: 0;
+  }
+  .ytwl-search-channel :is(.ytwl-search-channel-label, .ytwl-search-channel-badge, .ytwl-search-icon-down) { display: none; }
+  .ytwl-search-channel .ytwl-search-icon-channel { display: block; }
+}
+
+@container ytwl-search (width <= 300px) {
+  .ytwl-search-duration-host { display: contents; }
+  .ytwl-search-duration-host .ytwl-search-duration-chip-group { display: none; }
+  .ytwl-search-overflow-filters { display: grid; gap: 2px; }
+  .ytwl-search-overflow-duration { display: flex; }
+  .ytwl-search-toolbar .ytwl-search-more[data-duration='true'] {
+    background: var(--ytwl-search-ink);
+    color: var(--ytwl-search-page);
+  }
+}
+
+@container ytwl-search (width <= 245px) {
+  .ytwl-search-field .ytwl-search-icon-loupe { display: none; }
 }
 
 @media (pointer: coarse) {

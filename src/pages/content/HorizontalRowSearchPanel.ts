@@ -116,6 +116,14 @@ function chevronIcon(direction: 'up' | 'down'): SVGSVGElement {
   return glyph;
 }
 
+function channelIcon(): SVGSVGElement {
+  const glyph = svgIcon('ytwl-search-icon-channel', '0 0 16 16', '1.4');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M10.5 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM3 13.5v-1a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v1');
+  glyph.append(path);
+  return glyph;
+}
+
 function shuffleIcon(): SVGSVGElement {
   const namespace = 'http://www.w3.org/2000/svg';
   const glyph = svgIcon('ytwl-search-icon-shuffle', '0 0 16 16', '1.4');
@@ -149,7 +157,10 @@ export class HorizontalRowSearchPanel {
   private readonly durationClear = button('ytwl-search-duration-clear', '');
   private readonly durationControl: DurationRangeControl;
   private readonly inProgressButton = button('ytwl-search-chip ytwl-search-in-progress', 'In progress');
-  private readonly narrowInProgressButton = button('ytwl-search-option ytwl-search-narrow-in-progress', 'In progress');
+  private readonly overflowInProgress = button('ytwl-search-option ytwl-search-overflow-in-progress', 'In progress');
+  private readonly overflowDuration = button('ytwl-search-option ytwl-search-overflow-duration', 'Duration…');
+  private readonly overflowShuffle = button('ytwl-search-option ytwl-search-overflow-shuffle', 'Shuffle');
+  private readonly overflowReset = button('ytwl-search-option ytwl-search-overflow-reset', 'Reset search and filters');
   private readonly sort = button('ytwl-search-chip ytwl-search-sort', '');
   private readonly sortLabel = element('span', 'ytwl-search-sort-label');
   private readonly more = button('ytwl-search-chip ytwl-search-more', '');
@@ -219,7 +230,7 @@ export class HorizontalRowSearchPanel {
     channelLabel.textContent = 'Channels';
     const channelCount = element('span', 'ytwl-search-channel-badge');
     channelCount.setAttribute('aria-hidden', 'true');
-    this.channel.append(channelLabel, channelCount, chevronIcon('down'));
+    this.channel.append(channelIcon(), channelLabel, channelCount, chevronIcon('down'));
     this.channelPicker = new ChannelPicker(`${id}-channel`, this.channel, channelCount, searchIcon(), signal, () => this.notifyChanged());
     this.setChannelVideos(options.channelVideos);
     const channelHost = element('div', 'ytwl-search-menu-host ytwl-search-channel-host');
@@ -250,6 +261,7 @@ export class HorizontalRowSearchPanel {
     this.durationChipGroup.append(this.duration, this.durationClear);
 
     this.durationMenu.id = `${id}-duration`;
+    this.durationMenu.tabIndex = -1;
     this.durationMenu.setAttribute('role', 'group');
     this.durationMenu.setAttribute('aria-label', 'Duration');
     this.durationMenu.append(this.durationControl.popoverElement);
@@ -270,24 +282,33 @@ export class HorizontalRowSearchPanel {
     this.sort.append(this.sortLabel, chevronIcon('down'));
     this.sortStatus.id = `${id}-order-status`;
     this.more.append(icon('ytwl-search-icon-more'));
-    this.more.setAttribute('aria-label', 'Sort');
-    this.more.title = 'Sort';
+    this.more.setAttribute('aria-label', 'More saved video controls');
+    this.more.title = 'More saved video controls';
     this.sort.setAttribute('aria-describedby', this.sortStatus.id);
     this.more.setAttribute('aria-describedby', this.sortStatus.id);
     this.orderMenu.id = `${id}-order`;
     this.orderMenu.setAttribute('role', 'group');
     this.orderMenu.setAttribute('aria-label', 'Sort');
     const orderOptions = element('div', 'ytwl-search-order-options');
+    const overflowFilters = element('div', 'ytwl-search-overflow-filters');
+    overflowFilters.append(this.overflowDuration);
     if (this.hasInProgress) {
-      this.narrowInProgressButton.addEventListener('click', () => {
+      this.overflowInProgress.addEventListener('click', () => {
         this.inProgress = !this.inProgress;
         this.closeMenu(true);
         this.notifyChanged();
       }, { signal });
-      const narrowDivider = element('div', 'ytwl-search-order-divider ytwl-search-narrow-divider');
-      narrowDivider.setAttribute('role', 'separator');
-      orderOptions.append(this.narrowInProgressButton, narrowDivider);
+      overflowFilters.append(this.overflowInProgress);
     }
+    this.overflowDuration.addEventListener('click', () => {
+      this.setMenu('duration', this.more);
+      this.durationMenu.focus({ preventScroll: true });
+    }, { signal });
+    this.overflowReset.addEventListener('click', () => {
+      this.closeMenu();
+      this.reset();
+    }, { signal });
+    orderOptions.append(overflowFilters);
     for (let groupIndex = 0; groupIndex < ORDER_GROUPS.length; groupIndex++) {
       const group = ORDER_GROUPS[groupIndex];
       if (groupIndex > 0) {
@@ -304,6 +325,9 @@ export class HorizontalRowSearchPanel {
         orderOptions.append(control);
       }
     }
+    const overflowActions = element('div', 'ytwl-search-overflow-actions');
+    overflowActions.append(this.overflowShuffle, this.overflowReset);
+    orderOptions.append(overflowActions);
     this.orderMenu.append(orderOptions);
     orderHost.append(this.sort, this.more, this.sortStatus, this.orderMenu);
 
@@ -314,11 +338,16 @@ export class HorizontalRowSearchPanel {
     this.shuffle.append(shuffleIcon(), this.shuffleLabel);
     this.shuffle.setAttribute('aria-label', 'Shuffle saved videos');
     this.shuffle.title = 'Shuffle saved videos';
-    this.shuffle.addEventListener('click', () => {
+    const toggleShuffle = (): void => {
       this.updateFeedSettings(
         { videoOrder: this.feedSettings.videoOrder === 'shuffle' ? 'default' : 'shuffle' },
         { resetOrder: true },
       );
+    };
+    this.shuffle.addEventListener('click', toggleShuffle, { signal });
+    this.overflowShuffle.addEventListener('click', () => {
+      this.closeMenu(true);
+      toggleShuffle();
     }, { signal });
     settingsGroup.append(this.shuffle);
 
@@ -331,9 +360,10 @@ export class HorizontalRowSearchPanel {
     this.hide.setAttribute('aria-label', 'Hide saved video controls');
     this.hide.title = 'Hide saved video controls';
     this.hide.append(chevronIcon('up'));
-    const filters = element('div', 'ytwl-search-filters');
-    filters.append(channelHost, durationHost, this.inProgressButton, orderHost, settingsGroup);
-    this.toolbar.append(search, filters, this.visibleCount, this.resetInline, this.status, this.hide);
+    this.toolbar.append(
+      search, durationHost, this.inProgressButton, orderHost, channelHost, settingsGroup,
+      this.visibleCount, this.resetInline, this.status, this.hide,
+    );
     const clip = element('div', 'ytwl-search-clip');
     clip.append(this.toolbar);
     this.shell.append(clip);
@@ -434,7 +464,9 @@ export class HorizontalRowSearchPanel {
 
   resize(width: number): void {
     if (this.activeMenu !== 'channel') this.closeMenu();
-    this.input.placeholder = width <= 400 ? 'Search' : 'Search saved videos';
+    this.input.placeholder = width <= 850 ? 'Search' : 'Search saved videos';
+    // The Sort chip also opens the in-progress filter at the matching container breakpoint.
+    this.sort.setAttribute('aria-label', width <= 750 && this.hasInProgress ? 'Sort and filters' : 'Sort');
   }
 
   dispose(): void {
@@ -499,10 +531,16 @@ export class HorizontalRowSearchPanel {
     this.durationMenu.hidden = kind !== 'duration';
     this.durationControl.setMenuOpen(kind === 'duration');
     this.orderMenu.hidden = kind !== 'sort' && kind !== 'more';
+    if (kind === 'sort' || kind === 'more') {
+      const label = this.activeMenuTrigger?.getAttribute('aria-label');
+      this.orderMenu.setAttribute('aria-label', label ?? 'Sort');
+    }
     this.channel.setAttribute('aria-expanded', String(kind === 'channel'));
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
     this.sort.setAttribute('aria-expanded', String(kind === 'sort'));
-    this.more.setAttribute('aria-expanded', String(kind === 'more'));
+    const durationFromOverflow = kind === 'duration' && this.activeMenuTrigger === this.more;
+    this.more.setAttribute('aria-expanded', String(kind === 'more' || durationFromOverflow));
+    this.more.setAttribute('aria-controls', durationFromOverflow ? this.durationMenu.id : this.orderMenu.id);
     if (kind) document.addEventListener('pointerdown', this.closeOnOutsidePointer, { capture: true, signal: this.abort.signal });
     else document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
     this.channelPicker.setOpen(kind === 'channel');
@@ -541,6 +579,8 @@ export class HorizontalRowSearchPanel {
     this.duration.title = durationDescription;
     this.duration.setAttribute('aria-label', durationDescription);
     this.duration.dataset.active = String(hasDuration);
+    this.overflowDuration.textContent = formatDurationRange(range, 'Duration') + '…';
+    this.overflowDuration.setAttribute('aria-label', hasDuration ? `Duration: ${durationDescription}` : 'Duration');
     this.durationChipGroup.dataset.active = String(hasDuration);
     this.durationClear.hidden = !hasDuration;
     if (hasDuration) {
@@ -552,7 +592,7 @@ export class HorizontalRowSearchPanel {
     }
 
     this.inProgressButton.setAttribute('aria-pressed', String(this.inProgress));
-    this.narrowInProgressButton.setAttribute('aria-pressed', String(this.inProgress));
+    this.overflowInProgress.setAttribute('aria-pressed', String(this.inProgress));
 
     const shuffled = this.feedSettings.videoOrder === 'shuffle';
     const explicitSort = !shuffled && this.order !== DEFAULT_ROW_SEARCH_QUERY.order;
@@ -560,6 +600,7 @@ export class HorizontalRowSearchPanel {
       control.setAttribute('aria-pressed', String(!shuffled && value === this.order));
     }
     this.shuffle.setAttribute('aria-pressed', String(shuffled));
+    this.overflowShuffle.setAttribute('aria-pressed', String(shuffled));
 
     const orderItem = ORDER_ITEMS.find(item => item.value === this.order);
     const orderStatusText = shuffled ? 'Shuffled'
@@ -568,9 +609,13 @@ export class HorizontalRowSearchPanel {
     this.sortStatus.textContent = orderStatusText;
     this.sort.title = orderStatusText;
     this.sort.dataset.active = String(explicitSort);
+    this.sort.dataset.inProgress = String(this.inProgress);
     this.more.dataset.sorted = String(explicitSort || this.inProgress);
+    this.more.dataset.shuffled = String(shuffled);
+    this.more.dataset.duration = String(hasDuration);
 
     this.resetInline.hidden = !hasActiveRowQuery(this.currentQuery());
+    this.overflowReset.hidden = this.resetInline.hidden;
   }
 
   private reset(): void {
