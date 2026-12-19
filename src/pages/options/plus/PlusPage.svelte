@@ -215,7 +215,7 @@
             <div class="plus-access-summary">
               <span class="plus-eyebrow">Free plan</span>
               <h3>Your Plus access has ended</h3>
-              <p class="plus-description">Your saved videos are kept. Plus settings have returned to their free defaults.</p>
+              <p class="plus-description">Plus settings have returned to their free defaults.</p>
               <button class="plus-text-button plus-inline-action" type="button" onclick={onBack}>Continue with Free</button>
             </div>
           {:else if flow.account && !hasCheckout}
