@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Keep thumbnail actions behind open toolbar menus and space duration shortcuts evenly in Scrollable Top Row.
 - Keep saved-video search compact on medium-width pages and make channel checkmarks easier to read.
 - Give the search icon and text more room inside the search field in narrower desktop windows.
+- Match the saved-video search focus border to the neutral focus color of the channel picker.
 - Keep Chrome contact autofill suggestions out of the saved-video and channel search fields.
 - Keep Reset close to the result count in the wide saved-video toolbar.
 - Keep saved-video search controls the same size with mouse and touch input on desktop YouTube.
