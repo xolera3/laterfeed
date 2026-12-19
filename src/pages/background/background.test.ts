@@ -778,23 +778,27 @@ describe('background service worker', () => {
   });
 
   describe('chrome.alarms.onAlarm', () => {
+    function fireAlarm(name: string): void {
+      alarmListener({ name, scheduledTime: 123, persistAcrossSessions: true });
+    }
+
     it('waits for storage readiness before handling an alarm', async () => {
       let release: (() => void) | undefined;
       vi.mocked(storageAccess.ensureStorageAccess).mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve; }));
-      alarmListener({ name: profileSyncAlarmName(QUICK_ALARM_NAME, 'account-a||'), scheduledTime: 123 });
+      fireAlarm(profileSyncAlarmName(QUICK_ALARM_NAME, 'account-a||'));
       expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
       release?.();
       await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick', 'account-a||'));
     });
 
     it('dispatches a session renewal alarm without starting a playlist sync', async () => {
-      alarmListener({ name: identity.SESSION_RENEWAL_ALARM, scheduledTime: 123 });
+      fireAlarm(identity.SESSION_RENEWAL_ALARM);
       await vi.waitFor(() => expect(identity.handleSessionRenewalAlarm).toHaveBeenCalledOnce());
       expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
     });
 
     it('triggers quick sync on QUICK_ALARM_NAME', async () => {
-      alarmListener({ name: profileSyncAlarmName(QUICK_ALARM_NAME, 'account-a||'), scheduledTime: 123 });
+      fireAlarm(profileSyncAlarmName(QUICK_ALARM_NAME, 'account-a||'));
 
       await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('quick', 'alarm-quick', 'account-a||'));
     });
@@ -803,7 +807,7 @@ describe('background service worker', () => {
       const err = new Error('Quick sync fail');
       vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
 
-      alarmListener({ name: profileSyncAlarmName(QUICK_ALARM_NAME, 'account-a||'), scheduledTime: 123 });
+      fireAlarm(profileSyncAlarmName(QUICK_ALARM_NAME, 'account-a||'));
 
       await vi.waitFor(() => {
         expect(bgLogger.error).toHaveBeenCalledWith(
@@ -815,20 +819,20 @@ describe('background service worker', () => {
     });
 
     it('triggers full sync on FULL_ALARM_NAME with alarm-full trigger', async () => {
-      alarmListener({ name: profileSyncAlarmName(FULL_ALARM_NAME, 'account-a||'), scheduledTime: 123 });
+      fireAlarm(profileSyncAlarmName(FULL_ALARM_NAME, 'account-a||'));
 
       await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'alarm-full', 'account-a||'));
     });
 
     it('triggers full sync on FULL_SYNC_RETRY_ALARM_NAME with retry trigger', async () => {
-      alarmListener({ name: profileSyncAlarmName(FULL_SYNC_RETRY_ALARM_NAME, 'account-a||'), scheduledTime: 123 });
+      fireAlarm(profileSyncAlarmName(FULL_SYNC_RETRY_ALARM_NAME, 'account-a||'));
 
       await vi.waitFor(() => expect(syncRunner.runSingleSync).toHaveBeenCalledWith('full', 'retry', 'account-a||'));
     });
 
     it('ignores legacy alarms with no profile owner', async () => {
-      alarmListener({ name: 'yt-wl-install-full-sync', scheduledTime: 123 });
-      alarmListener({ name: FULL_ALARM_NAME, scheduledTime: 123 });
+      fireAlarm('yt-wl-install-full-sync');
+      fireAlarm(FULL_ALARM_NAME);
       await Promise.resolve();
       expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
     });
@@ -837,7 +841,7 @@ describe('background service worker', () => {
       const err = new Error('Full sync fail');
       vi.mocked(syncRunner.runSingleSync).mockRejectedValueOnce(err);
 
-      alarmListener({ name: profileSyncAlarmName(FULL_ALARM_NAME, 'account-a||'), scheduledTime: 123 });
+      fireAlarm(profileSyncAlarmName(FULL_ALARM_NAME, 'account-a||'));
 
       await vi.waitFor(() => {
         expect(bgLogger.error).toHaveBeenCalledWith(
@@ -849,7 +853,7 @@ describe('background service worker', () => {
     });
 
     it('ignores unrecognized alarms', () => {
-      alarmListener({ name: 'unrelated-alarm', scheduledTime: 123 });
+      fireAlarm('unrelated-alarm');
 
       expect(syncRunner.runSingleSync).not.toHaveBeenCalled();
     });
@@ -866,7 +870,7 @@ describe('background service worker', () => {
     });
 
     it('clears InnerTube cache and cached remote config, resets failures, sets up alarms, and refreshes remote config on update', async () => {
-      installedListener({ reason: 'update' });
+      installedListener({ reason: 'update', previousVersion: '1.1.0' });
 
       await vi.waitFor(() => {
         expect(innertubeCache.clearInnertubeContextCache).toHaveBeenCalledTimes(1);

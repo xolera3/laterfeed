@@ -37,7 +37,7 @@ function deferred<T>() {
 
 function senderTab(id = 12): chrome.tabs.Tab {
   return { id, active: true, index: 0, pinned: false, highlighted: true, windowId: 1,
-    incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1 };
+    incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1, lastAccessed: 0 };
 }
 
 function tabApi(url: string, reply: unknown = { sessionIndex: 1, dataSyncId: ACCOUNT_B, accountName: 'Work' }) {

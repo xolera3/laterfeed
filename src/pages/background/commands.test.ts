@@ -25,7 +25,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(hasPlusAccess).mockResolvedValue(true);
   tabSession = session;
-  tabs = [{ id: 101, url: 'https://www.youtube.com/', active: true, index: 0, pinned: false, highlighted: true, windowId: 1, incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1 }];
+  tabs = [{ id: 101, url: 'https://www.youtube.com/', active: true, index: 0, pinned: false, highlighted: true, windowId: 1,
+    incognito: false, selected: true, discarded: false, frozen: false, autoDiscardable: true, groupId: -1, lastAccessed: 0 }];
   sendMessage = vi.fn((_tabId: number, message: { type: string }) => Promise.resolve(message.type === 'GET_ACCOUNT_SESSION' ? tabSession : undefined));
   reload = vi.fn(() => Promise.resolve());
   vi.mocked(storage.loadSettings).mockResolvedValue({ ...DEFAULT_SETTINGS });
