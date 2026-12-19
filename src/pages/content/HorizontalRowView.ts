@@ -53,6 +53,8 @@ const STYLE = `
 .ytwl-horizontal-row { position:relative; display:flow-root; flex:none; margin:0 auto 12px; visibility:hidden; }
 .ytwl-horizontal-carousel {
   position:relative;
+  /* Keep native thumbnail hover controls below the toolbar menus. */
+  isolation:isolate;
   display:flow-root;
   margin-block-start:max(var(--ytwl-row-native-top-padding, 0px), var(--ytwl-row-trigger-lane, 0px),
     calc(var(--ytwl-row-card-outset, 0px) + 12px));

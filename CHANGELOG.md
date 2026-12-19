@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Filter saved videos by one or more channels in Scrollable Top Row and Full Feed. The searchable picker lists channels by saved-video count.
 
 ### Fixed
+- Keep thumbnail actions behind open toolbar menus and space duration shortcuts evenly in Scrollable Top Row.
+- Keep saved-video search compact on medium-width pages and make channel checkmarks easier to read.
 - Scrolling to saved videos with longer titles in Scrollable Top Row keeps the YouTube recommendations below in place.
 - The Scrollable Top Row toolbar waits for the YouTube Home controls and feed during startup so the collapsed button appears in position.
 - Keep saved-video search usable on narrow pages and honor playlist order when selected explicitly.

@@ -331,10 +331,9 @@ export class HorizontalRowSearchPanel {
     this.hide.setAttribute('aria-label', 'Hide saved video controls');
     this.hide.title = 'Hide saved video controls';
     this.hide.append(chevronIcon('up'));
-    this.toolbar.append(
-      search, channelHost, durationHost, this.inProgressButton, orderHost, settingsGroup,
-      this.visibleCount, this.resetInline, this.status, this.hide,
-    );
+    const filters = element('div', 'ytwl-search-filters');
+    filters.append(channelHost, durationHost, this.inProgressButton, orderHost, settingsGroup);
+    this.toolbar.append(search, filters, this.visibleCount, this.resetInline, this.status, this.hide);
     const clip = element('div', 'ytwl-search-clip');
     clip.append(this.toolbar);
     this.shell.append(clip);

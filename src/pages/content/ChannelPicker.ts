@@ -45,7 +45,7 @@ export class ChannelPicker {
     this.input.setAttribute('aria-label', 'Search channels');
     this.clear.className = 'ytwl-search-channel-clear';
     this.clear.type = 'button';
-    this.clear.textContent = 'Clear';
+    this.clear.textContent = 'Clear all';
     this.clear.setAttribute('aria-label', 'Clear channel selection');
     field.append(searchIcon, this.input);
     header.append(field, this.clear);
@@ -64,7 +64,8 @@ export class ChannelPicker {
     this.list.addEventListener('change', event => {
       const checkbox = event.target;
       if (!(checkbox instanceof HTMLInputElement)) return;
-      this.setSelection(checkbox.checked
+      // The browser already toggled this checkbox. Only external changes need a full sync.
+      this.updateSelection(checkbox.checked
         ? [...this.selected, checkbox.value]
         : this.selected.filter(key => key !== checkbox.value));
       this.changed();
@@ -98,10 +99,14 @@ export class ChannelPicker {
   }
 
   setSelection(keys: readonly string[]): void {
-    this.selected = keys;
     const selected = new Set(keys);
     for (const { key, checkbox } of this.rows ?? []) checkbox.checked = selected.has(key);
-    this.clear.disabled = selected.size === 0;
+    this.updateSelection(keys);
+  }
+
+  private updateSelection(keys: readonly string[]): void {
+    this.selected = keys;
+    this.clear.disabled = keys.length === 0;
     this.renderTrigger();
   }
 
@@ -154,7 +159,6 @@ export class ChannelPicker {
       return { label, checkbox, key, searchName: normalizeSearchText(name) };
     });
     this.rows = rows;
-    this.list.style.setProperty('--ytwl-channel-rows', String(Math.max(2, rows.length)));
     this.list.replaceChildren(...rows.map(row => row.label), this.empty);
     this.filterRows();
   }
@@ -163,8 +167,9 @@ export class ChannelPicker {
     const words = searchWords(this.input.value);
     let hasMatches = false;
     for (const { label, searchName } of this.rows ?? []) {
-      label.hidden = !words.every(word => searchName.includes(word));
-      hasMatches ||= !label.hidden;
+      const hidden = !words.every(word => searchName.includes(word));
+      if (label.hidden !== hidden) label.hidden = hidden;
+      hasMatches ||= !hidden;
     }
     this.empty.textContent = hasMatches ? '' : (words.length ? 'No matching channels' : 'No channels available');
     this.list.scrollTop = 0;

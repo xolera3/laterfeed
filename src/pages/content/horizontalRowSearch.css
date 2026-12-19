@@ -95,6 +95,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-search-shell {
+  --ytwl-search-compact-width: 320px;
   container: ytwl-search / inline-size;
   display: grid;
   grid-template-rows: 1fr;
@@ -134,6 +135,10 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   align-items: center;
   gap: 12px;
   padding-block-start: 8px;
+}
+
+.ytwl-search-filters {
+  display: contents;
 }
 
 .ytwl-search-toolbar :is(button, input),
@@ -278,7 +283,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-duration-control .ytwl-duration-clock {
-  margin-inline: 5px 3px;
+  margin-inline: 7px 5px;
   color: var(--ytwl-search-muted);
   transition: color 120ms ease;
 }
@@ -288,17 +293,20 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-duration-presets {
-  display: inline-flex;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
 }
 
 .ytwl-search-toolbar .ytwl-duration-preset {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 26px;
-  padding: 0 7px;
+  padding: 0 5px;
   border-radius: 6px;
   background: transparent;
   color: var(--ytwl-search-ink);
@@ -308,6 +316,15 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transition: background-color 110ms ease, color 110ms ease;
+}
+
+.ytwl-duration-preset + .ytwl-duration-preset::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -3px;
+  height: 12px;
+  width: 1px;
+  background: var(--ytwl-search-divider);
 }
 
 .ytwl-duration-control[data-active='true'] .ytwl-duration-preset[aria-pressed='false'] {
@@ -529,7 +546,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 
 .ytwl-search-error {
   flex: 1 0 100%;
-  order: 1;
+  order: 2;
   color: var(--ytwl-search-muted);
 }
 
@@ -587,12 +604,11 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-search-channel-menu {
-  --ytwl-channel-option-height: 34px;
-  --ytwl-channel-row-gap: 3px;
+  --ytwl-channel-option-height: 36px;
   --ytwl-channel-focus: color-mix(in srgb, var(--ytwl-search-ink) 53%, var(--ytwl-search-menu));
   --ytwl-channel-hover: color-mix(in srgb, var(--ytwl-search-ink) 7%, var(--ytwl-search-menu));
   inset-inline: 0 auto;
-  width: min(280px, 100cqi);
+  width: min(var(--ytwl-search-compact-width), 100cqi);
   padding: 0;
   gap: 0;
   border-radius: 14px;
@@ -602,8 +618,8 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 .ytwl-search-channel-header {
   display: flex;
   align-items: stretch;
-  gap: 6px;
-  padding: 9px 9px 8px;
+  gap: 8px;
+  padding: 10px;
   border-block-end: 1px solid var(--ytwl-search-divider);
 }
 
@@ -661,10 +677,13 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   }
 }
 
-.ytwl-search-channel-clear {
+.ytwl-search-toolbar .ytwl-search-channel-clear {
   padding-inline: 8px;
   border-radius: 8px;
   background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 @media (hover: hover) {
@@ -687,14 +706,8 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 }
 
 .ytwl-search-channel-list {
-  min-block-size: var(--ytwl-channel-option-height);
-  block-size: min(
-    calc(var(--ytwl-channel-rows, 1) * (var(--ytwl-channel-option-height) + var(--ytwl-channel-row-gap)) - var(--ytwl-channel-row-gap)),
-    220px,
-    36vh
-  );
-  margin-block: 5px 7px;
-  margin-inline: 5px;
+  max-block-size: min(252px, 36vh);
+  margin: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -709,22 +722,40 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   min-block-size: var(--ytwl-channel-option-height);
   gap: 10px;
   box-sizing: border-box;
-  margin-block-end: var(--ytwl-channel-row-gap);
-  padding: 6px 9px;
+  padding: 6px 10px;
   border-radius: 8px;
   cursor: pointer;
 }
 
-.ytwl-search-channel-option:last-of-type {
-  margin-block-end: 0;
+.ytwl-search-channel-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: inherit;
 }
 
-.ytwl-search-channel-option input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--ytwl-search-ink);
-  cursor: inherit;
+@media (forced-colors: none) {
+  .ytwl-search-channel-option input {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid var(--ytwl-search-muted);
+    border-radius: 4px;
+  }
+
+  .ytwl-search-channel-option input:checked {
+    border-color: transparent;
+    background: var(--ytwl-search-ink);
+  }
+
+  .ytwl-search-channel-option input:checked::before {
+    content: '';
+    width: 8px;
+    height: 4px;
+    border: solid var(--ytwl-search-page);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
 }
 
 .ytwl-search-channel-option input:focus-visible {
@@ -748,6 +779,7 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
 .ytwl-search-channel-list:has(.ytwl-search-channel-empty:not(:empty)) {
   display: grid;
   place-items: center;
+  min-block-size: 72px;
 }
 
 .ytwl-search-duration-menu {
@@ -1123,17 +1155,20 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   }
 }
 
-@container ytwl-search (width <= 780px) {
+@container ytwl-search (width <= 840px) {
   .ytwl-search-toolbar { position: relative; gap: 8px; }
-  .ytwl-search-field { flex-basis: 100%; max-width: none; }
+  .ytwl-search-field { max-width: var(--ytwl-search-compact-width); }
+  .ytwl-search-filters {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: inherit;
+    order: 1;
+  }
   .ytwl-search-channel-host,
   .ytwl-search-duration-host,
   .ytwl-search-order-host { position: static; }
-}
-
-@container ytwl-search (width <= 400px) {
-  .ytwl-search-field { max-width: calc(100% - 56px); }
-  .ytwl-search-toolbar .ytwl-search-clear-all { position: absolute; inset-block-start: 14px; inset-inline-end: 0; }
 }
 
 @container ytwl-search (width <= 550px) {
