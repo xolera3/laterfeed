@@ -10,7 +10,7 @@ interface ChannelRow {
   searchName: string;
 }
 
-/** Search and selection stay independent of the feed results behind this popover. */
+/** Picker search and selection stay independent of the counts supplied by the toolbar. */
 export class ChannelPicker {
   readonly menu = document.createElement('div');
   private readonly input = document.createElement('input');
@@ -113,18 +113,16 @@ export class ChannelPicker {
 
   setOptions(options: readonly ChannelOption[]): void {
     this.options = options;
-    this.rows = undefined;
     this.renderTrigger();
-    if (!this.menu.hidden) this.renderRows();
+    if (this.menu.hidden) this.rows = undefined;
+    else this.renderRows();
   }
 
-  setOpen(open: boolean): void {
-    if (open === !this.menu.hidden) return;
-    this.menu.hidden = !open;
-    if (!open) return;
+  focusOnOpen(): void {
     this.input.value = '';
     if (this.rows) this.filterRows();
     else this.renderRows();
+    this.list.scrollTop = 0;
     this.input.focus({ preventScroll: true });
   }
 
@@ -140,6 +138,8 @@ export class ChannelPicker {
   }
 
   private renderRows(): void {
+    const focusedKey = this.rows?.find(({ checkbox }) => checkbox === document.activeElement)?.key;
+    const scrollTop = this.list.scrollTop;
     const selected = new Set(this.selected);
     const rows = this.options.map(({ key, name, count }): ChannelRow => {
       const label = document.createElement('label');
@@ -155,13 +155,18 @@ export class ChannelPicker {
       number.className = 'ytwl-search-channel-count';
       number.textContent = numberFormat.format(count);
       checkbox.setAttribute('aria-label', name);
-      checkbox.setAttribute('aria-description', `${number.textContent} saved ${count === 1 ? 'video' : 'videos'}`);
+      checkbox.setAttribute('aria-description', `${number.textContent} matching ${count === 1 ? 'video' : 'videos'}`);
       label.append(checkbox, title, number);
       return { label, checkbox, key, searchName: normalizeSearchText(name) };
     });
     this.rows = rows;
     this.list.replaceChildren(...rows.map(row => row.label), this.empty);
     this.filterRows();
+    this.list.scrollTop = scrollTop;
+    if (focusedKey) {
+      const focused = rows.find(row => row.key === focusedKey && !row.label.hidden);
+      (focused?.checkbox ?? this.input).focus({ preventScroll: true });
+    }
   }
 
   private filterRows(): void {

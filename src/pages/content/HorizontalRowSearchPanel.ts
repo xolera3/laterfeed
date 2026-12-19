@@ -23,6 +23,8 @@ import type { CachedVideo } from '../../shared/types';
 
 const COUNT_ANNOUNCEMENT_DELAY_MS = 220;
 const NUMBER_FORMAT = new Intl.NumberFormat('en');
+const MENU_GAP = 6;
+const MENU_VIEWPORT_GUTTER = 8;
 
 const ORDER_GROUPS: ReadonlyArray<ReadonlyArray<{
   readonly value: RowSortOrder;
@@ -171,8 +173,11 @@ export class HorizontalRowSearchPanel {
   private readonly empty = element('div', 'ytwl-search-empty');
   private readonly abort = new AbortController();
   private readonly orderChoices: Array<{ value: RowSortOrder; control: HTMLButtonElement }> = [];
+  private readonly menus: Record<MenuKind, HTMLElement>;
   private feedSettings: PanelFeedSettings;
   private readonly hasInProgress: boolean;
+  private channelVideos: readonly CachedVideo[] = [];
+  private channelCountQuery: RowSearchQuery | undefined;
   private activeMenu: OpenMenu | null = null;
   private durationRange: DurationRange | null = null;
   private inProgress = false;
@@ -231,6 +236,11 @@ export class HorizontalRowSearchPanel {
     );
     this.channel.append(channelIcon, channelLabel, channelCount, chevronIcon('down'));
     this.channelPicker = new ChannelPicker(`${id}-channel`, this.channel, channelCount, searchIcon(), signal, () => this.notifyChanged());
+    this.menus = { channel: this.channelPicker.menu, duration: this.durationMenu, order: this.orderMenu };
+    for (const menu of Object.values(this.menus)) {
+      menu.hidden = true;
+      menu.popover = 'manual';
+    }
     this.setChannelVideos(options.channelVideos);
     this.overflowChannel.setAttribute('aria-controls', this.channelPicker.menu.id);
     this.overflowChannel.addEventListener('click', () => {
@@ -441,12 +451,24 @@ export class HorizontalRowSearchPanel {
     this.durationControl.setRange(this.durationRange);
     this.inProgress = query.inProgress;
     this.order = query.order;
+    if (this.activeMenu?.kind === 'channel') this.refreshChannelOptions(query);
     this.renderSelection();
   }
 
   setChannelVideos(videos: readonly CachedVideo[]): void {
-    this.channelPicker.setOptions(collectChannelOptions(videos));
+    this.channelVideos = videos;
+    this.channelCountQuery = undefined;
+    this.refreshChannelOptions(this.currentQuery());
+  }
+
+  private refreshChannelOptions(query: RowSearchQuery): void {
+    const previous = this.channelCountQuery;
+    if (previous && previous.text === query.text && previous.inProgress === query.inProgress
+      && durationRangesEqual(previous.durationRange, query.durationRange)) return;
+    this.channelCountQuery = query;
+    this.channelPicker.setOptions(collectChannelOptions(this.channelVideos, query));
     this.overflowChannel.disabled = this.channel.disabled;
+    if (this.activeMenu?.kind === 'channel' && !this.channelPicker.menu.hidden) this.positionMenu();
   }
 
   showReloadError(): void {
@@ -480,6 +502,7 @@ export class HorizontalRowSearchPanel {
   }
 
   dispose(): void {
+    this.closeMenu();
     this.abort.abort();
     clearTimeout(this.countTimer);
     this.style.remove();
@@ -534,26 +557,82 @@ export class HorizontalRowSearchPanel {
   };
 
   private setMenu(menu: OpenMenu | null): void {
+    const previous = this.activeMenu;
     this.activeMenu = menu;
     const kind = menu?.kind;
     const trigger = menu?.trigger;
-    this.durationMenu.hidden = kind !== 'duration';
+    if (previous && previous.kind !== kind) {
+      const closed = this.menus[previous.kind];
+      if (closed.matches(':popover-open')) closed.hidePopover();
+      closed.hidden = true;
+    }
     this.durationControl.setMenuOpen(kind === 'duration');
-    this.orderMenu.hidden = kind !== 'order';
     if (kind === 'order') {
       const label = this.orderTrigger.getAttribute('aria-label');
       this.orderMenu.setAttribute('aria-label', label ?? 'Sort');
     }
     this.channel.setAttribute('aria-expanded', String(trigger === this.channel));
     this.duration.setAttribute('aria-expanded', String(kind === 'duration'));
-    const openMenu = kind === 'channel' ? this.channelPicker.menu : kind === 'duration' ? this.durationMenu : this.orderMenu;
     const orderExpanded = trigger === this.orderTrigger;
     this.orderTrigger.setAttribute('aria-expanded', String(orderExpanded));
-    this.orderTrigger.setAttribute('aria-controls', (orderExpanded ? openMenu : this.orderMenu).id);
-    if (kind) document.addEventListener('pointerdown', this.closeOnOutsidePointer, { capture: true, signal: this.abort.signal });
-    else document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
-    this.channelPicker.setOpen(kind === 'channel');
+    this.orderTrigger.setAttribute('aria-controls', (orderExpanded && kind ? this.menus[kind] : this.orderMenu).id);
+
+    if (!kind) {
+      document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
+      window.removeEventListener('scroll', this.onMenuScroll, true);
+      window.removeEventListener('resize', this.positionMenu);
+      return;
+    }
+
+    const opened = this.menus[kind];
+    const opening = opened.hidden;
+    if (opening) {
+      if (kind === 'channel') this.refreshChannelOptions(this.currentQuery());
+      opened.hidden = false;
+      if (opened.isConnected) opened.showPopover?.();
+    }
+    if (kind === 'channel' && opening) this.channelPicker.focusOnOpen();
+    const signal = this.abort.signal;
+    document.addEventListener('pointerdown', this.closeOnOutsidePointer, { capture: true, signal });
+    window.addEventListener('scroll', this.onMenuScroll, { capture: true, passive: true, signal });
+    window.addEventListener('resize', this.positionMenu, { signal });
+    this.positionMenu();
   }
+
+  private readonly onMenuScroll = (event: Event): void => {
+    if (this.activeMenu && event.target instanceof Node && this.menus[this.activeMenu.kind].contains(event.target)) return;
+    this.positionMenu();
+  };
+
+  private readonly positionMenu = (): void => {
+    if (!this.activeMenu) return;
+    const { kind, trigger } = this.activeMenu;
+    const menu = this.menus[kind];
+    if (!menu.matches(':popover-open')) return;
+
+    const anchor = trigger.getBoundingClientRect();
+    const toolbar = this.toolbar.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewportHeight = document.documentElement.clientHeight;
+    if (anchor.bottom <= 0 || anchor.top >= viewportHeight) {
+      this.closeMenu();
+      return;
+    }
+    const width = menu.getBoundingClientRect().width;
+    const rtl = getComputedStyle(this.toolbar).direction === 'rtl';
+    const alignStart = kind === 'duration' && trigger !== this.orderTrigger;
+    const start = alignStart === rtl ? anchor.right - width : anchor.left;
+    const minLeft = Math.max(0, toolbar.left);
+    const maxLeft = Math.min(viewportWidth, toolbar.right) - width;
+    const below = viewportHeight - anchor.bottom - MENU_GAP;
+    const above = anchor.top - MENU_GAP;
+    const height = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+    const openAbove = height + MENU_VIEWPORT_GUTTER > below && above > below;
+    menu.style.setProperty('--ytwl-menu-left', `${Math.max(minLeft, Math.min(start, maxLeft))}px`);
+    menu.style.setProperty('--ytwl-menu-top', openAbove ? 'auto' : `${anchor.bottom + MENU_GAP}px`);
+    menu.style.setProperty('--ytwl-menu-bottom', openAbove ? `${viewportHeight - above}px` : 'auto');
+    menu.style.setProperty('--ytwl-menu-max-height', `${Math.max(0, (openAbove ? above : below) - MENU_VIEWPORT_GUTTER)}px`);
+  };
 
   private currentQuery(): RowSearchQuery {
     return {
@@ -566,8 +645,10 @@ export class HorizontalRowSearchPanel {
   }
 
   private notifyChanged(): void {
+    const query = this.currentQuery();
+    if (this.activeMenu?.kind === 'channel') this.refreshChannelOptions(query);
     this.renderSelection();
-    this.callbacks.changed(this.currentQuery());
+    this.callbacks.changed(query);
   }
 
   private updateFeedSettings(patch: Partial<PanelFeedSettings>, options: { resetOrder?: boolean } = {}): void {

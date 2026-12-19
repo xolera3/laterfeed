@@ -562,6 +562,18 @@ html[dark] :is(.ytwl-horizontal-row, .ytwl-full-feed-search) {
   box-shadow: 0 4px 14px #0003;
 }
 
+/* Keep the toolbar's styling while the popover renders outside its clipping ancestors. */
+.ytwl-search-menu:popover-open {
+  position: fixed;
+  inset: var(--ytwl-menu-top, auto) auto var(--ytwl-menu-bottom, auto) var(--ytwl-menu-left, 0px);
+  margin: 0;
+  max-inline-size: calc(100vw - 16px);
+  max-block-size: var(--ytwl-menu-max-height, none);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: inherit;
+}
+
 .ytwl-search-toolbar .ytwl-search-channel {
   inline-size: 140px;
   padding-inline: 8px;

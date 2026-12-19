@@ -161,6 +161,47 @@ describe('saved-video search controls', () => {
     expect(menu.hidden).toBe(true);
   });
 
+  it('counts and orders channels by the current text, duration and progress filters', () => {
+    const video = (title: string, authorName: string, durationText: string, percentDurationWatched = 0) => ({
+      id: title, title, authorName, durationText, percentDurationWatched, thumbnailUrl: '',
+    });
+    const settings = pickPanelFeedSettings(DEFAULT_SETTINGS);
+    const query = { ...DEFAULT_ROW_SEARCH_QUERY, text: 'Rust', channelKeys: ['name:Alpha'], order: 'reverse' } as const;
+    mount({
+      channelVideos: [
+        video('Rust tools', 'Alpha', '6:00'),
+        video('Rust systems', 'Alpha', '40:00', 10),
+        video('Gardening', 'Alpha', '4:00', 20),
+        video('Rust intro', 'Zeta', '5:00', 30),
+        video('Testing Rust', 'Zeta', '7:00', 70),
+      ],
+    });
+    const trigger = find<HTMLButtonElement>('.ytwl-search-channel');
+    const input = find<HTMLInputElement>('.ytwl-search-field input');
+    const options = () => Array.from(root.querySelectorAll('.ytwl-search-channel-option'), label => label.textContent);
+    trigger.click();
+    expect(options()).toEqual(['Alpha3', 'Zeta2']);
+    panel.closeMenu();
+    input.value = 'Rust';
+    input.dispatchEvent(new Event('input'));
+    trigger.click();
+    expect(options()).toEqual(['Alpha2', 'Zeta2']);
+
+    panel.restoreQuery({ ...query, durationRange: { minMinutes: 0, maxMinutes: 10 } }, settings);
+    expect(options()).toEqual(['Zeta2', 'Alpha1']);
+    const alpha = find<HTMLInputElement>('input[value="name:Alpha"]');
+    expect(alpha.checked).toBe(true);
+    alpha.focus();
+    panel.restoreQuery({ ...query, durationRange: { minMinutes: 0, maxMinutes: 10 }, inProgress: true }, settings);
+    expect(options()).toEqual(['Zeta2', 'Alpha0']);
+    const updatedAlpha = find<HTMLInputElement>('input[value="name:Alpha"]');
+    expect(document.activeElement).toBe(updatedAlpha);
+    expect(updatedAlpha.checked).toBe(true);
+    updatedAlpha.click();
+    expect(callbacks.changed).toHaveBeenLastCalledWith(expect.objectContaining({ channelKeys: [] }));
+    expect(options()).toEqual(['Zeta2', 'Alpha0']);
+  });
+
   it('applies inline duration presets in one click, syncs narrow chip/clear, and opens the shared popover for extra presets', () => {
     mount();
     const inlinePresets = [...root.querySelectorAll<HTMLButtonElement>('.ytwl-search-duration-inline .ytwl-duration-preset')];

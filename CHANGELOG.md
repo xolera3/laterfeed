@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Channels shows how many videos match the current search and filters for each channel, with the most matches first.
+
+### Fixed
+- Search toolbar menus stay fully accessible when no saved videos match the filters.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added

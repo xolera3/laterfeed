@@ -83,6 +83,8 @@ interface SearchEntry {
   inProgress: boolean;
 }
 
+type VideoFilters = Pick<RowSearchQuery, 'text' | 'durationRange' | 'inProgress'>;
+
 function parseClockDuration(value: string | undefined): number | null {
   if (!value || !/^\d+(?::[0-5]\d){1,2}$/.test(value)) return null;
   const seconds = value.split(':').reduce((total, part) => total * 60 + Number(part), 0);
@@ -119,22 +121,47 @@ function channelKey(video: CachedVideo): string | undefined {
   if (name) return `name:${name}`;
 }
 
-export function collectChannelOptions(videos: readonly CachedVideo[]): ChannelOption[] {
+export function collectChannelOptions(videos: readonly CachedVideo[], filters: VideoFilters = DEFAULT_ROW_SEARCH_QUERY): ChannelOption[] {
+  const words = searchWords(filters.text);
+  const matches = words.length || filters.durationRange || filters.inProgress ? matchVideoFilters(filters, words) : undefined;
   const channels = new Map<string, ChannelOption>();
   for (const video of videos) {
     const key = channelKey(video);
     if (!key) continue;
     const name = video.authorName?.trim() ?? '';
-    const channel = channels.get(key);
-    if (channel) {
-      channel.count++;
-      channel.name ||= name;
-    } else {
-      channels.set(key, { key, name, count: 1 });
+    let channel = channels.get(key);
+    if (!channel) {
+      channel = { key, name, count: 0 };
+      channels.set(key, channel);
     }
+    channel.name ||= name;
+    if (!matches || matches(searchEntry(video, key))) channel.count++;
   }
   return [...channels.values()].filter(channel => channel.name)
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
+
+function searchEntry(video: CachedVideo, key: string | undefined): SearchEntry {
+  return {
+    video,
+    title: normalizeSearchText(video.title),
+    author: normalizeSearchText(video.authorName),
+    channelKey: key,
+    durationSeconds: video.badgeStyle === BADGE_STYLE_LIVE ? null : parseClockDuration(video.durationText),
+    inProgress: isInProgressVideo(video),
+  };
+}
+
+function matchVideoFilters({ durationRange, inProgress }: VideoFilters, words: readonly string[]): (entry: SearchEntry) => boolean {
+  const minSeconds = durationRange ? durationRange.minMinutes * 60 : 0;
+  const maxSeconds = (durationRange?.maxMinutes ?? Infinity) * 60;
+  return entry => {
+    if (inProgress && !entry.inProgress) return false;
+    if (durationRange && (entry.durationSeconds === null || entry.durationSeconds < minSeconds || entry.durationSeconds > maxSeconds)) {
+      return false;
+    }
+    return words.every(word => entry.title.includes(word) || entry.author.includes(word));
+  };
 }
 
 function matchesAtWordStart(text: string, word: string): boolean {
@@ -156,31 +183,16 @@ export function createRowSearch(
   videos: readonly CachedVideo[],
   videoOrder: PanelFeedSettings['videoOrder'] = 'default',
 ): (query: RowSearchQuery) => { videos: readonly CachedVideo[]; total: number } {
-  const entries = videos.map((video): SearchEntry => ({
-    video,
-    title: normalizeSearchText(video.title),
-    author: normalizeSearchText(video.authorName),
-    channelKey: channelKey(video),
-    durationSeconds: video.badgeStyle === BADGE_STYLE_LIVE ? null : parseClockDuration(video.durationText),
-    inProgress: isInProgressVideo(video),
-  }));
+  const entries = videos.map(video => searchEntry(video, channelKey(video)));
 
   return query => {
     const words = searchWords(query.text);
     const channels = new Set(query.channelKeys);
-    const range = query.durationRange;
-    const minSeconds = range ? range.minMinutes * 60 : null;
-    const maxSeconds = range && range.maxMinutes !== null ? range.maxMinutes * 60 : null;
+    const matchesFilters = matchVideoFilters(query, words);
 
     const matches = entries.filter(entry => {
       if (channels.size > 0 && (!entry.channelKey || !channels.has(entry.channelKey))) return false;
-      if (query.inProgress && !entry.inProgress) return false;
-      if (range !== null) {
-        if (entry.durationSeconds === null) return false;
-        if (minSeconds !== null && entry.durationSeconds < minSeconds) return false;
-        if (maxSeconds !== null && entry.durationSeconds > maxSeconds) return false;
-      }
-      return words.every(word => entry.title.includes(word) || entry.author.includes(word));
+      return matchesFilters(entry);
     });
 
     if (query.order === 'reverse') {
