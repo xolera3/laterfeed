@@ -32,7 +32,6 @@ const ORDER_GROUPS: ReadonlyArray<ReadonlyArray<{
   readonly chipLabel: string;
 }>> = [
   [
-    { value: 'relevance', label: 'Best match', chipLabel: 'Sort' },
     { value: 'playlist', label: 'Playlist order', chipLabel: 'Playlist' },
     { value: 'reverse', label: 'Reverse order', chipLabel: 'Reverse' },
   ],
@@ -696,8 +695,7 @@ export class HorizontalRowSearchPanel {
     this.overflowShuffle.setAttribute('aria-pressed', String(shuffled));
 
     const orderItem = ORDER_ITEMS.find(item => item.value === this.order);
-    const orderStatusText = shuffled ? 'Shuffled'
-      : this.order === 'relevance' && !this.input.value.trim() ? 'Playlist order' : (orderItem?.label ?? 'Playlist order');
+    const orderStatusText = shuffled ? 'Shuffled' : (orderItem?.label ?? 'Playlist order');
     this.sortLabel.textContent = explicitSort ? (orderItem?.chipLabel ?? 'Sort') : 'Sort';
     this.sortStatus.textContent = orderStatusText;
     this.orderTrigger.title = orderStatusText;

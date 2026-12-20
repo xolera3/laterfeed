@@ -379,8 +379,12 @@ describe('saved-video search controls', () => {
     expect(find<HTMLButtonElement>('.ytwl-search-in-progress').hidden).toBe(true);
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect([...menu.querySelectorAll('.ytwl-search-order-options > button')].map(control => control.textContent)).toEqual([
-      'Best match', 'Playlist order', 'Reverse order', 'Shortest first', 'Longest first',
+      'Playlist order', 'Reverse order', 'Shortest first', 'Longest first',
     ]);
+    const playlistOrder = [...menu.querySelectorAll('button')].find(control => control.textContent === 'Playlist order')!;
+    expect(playlistOrder.getAttribute('aria-pressed')).toBe('true');
+    expect(sort.dataset.active).toBe('false');
+    expect(sort.title).toBe('Playlist order');
     sort.click();
     [...menu.querySelectorAll('button')].find(control => control.textContent === 'Shortest first')?.click();
     expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, order: 'shortest' });

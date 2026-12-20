@@ -62,8 +62,6 @@ describe('horizontal row search', () => {
     // Explicit duration sort overrides relevance tiering
     expect(rankedSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust', order: 'shortest' }).videos)
       .toEqual([midWord, channelMatch, exactStart, titleStart]);
-    expect(rankedSearch({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust', order: 'playlist' }).videos)
-      .toEqual([midWord, channelMatch, titleStart, exactStart]);
     expect(createRowSearch([channelMatch, titleStart], 'shuffle')({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'rust' }).videos)
       .toEqual([channelMatch, titleStart]);
   });

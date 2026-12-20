@@ -584,7 +584,7 @@ describe('FullFeedSearch', () => {
     expect(grid.querySelector('.ytwl-full-feed-search')).toBeNull();
   });
 
-  it('remembers Playlist order without replacing an identical result list or resetting pagination', async () => {
+  it('keeps Playlist order as the default without replacing an identical result list or resetting pagination', async () => {
     bridge.videos = Array.from({ length: 20 }, (_, index) => makeVideo(index));
     modifyResponseData(makeInitialData([{ richItemRenderer: {} }]), 'larger feed', context);
     context.feedSession.advanceOffset(16);
@@ -597,7 +597,7 @@ describe('FullFeedSearch', () => {
       .find(button => button.textContent === 'Playlist order');
     playlistOrder!.click();
 
-    expect(context.feedSession.fullFeedSource?.confirmedResult.query?.order).toBe('playlist');
+    expect(context.feedSession.fullFeedSource?.confirmedResult.query).toBeUndefined();
     expect(context.feedSession.fullFeedOffset).toBe(16);
     expect(reloadActions).toHaveLength(0);
   });
