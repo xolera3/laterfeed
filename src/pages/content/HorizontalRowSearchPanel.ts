@@ -527,9 +527,15 @@ export class HorizontalRowSearchPanel {
   }
 
   private selectOrder(value: RowSortOrder): void {
-    this.order = value;
+    const wasShuffled = this.feedSettings.videoOrder === 'shuffle';
+    if (value === 'playlist') {
+      const hasText = Boolean(this.input.value.trim());
+      this.order = !hasText || (!wasShuffled && this.order === 'playlist') ? DEFAULT_ROW_SEARCH_QUERY.order : 'playlist';
+    } else {
+      this.order = value;
+    }
     this.closeMenu(true);
-    if (this.feedSettings.videoOrder === 'shuffle') {
+    if (wasShuffled) {
       this.updateFeedSettings({ videoOrder: 'default' });
       return;
     }
@@ -644,6 +650,9 @@ export class HorizontalRowSearchPanel {
   }
 
   private notifyChanged(): void {
+    if (!this.input.value.trim() && this.order === 'playlist') {
+      this.order = DEFAULT_ROW_SEARCH_QUERY.order;
+    }
     const query = this.currentQuery();
     if (this.activeMenu?.kind === 'channel') this.refreshChannelOptions(query);
     this.renderSelection();
@@ -686,16 +695,22 @@ export class HorizontalRowSearchPanel {
     this.overflowChannel.disabled = this.channel.disabled;
     this.overflowChannel.textContent = channelCount ? `Channels (${NUMBER_FORMAT.format(channelCount)})…` : 'Channels…';
 
+    const hasText = Boolean(this.input.value.trim());
     const shuffled = this.feedSettings.videoOrder === 'shuffle';
-    const explicitSort = !shuffled && this.order !== DEFAULT_ROW_SEARCH_QUERY.order;
+    const isPlaylistActive = !shuffled && (this.order === 'playlist' || (this.order === 'relevance' && !hasText));
+    const explicitSort = !shuffled && this.order !== DEFAULT_ROW_SEARCH_QUERY.order
+      && !(this.order === 'playlist' && !hasText);
     for (const { control, value } of this.orderChoices) {
-      control.setAttribute('aria-pressed', String(!shuffled && value === this.order));
+      const pressed = value === 'playlist' ? isPlaylistActive : (!shuffled && value === this.order);
+      control.setAttribute('aria-pressed', String(pressed));
     }
     this.shuffle.setAttribute('aria-pressed', String(shuffled));
     this.overflowShuffle.setAttribute('aria-pressed', String(shuffled));
 
     const orderItem = ORDER_ITEMS.find(item => item.value === this.order);
-    const orderStatusText = shuffled ? 'Shuffled' : (orderItem?.label ?? 'Playlist order');
+    const orderStatusText = shuffled ? 'Shuffled'
+      : this.order === 'relevance' ? (hasText ? 'Best match' : 'Playlist order')
+        : (orderItem?.label ?? 'Playlist order');
     this.sortLabel.textContent = explicitSort ? (orderItem?.chipLabel ?? 'Sort') : 'Sort';
     this.sortStatus.textContent = orderStatusText;
     this.orderTrigger.title = orderStatusText;

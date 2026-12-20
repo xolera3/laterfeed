@@ -8,7 +8,7 @@ export interface DurationRange {
   maxMinutes: number | null;
 }
 
-export type RowSortOrder = 'playlist' | 'reverse' | 'shortest' | 'longest';
+export type RowSortOrder = 'relevance' | 'playlist' | 'reverse' | 'shortest' | 'longest';
 
 export interface RowSearchQuery {
   text: string;
@@ -23,7 +23,7 @@ export const DEFAULT_ROW_SEARCH_QUERY: RowSearchQuery = {
   channelKeys: [],
   durationRange: null,
   inProgress: false,
-  order: 'playlist',
+  order: 'relevance',
 };
 
 export function isInProgressVideo(video: CachedVideo): boolean {
@@ -36,7 +36,8 @@ export function hasRowFilters(query: RowSearchQuery): boolean {
 }
 
 export function hasActiveRowQuery(query: RowSearchQuery): boolean {
-  return hasRowFilters(query) || query.order !== DEFAULT_ROW_SEARCH_QUERY.order;
+  if (hasRowFilters(query)) return true;
+  return query.order !== DEFAULT_ROW_SEARCH_QUERY.order && query.order !== 'playlist';
 }
 
 export function pickPanelFeedSettings(settings: AppSettings): PanelFeedSettings {
@@ -204,7 +205,7 @@ export function createRowSearch(
         if (b.durationSeconds === null) return -1;
         return direction * (a.durationSeconds - b.durationSeconds);
       });
-    } else if (query.order === 'playlist' && videoOrder !== 'shuffle' && words.length > 0) {
+    } else if (query.order === 'relevance' && videoOrder !== 'shuffle' && words.length > 0) {
       const ranked: CachedVideo[][] = [[], [], []];
       for (const entry of matches) ranked[matchRank(entry, words)].push(entry.video);
       return { videos: ranked.flat(), total: entries.length };

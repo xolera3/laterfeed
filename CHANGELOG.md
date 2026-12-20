@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Channels shows how many videos match the current search and filters for each channel, with the most matches first.
-- Simplified the Sort menu to four options (Playlist order, Reverse order, Shortest first, Longest first); text searches now rank closer title matches first automatically under the default Playlist order.
+- Simplified the Sort menu to four options (Playlist order, Reverse order, Shortest first, Longest first); text searches automatically rank closer title matches first with Playlist order unchecked so you can click it for strict playlist order.
 
 ### Fixed
 - Search toolbar menus stay fully accessible when no saved videos match the filters.
