@@ -405,42 +405,53 @@ describe('saved-video search controls', () => {
     const input = find<HTMLInputElement>('input[type="search"]');
     const sort = find<HTMLButtonElement>('.ytwl-search-order-trigger');
     const menu = find<HTMLElement>('.ytwl-search-order-menu');
-    const playlistOrder = [...menu.querySelectorAll('button')].find(control => control.textContent === 'Playlist order')!;
+    const playlistOrder = [...menu.querySelectorAll('button')].find(control => control.textContent === 'Playlist order');
+    if (!playlistOrder) throw new Error('Missing Playlist order option');
     const clear = find<HTMLButtonElement>('.ytwl-search-clear');
+    const selectPlaylistOrder = (): void => {
+      sort.click();
+      expect(menu.hidden).toBe(false);
+      playlistOrder.focus();
+      expect(document.activeElement).toBe(playlistOrder);
+      playlistOrder.click();
+      expect(menu.hidden).toBe(true);
+      expect(document.activeElement).toBe(sort);
+    };
 
-    // Empty search: Playlist order is checked and clicking it does not create a fake override
-    playlistOrder.click();
+    // Selecting Playlist order with an empty search keeps the default query.
+    selectPlaylistOrder();
     expect(playlistOrder.getAttribute('aria-pressed')).toBe('true');
     expect(sort.dataset.active).toBe('false');
     expect(sort.title).toBe('Playlist order');
     expect(callbacks.changed).toHaveBeenLastCalledWith(DEFAULT_ROW_SEARCH_QUERY);
 
-    // Typing text activates hidden relevance ranking, so Playlist order is visually inactive
+    // Typing text switches to relevance ranking.
     input.value = 'BB';
     input.dispatchEvent(new Event('input'));
     expect(playlistOrder.getAttribute('aria-pressed')).toBe('false');
     expect(sort.dataset.active).toBe('false');
     expect(sort.textContent).toBe('Sort');
     expect(sort.title).toBe('Best match');
+    expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'BB' });
 
-    // Clicking Playlist order activates strict playlist order
-    playlistOrder.click();
+    // Selecting Playlist order activates strict playlist order.
+    selectPlaylistOrder();
     expect(playlistOrder.getAttribute('aria-pressed')).toBe('true');
     expect(sort.dataset.active).toBe('true');
     expect(sort.textContent).toBe('Playlist');
     expect(sort.title).toBe('Playlist order');
     expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'BB', order: 'playlist' });
 
-    // Clicking Playlist order again returns to automatic relevance ranking without clearing text
-    playlistOrder.click();
+    // Selecting Playlist order again restores relevance ranking and retains the search text.
+    selectPlaylistOrder();
     expect(playlistOrder.getAttribute('aria-pressed')).toBe('false');
     expect(sort.dataset.active).toBe('false');
     expect(sort.textContent).toBe('Sort');
     expect(sort.title).toBe('Best match');
     expect(callbacks.changed).toHaveBeenLastCalledWith({ ...DEFAULT_ROW_SEARCH_QUERY, text: 'BB', order: 'relevance' });
 
-    // Clearing text while strict Playlist order is active resets back to default empty state
-    playlistOrder.click();
+    // Clearing the search resets the order to the default.
+    selectPlaylistOrder();
     clear.click();
     expect(playlistOrder.getAttribute('aria-pressed')).toBe('true');
     expect(sort.dataset.active).toBe('false');
