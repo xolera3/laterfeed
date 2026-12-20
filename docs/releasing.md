@@ -70,6 +70,8 @@ On a `v*` tag push, the workflow:
 
 ## Local store packaging
 
+The Yarn resolutions in `package.json` select patched `css-what` for the build and Firefox lint parsers, and patched `minimatch` for Nodemon and Firefox packaging's `multimatch` dependency. Remove each resolution when its parent dependency accepts the patched major version.
+
 Tracked production defaults live in [`.env.production`](../.env.production) and [`config/receipt-public.jwk.json`](../config/receipt-public.jwk.json) (override locally with `.env.production.local` only when targeting a non-default origin or key). From the release checkout, run `yarn build:all` and `yarn firefox:lint`, then package the archives:
 
 ```bash

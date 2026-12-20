@@ -36,7 +36,12 @@ beforeEach(() => {
     getAll: vi.fn(async () => [...scheduled.values()]),
     clear: vi.fn(async (name: string) => scheduled.delete(name)),
     create: vi.fn(async (name: string, info: chrome.alarms.AlarmCreateInfo) => {
-      scheduled.set(name, { name, scheduledTime: Date.now() + (info.delayInMinutes ?? 0) * minute, periodInMinutes: info.periodInMinutes });
+      scheduled.set(name, {
+        name,
+        scheduledTime: Date.now() + (info.delayInMinutes ?? 0) * minute,
+        periodInMinutes: info.periodInMinutes,
+        persistAcrossSessions: info.persistAcrossSessions ?? true,
+      });
     }),
   } });
 });
@@ -47,7 +52,7 @@ afterEach(() => {
 });
 
 function existing(name: string, delay: number, periodInMinutes?: number): void {
-  scheduled.set(name, { name, scheduledTime: now + delay * minute, periodInMinutes });
+  scheduled.set(name, { name, scheduledTime: now + delay * minute, periodInMinutes, persistAcrossSessions: true });
 }
 
 describe('active profile alarms', () => {
